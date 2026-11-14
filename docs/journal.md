@@ -9581,3 +9581,20 @@ O dono pediu "vamos atualizar o orion" com as máquinas no ar. A sessão termino
 **Erros meus:** o plano tinha a porta errada do ESP32; o rosto deixou o robô mudo; afirmei que existia um teste que não existia; contei os testes de voz como rodados no Windows quando eram **pulados inteiros** (falta `sounddevice`/`piper` lá — testar voz no Pi via `git worktree add /tmp/teste_voz <branch>`).
 
 **Pendentes:** levar ao robô os commits depois de `636ef38`; a aula abrindo/fechando o Firefox; o rosto subir sozinho no boot; "me siga" pelo caminho novo; testes no chão (STOP e ré); OTA dos ouvidos com senha; medir o FOV da câmera.
+
+
+## 14/11 (tarde) — suíte verde, o fantasma da coluna do LiDAR e a trava que virou aviso
+
+Robô religado ao meio-dia; a sessão parou às ~13:56 com a **bateria descarregada de novo** (o Notebook sumiu da rede às 13:53).
+
+**1. Atualização.** Serviços parados, commits da revisão (`dbb7d26`..`bc35039`) nas duas máquinas, **suíte inteira: Pi 1629 e Notebook 1657, zero falhas**. GitHub = Pi = Notebook = `bc35039`. **O rosto subiu sozinho no boot do Notebook, sem Firefox** (confirmado).
+
+**2. "me siga" não chegou a ser testado: barulho.** Nenhum "Jarvis" chegou ao log. As janelas vinham com rms 0,07–0,40 (de manhã, fala era 0,02–0,07) e o filtro do Whisper removia 100% delas — não era fala. O VAD do robô usa como "fundo" o percentil 20 dos últimos ~90 s: com a casa barulhenta (criança, música), o limiar sobe para ~0,18 e voz normal (~0,03) vira silêncio. Limite conhecido do VAD por energia. Também visto: o corte de confiança derruba frases reais ("Olá!" −1,16, "Oi, pessoal!" −1,07) — não mexido sem medir.
+
+**3. "Ele só fica parado" — o fantasma da coluna.** Um raio único em 10–14° do LiDAR, a 5,0–5,5 cm, intermitente: a **coluna do suporte** (já documentada em `stl50b2.py`), que antes ficava logo abaixo do corte de 50 mm e voltou a passar. O resumo por setor dava "frente 5,5 cm" e a IA só decidia "olhar em volta". Corte **50 → 70 mm** (`c7214c1`), abaixo da ponta do corpo (8 cm). Medido depois: nenhum raio < 20 cm, setor da frente 45 cm, e a IA passou a decidir "explorar".
+
+**4. Preso num vão de ~1 m.** Com o fantasma resolvido, a trava recusava todo giro ("raio de giro a 35 cm, limite 38") e a exploração não avançava (frente 48,7 cm no corredor do corpo; precisa 60). Conferido com a função da própria exploração rodando nos raios ao vivo e com o dono: havia ~40 cm livres à esquerda — real, e insuficiente para o canto traseiro (37,5 cm do eixo) girar no lugar.
+
+**5. Trava do LiDAR virou só aviso — decisão do dono** ("tudo que for trava serve para impedir; antes ele estava melhor"). `motion.trava_lidar.bloquear: false` (`5a64976`, no Pi; o Notebook caiu antes de receber, e só o Pi lê essa chave). Risco registrado no yaml: foi esta trava que parou as batidas de 01/11 (EDR-0037). Ficam: velocidade 30%, freio próprio do FOLLOW (50 cm), homem-morto do firmware. Melhoria proposta e não feita: a trava checar só o arco que o giro pedido varre, em vez do círculo inteiro.
+
+**Pendentes:** ver o robô explorando sem a trava (precisa do Notebook carregado); "me siga" num momento quieto; aula; testes no chão; `c7214c1`, `5a64976` e este journal ainda fora do GitHub.
