@@ -35,11 +35,11 @@ class PluginResult:
         }
 
     @classmethod
-    def ok(cls, data: Any = None, **metadata) -> "PluginResult":
+    def ok(cls, data: Any = None, **metadata) -> PluginResult:
         return cls(success=True, data=data, metadata=metadata)
 
     @classmethod
-    def fail(cls, error: str, **metadata) -> "PluginResult":
+    def fail(cls, error: str, **metadata) -> PluginResult:
         return cls(success=False, error=error, metadata=metadata)
 
 
@@ -202,9 +202,29 @@ class PluginRegistry:
             return PluginResult.fail(f"Erro interno: {type(e).__name__}: {e}")
 
     def get_tools_for_gemini(self) -> list[dict]:
-        """Retorna formato compatível com Gemini function calling."""
+        """Formato NATIVO do Gemini. Não é o que este projeto usa - ver abaixo."""
         return [
             {"function_declarations": self.get_function_schemas()}
+        ]
+
+    def get_tools_openai(self) -> list[dict]:
+        """Formato OpenAI - é ESTE que o ORION usa.
+
+        O `AiManager` fala com o Gemini pelo SDK da OpenAI, apontado para o
+        endpoint compatível do Google (ver `ai.openai_base_url` no
+        orion.yaml). Nesse caminho a ferramenta viaja como
+        `{"type": "function", "function": {...}}`, e não como o
+        `{"function_declarations": [...]}` nativo que `get_tools_for_gemini`
+        devolve - mandar o formato nativo faz o endpoint recusar o pedido.
+
+        Os dois métodos coexistem de propósito: se um dia o projeto trocar
+        para o SDK nativo do Google, o outro já está aqui. O nome do errado
+        não foi mudado para não quebrar quem já o chama; o que faltava era o
+        certo existir.
+        """
+        return [
+            {"type": "function", "function": esquema}
+            for esquema in self.get_function_schemas()
         ]
 
 
@@ -273,7 +293,7 @@ async def run_subprocess(
         stdout = stdout_bytes.decode("utf-8", errors="replace") if stdout_bytes else ""
         stderr = stderr_bytes.decode("utf-8", errors="replace") if stderr_bytes else ""
         return proc.returncode or 0, stdout, stderr
-    except asyncio.TimeoutError:
+    except TimeoutError:
         proc.kill()
         await proc.wait()
         raise TimeoutError(f"Comando excedeu timeout de {timeout}s: {cmd}")

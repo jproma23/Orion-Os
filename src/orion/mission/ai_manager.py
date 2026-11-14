@@ -142,6 +142,85 @@ class AiManager:
             self.historico.registrar(texto_usuario, resposta)
         return resposta
 
+    #: Teto de tokens de UMA chamada com ferramentas. Maior que o da conversa
+    #: (100) porque o modelo escreve o JSON dos argumentos aqui; menor que
+    #: qualquer numero redondo grande porque cada token e cota - e a cota
+    #: gratuita do Gemini ja deixou este robo mudo uma vez (07/08).
+    MAX_TOKENS_FERRAMENTA = 400
+
+    async def responder_com_ferramentas(
+        self,
+        texto_usuario: str,
+        contexto: dict | None,
+        ferramentas: list[dict],
+        executar,
+        max_rodadas: int = 2,
+    ) -> tuple[str | None, bool]:
+        """Responde podendo CHAMAR ferramentas. Devolve (resposta, usou_ferramenta).
+
+        `usou_ferramenta` e o dado que importa para quem chama: e ele que
+        separa "o modelo agiu" de "o modelo so conversou". Sem esse sinal, o
+        degrau dos plugins no MissionPlanner devolveria a resposta da IA para
+        TODA fala e engoliria os degraus abaixo dele (hora, diario, visao) -
+        que e o que teria acontecido se alguem tivesse so consertado a
+        assinatura antiga.
+
+        `executar(nome, argumentos) -> str` roda a ferramenta e devolve o
+        resultado ja em texto. Quem executa e de fora de proposito: esta
+        classe fala com o modelo, nao conhece plugin nenhum.
+
+        `max_rodadas` limita o vai-e-vem modelo -> ferramenta -> modelo. Duas
+        bastam para "rode isso e me diga o que deu" e impedem que um modelo
+        confuso queime a cota num laco de chamadas.
+        """
+        if not self._openai_api_key:
+            logger.warning("sem chave de IA configurada - a conversa fica sem resposta")
+            return SEM_IA, False
+
+        prompt_sistema = self._montar_prompt_sistema(contexto)
+        mensagens = self._montar_mensagens(prompt_sistema, texto_usuario, usar_historico=True)
+        usou_ferramenta = False
+
+        for _ in range(max_rodadas):
+            try:
+                mensagem = await asyncio.to_thread(
+                    self._chamar_openai_com_ferramentas,
+                    mensagens,
+                    ferramentas,
+                    self.MAX_TOKENS_FERRAMENTA,
+                )
+            except Exception:
+                logger.exception("IA remota indisponivel (chamada com ferramentas)")
+                return (SEM_IA, usou_ferramenta) if not usou_ferramenta else (None, True)
+
+            chamadas = list(getattr(mensagem, "tool_calls", None) or [])
+            if not chamadas:
+                resposta = (mensagem.content or "").strip()
+                if usou_ferramenta and resposta:
+                    self.historico.registrar(texto_usuario, resposta)
+                return (resposta or None), usou_ferramenta
+
+            # O modelo pediu ferramenta. A mensagem dele entra no historico da
+            # RODADA (nao no historico da conversa): o protocolo exige que a
+            # resposta da ferramenta venha logo depois da chamada que a pediu.
+            mensagens.append(mensagem.model_dump(exclude_none=True))
+            for chamada in chamadas:
+                usou_ferramenta = True
+                saida = await executar(chamada.function.name, chamada.function.arguments)
+                mensagens.append(
+                    {
+                        "role": "tool",
+                        "tool_call_id": chamada.id,
+                        "content": saida,
+                    }
+                )
+
+        # Estourou as rodadas ainda pedindo ferramenta. Nao ha resposta falada
+        # a dar, e inventar uma seria pior - quem chama trata None como "nao e
+        # comigo" e a cascata segue.
+        logger.warning("modelo seguiu pedindo ferramenta apos %d rodadas", max_rodadas)
+        return None, usou_ferramenta
+
     #: Onde uma frase termina. O Piper tira a prosodia inteira da pontuacao,
     #: entao cortar aqui e cortar onde ele mesmo faria a pausa - nunca no meio.
     FIM_DE_FRASE = (".", "!", "?", "\n")
@@ -306,21 +385,53 @@ class AiManager:
                     return i + 1
         return None
 
-    def _chamar_openai(self, mensagens: list[dict[str, str]]) -> str:
+    def _obter_cliente(self):
         from openai import OpenAI
 
         if self._cliente_openai is None:
             self._cliente_openai = OpenAI(
                 api_key=self._openai_api_key, base_url=self._openai_base_url
             )
+        return self._cliente_openai
 
-        resposta = self._cliente_openai.chat.completions.create(
+    def _chamar_openai(self, mensagens: list[dict[str, str]]) -> str:
+        resposta = self._obter_cliente().chat.completions.create(
             model=self._openai_model,
             messages=mensagens,
             temperature=self._temperatura,
             max_tokens=self._max_tokens_resposta,
         )
         return resposta.choices[0].message.content
+
+    def _chamar_openai_com_ferramentas(
+        self, mensagens: list[dict], ferramentas: list[dict], max_tokens: int
+    ):
+        """Uma chamada com ferramentas na mesa. Devolve a `message` crua.
+
+        FORMATO OPENAI, E NAO O NATIVO DO GEMINI. O cliente aqui e o SDK da
+        OpenAI apontado para o endpoint compativel do Google
+        (`generativelanguage.googleapis.com/v1beta/openai/`), entao a
+        ferramenta viaja como `{"type": "function", "function": {...}}`.
+        O `{"function_declarations": [...]}` que os plugins geram e o formato
+        NATIVO do Gemini e seria recusado aqui - foi um dos quatro motivos
+        de os plugins nunca terem executado (achado de 2026-09-19).
+
+        `max_tokens` entra separado porque o teto da conversa e 100 (resposta
+        falada, curta de proposito) e uma chamada de ferramenta nao cabe nisso:
+        o modelo precisa de espaco para escrever o JSON dos argumentos.
+        """
+        return (
+            self._obter_cliente()
+            .chat.completions.create(
+                model=self._openai_model,
+                messages=mensagens,
+                temperature=self._temperatura,
+                max_tokens=max_tokens,
+                tools=ferramentas,
+            )
+            .choices[0]
+            .message
+        )
 
     async def decidir(self, estado: dict, acoes_validas: list[str]) -> str | None:
         """Pede uma decisao de acao ao maestro a partir de um vocabulario

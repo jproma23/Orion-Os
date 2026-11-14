@@ -40,9 +40,10 @@ from orion.mission.comando_local import combina_com_acao as _combina_com_acao
 from orion.mission.comando_local import pediu_de_fato as _pediu_de_fato
 from orion.mission.comando_local import pediu_para_guardar as _pediu_para_guardar
 from orion.mission.extrator_fatos import ExtratorFatos
+from orion.mission.jarvis_plugins import carregar as carregar_plugins
+from orion.mission.jarvis_plugins import get_registry
 from orion.mission.memory_client import MemoryClient
 
-from orion.mission.jarvis_plugins import get_registry, execute_plugin
 logger = logging.getLogger("orion.mission.mission_planner")
 
 #: Manda um COMMAND ao firmware: `(comando)` ou `(comando, parametros)`. Os
@@ -459,7 +460,15 @@ class MissionPlanner:
         #: tratava e conversava sem saber, com a mesma pessoa, no mesmo minuto.
         self._familia = familia
         #: Registry de plugins JARVIS para function calling (code_exec, file_ops, etc)
-        self._jarvis_plugins = jarvis_plugins or get_registry()
+        #:
+        #: `carregar_plugins()` E OBRIGATORIO e nao e detalhe: cada plugin so
+        #: se registra quando o modulo dele e importado, e ate 2026-09-19
+        #: ninguem importava nenhum. O registry global existia, respondia, e
+        #: vinha sempre vazio - ver o docstring de `_responder_plugins_jarvis`.
+        if jarvis_plugins is None:
+            carregar_plugins()
+            jarvis_plugins = get_registry()
+        self._jarvis_plugins = jarvis_plugins
 
     async def processar(self, texto_usuario: str, pessoa_id: int | None = None) -> str:
         contexto = await self._consultar_contexto(pessoa_id, texto_usuario)
@@ -485,7 +494,9 @@ class MissionPlanner:
             resposta = sobre_mim
         elif (ja_sei := await self._responder_do_saber(texto_usuario)) is not None:
             resposta = ja_sei
-        elif (jarvis_resp := await self._responder_plugins_jarvis(texto_usuario)) is not None:
+        elif (
+            jarvis_resp := await self._responder_plugins_jarvis(texto_usuario, contexto)
+        ) is not None:
             resposta = jarvis_resp
         elif self._eh_pergunta_de_hora(texto_usuario):
             resposta = self._responder_hora()
@@ -547,7 +558,9 @@ class MissionPlanner:
             resposta = sobre_mim
         elif (ja_sei := await self._responder_do_saber(texto_usuario)) is not None:
             resposta = ja_sei
-        elif (jarvis_resp := await self._responder_plugins_jarvis(texto_usuario)) is not None:
+        elif (
+            jarvis_resp := await self._responder_plugins_jarvis(texto_usuario, contexto)
+        ) is not None:
             resposta = jarvis_resp
         elif self._eh_pergunta_de_hora(texto_usuario):
             resposta = self._responder_hora()
@@ -751,31 +764,81 @@ class MissionPlanner:
             logger.exception("falha ao consultar o autoconhecimento")
             return None
 
-    async def _responder_plugins_jarvis(self, texto: str) -> str | None:
-        """Executa plugins JARVIS via function calling do Gemini.
+    async def _executar_ferramenta(self, nome: str, argumentos_json: str) -> str:
+        """Roda um plugin e devolve o resultado em texto, para o modelo ler.
 
-        Os plugins disponiveis: code_executor, file_operations, system_control,
-        screen_awareness, ros2_navigator, desktop_control.
+        NUNCA LEVANTA. O que sai daqui volta para dentro da conversa com o
+        modelo, entao um erro tem que virar TEXTO descrevendo o erro - se
+        subisse como excecao, a rodada morreria no meio e o usuario ouviria
+        silencio em vez de "nao consegui, foi por isso".
+        """
+        import json
 
-        Retorna a resposta do plugin se executado, None se nenhum plugin aplicavel.
+        try:
+            argumentos = json.loads(argumentos_json) if argumentos_json else {}
+        except json.JSONDecodeError as erro:
+            logger.warning("argumentos invalidos para '%s': %s", nome, erro)
+            return f"ERRO: argumentos nao sao JSON valido ({erro})"
+
+        logger.info("JARVIS: executando '%s' com %s", nome, argumentos)
+        resultado = await self._jarvis_plugins.execute(nome, **argumentos)
+        if resultado.success:
+            return f"OK: {resultado.data}"
+        return f"ERRO: {resultado.error}"
+
+    async def _responder_plugins_jarvis(
+        self, texto: str, contexto: dict | None = None
+    ) -> str | None:
+        """Deixa a IA AGIR pelos plugins - e devolve None quando ela so conversa.
+
+        ## O QUE ESTAVA ERRADO (achado em 2026-09-19)
+
+        Quatro defeitos empilhados, cada um sozinho bastando para matar o
+        subsistema inteiro. Os 1.464 linhas de plugin nunca executaram:
+
+          1. NENHUM plugin era importado, entao o registry global ficava
+             vazio e esta funcao saia no `if not schemas: return None` -
+             antes de qualquer outra coisa, sem uma linha de log;
+          2. `AiManager.responder` nao aceitava `tools=` - teria dado
+             TypeError na linha seguinte, engolido pelo `except`;
+          3. o formato era `{"function_declarations": [...]}`, que e o NATIVO
+             do Gemini; este projeto fala com ele pelo SDK da OpenAI, que
+             exige `{"type": "function", ...}` e recusaria o pedido;
+          4. a funcao devolvia a resposta da IA CRUA, tivesse ou nao havido
+             chamada de ferramenta - e como a IA sempre responde alguma
+             coisa, este degrau passaria a vencer TODA fala e engoliria os
+             degraus abaixo (hora, diario, "o que voce esta vendo") e o
+             `else` final, que e quem conta a consulta e cumpre acao pedida.
+
+        O quarto e o que importa para quem for mexer aqui: consertar so a
+        assinatura teria "ligado" os plugins e quebrado a conversa.
+
+        ## O CONTRATO
+
+        Devolve texto SO quando uma ferramenta de fato rodou. Modelo que
+        apenas conversou devolve None, e a cascata segue - este degrau nao
+        tem opiniao sobre nada que nao envolva agir.
         """
         if self._jarvis_plugins is None:
             return None
+        if not hasattr(self._ai_manager, "responder_com_ferramentas"):
+            return None
         try:
-            schemas = self._jarvis_plugins.get_function_schemas()
-            if not schemas:
+            ferramentas = self._jarvis_plugins.get_tools_openai()
+            if not ferramentas:
                 return None
-            # Usar o AiManager com function calling para executar o plugin
-            # O AiManager.responder aceita parâmetro tools
-            tools = [{"function_declarations": schemas}]
-            contexto = await self._consultar_contexto(None, texto)
-            resposta = await self._ai_manager.responder(texto, contexto, tools=tools)
-            
-            # Se a resposta contém function call, executar
-            # O AiManager já executa function calls automaticamente quando tools fornecido
-            # A resposta final já inclui o resultado da execução
+            if contexto is None:
+                contexto = await self._consultar_contexto(None, texto)
+            resposta, usou_ferramenta = await self._ai_manager.responder_com_ferramentas(
+                texto, contexto, ferramentas, self._executar_ferramenta
+            )
+            # A CHAVE: sem ferramenta executada, este degrau nao e o dono da
+            # pergunta. Devolver a resposta da IA aqui seria roubar o turno de
+            # quem vem depois.
+            if not usou_ferramenta:
+                return None
             return resposta
-        except Exception as e:
+        except Exception:
             logger.exception("Erro ao executar plugins JARVIS")
             return None
 

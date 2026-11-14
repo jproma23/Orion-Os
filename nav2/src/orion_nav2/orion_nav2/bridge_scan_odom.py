@@ -1,8 +1,7 @@
 """Ponte de SENSORES: publica /scan e /odom a partir do Motion Core.
 
 O Motion Core (host, webui :8080) conhece a pose estimada da fusao de
-sensores (motion.position: passos comandados + bussola) e a leitura do
-ultrassom frontal (hardware.obstaculo_frente_cm). Este no POLLA
+sensores (motion.position: encoder + bussola) e os 360 raios do LiDAR. Este no POLLA
 `/estado` a 10 Hz e traduz em mensagens ROS:
 
 - /scan   (LaserScan, frame base_link): os setores do LD06 quando houver
@@ -68,35 +67,36 @@ class PonteScanOdom(Node):
             return None
 
     def _montar_scan(self, estado: dict) -> LaserScan | None:
+        """Os 360 raios do LiDAR (2026-10-31), um por grau.
+
+        Ate aqui iam os 12 SETORES de 30 graus - com 12 raios o SLAM nao tem
+        forma de parede nenhuma para casar, e o mapa nao sai. O Motion Core
+        publica `raios_cm` ja no referencial do ROBO (montagem corrigida,
+        distancia em cm de verdade - o STL-50B2 manda quartos de mm).
+
+        Convencao ORION: 0 = esquerda, 90 = frente, 180 = direita (horario).
+        ROS: 0 = frente, positivo para a ESQUERDA (anti-horario). Entao o
+        raio ROS de angulo t (graus) e o raio ORION de angulo 90 - t.
+        Sem eco vira inf: "nada ate o alcance", que o SLAM e o costmap usam
+        para limpar espaco livre - e nao 0, que seria parede colada.
+        """
+        raios = (estado.get("lidar") or {}).get("raios_cm")
+        if not raios or len(raios) != 360:
+            return None
         scan = LaserScan()
         scan.header.stamp = self._agora()
         scan.header.frame_id = "base_link"
-        scan.angle_increment = 0.0
+        scan.angle_min = math.radians(-180.0)
+        scan.angle_max = math.radians(179.0)
+        scan.angle_increment = math.radians(1.0)
+        scan.scan_time = 0.4
         scan.range_min = 0.05
         scan.range_max = 12.0
-
-        setores = (estado.get("lidar") or {}).get("setores")
-        if setores:
-            # LD06: cada setor vira um raio do scan, em ordem de angulo ROS.
-            raios = [
-                (orion_para_ros_rad(float(s.get("inicio_graus", 0.0))),
-                 float(s.get("distancia_cm", 0.0)) / 100.0)
-                for s in setores
-            ]
-            raios.sort(key=lambda r: r[0])
-            if not raios:
-                return None
-            scan.angle_min = raios[0][0]
-            scan.angle_max = raios[-1][0]
-            scan.angle_increment = (raios[-1][0] - raios[0][0]) / max(len(raios) - 1, 1)
-            scan.ranges = [max(min(d, scan.range_max), scan.range_min) for _, d in raios]
-        else:
-            # Ultrassom unico, frontal: um raio so, com angulo 0 (frente).
-            hardware = estado.get("hardware") or {}
-            frente_cm = hardware.get("obstaculo_frente_cm")
-            scan.angle_min = 0.0
-            scan.angle_max = 0.0
-            scan.ranges = [frente_cm / 100.0 if frente_cm else float("inf")]
+        faixa = []
+        for t in range(-180, 180):
+            cm = raios[(90 - t) % 360]
+            faixa.append(float("inf") if cm is None else max(cm / 100.0, scan.range_min))
+        scan.ranges = faixa
         return scan
 
     def _montar_odom(self, estado: dict) -> Odometry | None:

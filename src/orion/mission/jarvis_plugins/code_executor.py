@@ -12,15 +12,20 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import os
 import sys
-import tempfile
 import textwrap
-import uuid
 from pathlib import Path
 from typing import Any
 
-from .base import BasePlugin, PluginParameter, PluginResult, register_plugin, sanitize_path, truncate_output, run_subprocess
+from .base import (
+    BasePlugin,
+    PluginParameter,
+    PluginResult,
+    register_plugin,
+    run_subprocess,
+    sanitize_path,
+    truncate_output,
+)
 
 logger = logging.getLogger("orion.mission.jarvis_plugins.code_executor")
 
@@ -48,18 +53,21 @@ class PythonREPL:
                          "breakpoint", "vars", "globals", "locals"}
         }
         self._namespace["__builtins__"] = safe_builtins
-        # Adicionar print customizado que captura output
-        self._namespace["print"] = self._capturing_print
-
-    def _capturing_print(self, *args, **kwargs) -> None:
-        """Print que captura para o buffer de output."""
-        sep = kwargs.get("sep", " ")
-        end = kwargs.get("end", "\n")
-        file = kwargs.get("file", sys.stdout)
-        output = sep.join(str(a) for a in args) + end
-        if hasattr(file, "write"):
-            file.write(output)
-        self._last_output = getattr(self, "_last_output", "") + output
+        # O `print` do namespace e o BUILTIN de verdade, de proposito.
+        #
+        # Havia aqui um `print` customizado que capturava a saida por conta
+        # propria, e o resultado era CADA LINHA DUPLICADA: ele escrevia no
+        # stdout capturado (que ja guardava tudo) e DEPOIS concatenava a
+        # mesma string no mesmo buffer. Medido na primeira execucao real
+        # destes plugins, em 2026-09-19:
+        #
+        #     >>> print(2+2)
+        #     '4\n4\n'
+        #
+        # Duas capturas para o mesmo texto e uma a mais. A que ficou e a
+        # troca de `sys.stdout` em `execute()`, que pega TODA saida - de
+        # print, de biblioteca, de traceback -, e nao so a de quem chama
+        # este `print` especifico.
 
     def execute(self, code: str) -> tuple[str, str, bool]:
         """Executa código no namespace do REPL.
@@ -67,24 +75,29 @@ class PythonREPL:
         Returns:
             (stdout, stderr, success)
         """
-        self._last_output = ""
         old_stdout = sys.stdout
         old_stderr = sys.stderr
 
         class OutputCapture:
-            def __init__(self, repl):
-                self.repl = repl
+            """Buffer proprio por fluxo.
+
+            Os dois escreviam no MESMO `repl._last_output`, entao o que o
+            codigo mandasse para o stderr aparecia misturado no stdout - e o
+            stderr devolvido era so o texto da excecao, jogando fora o que a
+            captura tinha juntado. Cada um com o seu buffer resolve os dois.
+            """
+
+            def __init__(self):
                 self.buffer = ""
 
             def write(self, s):
                 self.buffer += s
-                self.repl._last_output = self.buffer
 
             def flush(self):
                 pass
 
-        stdout_capture = OutputCapture(self)
-        stderr_capture = OutputCapture(self)
+        stdout_capture = OutputCapture()
+        stderr_capture = OutputCapture()
 
         sys.stdout = stdout_capture
         sys.stderr = stderr_capture
@@ -102,7 +115,11 @@ class PythonREPL:
             sys.stdout = old_stdout
             sys.stderr = old_stderr
 
-        stdout = self._last_output
+        # O que o codigo mandou para o stderr conta junto com o erro: um
+        # aviso impresso ali explica o resultado tanto quanto a excecao.
+        if stderr_capture.buffer:
+            stderr = (stderr + chr(10) if stderr else "") + stderr_capture.buffer
+        stdout = stdout_capture.buffer
         self._execution_count += 1
         return stdout, stderr, success
 
@@ -201,7 +218,7 @@ class CodeExecutorPlugin(BasePlugin):
             else:
                 return PluginResult.fail(output or stderr, metadata={"execution_count": self._repl._execution_count})
 
-        except asyncio.TimeoutError:
+        except TimeoutError:
             return PluginResult.fail(f"Timeout ({timeout}s) executando código")
         except Exception as e:
             return PluginResult.fail(f"Erro: {type(e).__name__}: {e}")
@@ -233,8 +250,8 @@ class CodeExecutorPlugin(BasePlugin):
                 return PluginResult.ok(f"Pacote '{package}' instalado com sucesso\n{stdout}")
             else:
                 return PluginResult.fail(f"Falha ao instalar '{package}': {output}")
-        except asyncio.TimeoutError:
-            return PluginResult.fail(f"Timeout instalando pacote")
+        except TimeoutError:
+            return PluginResult.fail("Timeout instalando pacote")
         except Exception as e:
             return PluginResult.fail(f"Erro instalando pacote: {e}")
 
