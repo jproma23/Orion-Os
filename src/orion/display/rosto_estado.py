@@ -23,7 +23,8 @@ De onde vem cada coisa:
 - `voice.saudacao`, `vision.person_recognized`: feliz por alguns segundos.
 - `vision.person_detected`/`person_recognized`: os olhos olham para a pessoa
   (centro da caixa na imagem).
-- `motion.obstacle_front`: susto por um instante.
+- `motion.status` entrando em OBSTACLE_DETECTED: susto por um instante.
+- `display.humor`: o fundo quando a voz esta quieta (orion/mission/humor.py).
 - Sem evento nenhum por muito tempo: sonolento.
 """
 from __future__ import annotations
@@ -40,6 +41,12 @@ FELIZ = "feliz"
 SUSTO = "susto"
 TRISTE = "triste"
 SONOLENTO = "sonolento"
+#: Um olho maior que o outro e o olhar para cima: "hmm, o que sera isso?"
+#: Vem do HUMOR (orion/mission/humor.py), nao de evento solto.
+CURIOSO = "curioso"
+
+#: As expressoes que o humor pode pedir como fundo (`display.humor`).
+EXPRESSOES_DE_HUMOR = frozenset({NEUTRO, OUVINDO, FELIZ, TRISTE, SONOLENTO, CURIOSO})
 
 #: Estado da voz -> expressao de fundo.
 EXPRESSAO_DA_VOZ = {
@@ -87,6 +94,9 @@ class EstadoRosto:
     def __init__(self, agora: float, sorteio: random.Random | None = None) -> None:
         self._sorteio = sorteio or random.Random()
         self._expressao_voz = NEUTRO
+        #: o fundo quando a voz esta quieta (`display.humor`) - ver `_expressao`
+        self._expressao_humor = NEUTRO
+        self._estado_corpo = ""
         self._passageira: tuple[str, float] | None = None  # (expressao, ate)
         self._ultimo_evento = agora
         self._proxima_piscada = agora + self._intervalo_piscar()
@@ -122,8 +132,17 @@ class EstadoRosto:
             self._olhar_para(dados, agora)
         elif topico == "vision.person_detected":
             self._olhar_para(dados, agora)
-        elif topico == "motion.obstacle_front":
-            self._passageira = (SUSTO, agora + DURACAO_SUSTO_S)
+        elif topico == "motion.status":
+            # O OBSTACULO CHEGA COMO ESTADO DO CORPO (2026-11-15). Ate aqui o
+            # susto escutava `motion.obstacle_front`, topico que ninguem
+            # publica: o rosto nunca se assustou. So a ENTRADA assusta.
+            estado = str(dados.get("estado") or "")
+            if estado == "OBSTACLE_DETECTED" and self._estado_corpo != estado:
+                self._passageira = (SUSTO, agora + DURACAO_SUSTO_S)
+            self._estado_corpo = estado
+        elif topico == "display.humor":
+            pedida = str(dados.get("expressao") or NEUTRO)
+            self._expressao_humor = pedida if pedida in EXPRESSOES_DE_HUMOR else NEUTRO
 
     def _olhar_para(self, dados: dict, agora: float) -> None:
         caixa = dados.get("caixa")
@@ -158,9 +177,16 @@ class EstadoRosto:
                 return expressao
             if agora >= ate:
                 self._passageira = None
-        if self._expressao_voz == NEUTRO and agora - self._ultimo_evento > OCIOSO_PARA_SONOLENTO_S:
+        if self._expressao_voz != NEUTRO:
+            return self._expressao_voz
+        # Voz quieta: o HUMOR e o fundo (2026-11-15). Antes o rosto voltava ao
+        # neutro 3 s depois de cada evento, e a solidao de 40 min nunca
+        # aparecia na cara. Sem humor, o sono por ociosidade de sempre.
+        if self._expressao_humor != NEUTRO:
+            return self._expressao_humor
+        if agora - self._ultimo_evento > OCIOSO_PARA_SONOLENTO_S:
             return SONOLENTO
-        return self._expressao_voz
+        return NEUTRO
 
     def _abertura_olhos(self, expressao: str, agora: float) -> float:
         base = {SONOLENTO: 0.25, SUSTO: 1.0, PENSANDO: 0.85}.get(expressao, 1.0)
@@ -181,6 +207,8 @@ class EstadoRosto:
             return (0.35, -0.55)  # olha para cima, de lado: "deixa eu pensar"
         if agora - self._olhar_visto_em <= OLHAR_VALIDO_S:
             return self._olhar_alvo
+        if expressao == CURIOSO:
+            return (-0.3, -0.35)  # para cima, do outro lado do "pensando"
         return (0.0, 0.0)
 
     def _suavizar_olhar(self, eixo: int, alvo: float, dt: float) -> float:

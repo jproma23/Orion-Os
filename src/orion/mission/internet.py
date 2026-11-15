@@ -260,6 +260,7 @@ class ConsultaInternet:
         casa: tuple[float, float] | None = None,
         feeds_noticias: tuple[tuple[str, str], ...] = FEEDS_NOTICIAS,
         chave_tavily: str | None = None,
+        fuso: str = "auto",
     ) -> None:
         self._idioma = idioma
         self._timeout_s = timeout_s
@@ -274,6 +275,8 @@ class ConsultaInternet:
             else None
         )
         self._feeds = feeds_noticias
+        #: o fuso da casa (system.timezone): "hoje" da previsao e o dia DAQUI
+        self._fuso = fuso or "auto"
         #: Busca geral paga por uso, com 1.000 gratis por mes. Chave so pelo
         #: ambiente (regra 6), como a do modelo - nunca no codigo nem no yaml.
         self._chave_tavily = (
@@ -334,7 +337,7 @@ class ConsultaInternet:
                 "longitude": lugar["longitude"],
                 "current": "temperature_2m,weather_code",
                 "daily": "temperature_2m_max,temperature_2m_min,precipitation_probability_max",
-                "timezone": "auto",
+                "timezone": self._fuso,
                 "forecast_days": 1,
             },
         )

@@ -47,7 +47,10 @@ TOPICOS_REPASSADOS = (
     "vision.person_recognized",
     "motion.pan_tilt",
     "motion.status",
-    "motion.obstacle_front",
+    # `motion.obstacle_front` saiu daqui (2026-11-15): ninguem o publica. O
+    # obstaculo chega em `motion.status`, que ja esta acima.
+    # O HUMOR (orion/mission/humor.py): a expressao de fundo do rosto.
+    "display.humor",
     "diagnostic.error",
     "system.ready",
     # O QUADRO (2026-08-07). E por aqui que o robo escreve na tela para

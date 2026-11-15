@@ -17,8 +17,8 @@ import re
 import yaml
 
 SEM_LEITOR_CONHECIDAS = {
-    "system.language",
-    "system.timezone",
+    # system.language e system.timezone sairam em 2026-11-15: a internet le
+    # (idioma da Wikipedia e dos nomes de cidade, fuso do "hoje" da previsao).
     "system.profile",
     "communication.raspberry.transport",
     "communication.raspberry.maintenance_usb",

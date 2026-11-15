@@ -454,6 +454,10 @@ class AiManager:
         if experiencias := (contexto.get("experiencias") or "").strip():
             partes.append(experiencias)
 
+        # O HUMOR (2026-11-15): uma linha, com a causa - ver mission/humor.py.
+        if humor := (contexto.get("humor") or "").strip():
+            partes.append(humor)
+
         acervo = contexto.get("acervo") or []
         if acervo:
             fichas = "\n".join(f"- {titulo}: {corpo}" for titulo, corpo in acervo)

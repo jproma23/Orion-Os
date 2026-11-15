@@ -810,6 +810,10 @@ async def principal() -> None:
     # perceber (publicar evento nao falha).
     event_bus.subscribe(TOPICO_PEDIDO_ALIVIO, _repassar_ao_notebook)
     event_bus.subscribe(TOPICO_RECUPERADO, _repassar_ao_notebook)
+    # O QUE ELE SENTE (2026-11-15): nasce na IA estrategica (impulsos, aqui) e
+    # quem mostra e o Notebook - rosto, ritmo da voz e tom da conversa. Sem
+    # este repasse seria mais um topico publicado no vazio.
+    event_bus.subscribe("behavior.sentindo", _repassar_ao_notebook)
 
     # Pedido de FOTO: nasce aqui (a Vigilia ao assumir um alerta, e a acao
     # `fotografar` do contrato, que a IA estrategica pode escolher) e quem tem

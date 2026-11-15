@@ -42,10 +42,31 @@ def test_feliz_ao_reconhecer_e_passa():
     assert e.quadro(1.0 + re_.DURACAO_FELIZ_S + 0.1).expressao == re_.NEUTRO
 
 
-def test_susto_com_obstaculo():
+def test_susto_quando_o_corpo_entra_em_obstaculo():
+    """O topico antigo (`motion.obstacle_front`) nao tem quem publique."""
     e = _estado()
-    e.ao_evento("motion.obstacle_front", {}, 1.0)
+    e.ao_evento("motion.status", {"estado": "OBSTACLE_DETECTED"}, 1.0)
     assert e.quadro(1.1).expressao == re_.SUSTO
+    assert e.quadro(1.0 + re_.DURACAO_SUSTO_S + 0.1).expressao == re_.NEUTRO
+    # continuar no estado nao assusta de novo
+    e.ao_evento("motion.status", {"estado": "OBSTACLE_DETECTED"}, 5.0)
+    assert e.quadro(5.1).expressao == re_.NEUTRO
+
+
+def test_humor_e_o_fundo_quando_a_voz_esta_quieta():
+    e = _estado()
+    e.ao_evento("display.humor", {"expressao": re_.CURIOSO}, 1.0)
+    assert e.quadro(1.1).expressao == re_.CURIOSO
+    e.ao_evento("voice.status", {"estado": "SPEAKING"}, 2.0)
+    assert e.quadro(2.1).expressao == re_.FALANDO  # falando, a boca segue a fala
+    e.ao_evento("voice.status", {"estado": "IDLE"}, 3.0)
+    assert e.quadro(3.1).expressao == re_.CURIOSO
+
+
+def test_humor_desconhecido_nao_vira_expressao():
+    e = _estado()
+    e.ao_evento("display.humor", {"expressao": "furioso"}, 1.0)
+    assert e.quadro(1.1).expressao == re_.NEUTRO
 
 
 def test_sonolento_depois_de_muito_tempo_sem_nada():
@@ -147,7 +168,7 @@ def test_leitor_sse_entrega_eventos_e_ignora_ping():
     "expressao",
     [
         re_.NEUTRO, re_.OUVINDO, re_.PENSANDO, re_.FALANDO,
-        re_.FELIZ, re_.SUSTO, re_.TRISTE, re_.SONOLENTO,
+        re_.FELIZ, re_.SUSTO, re_.TRISTE, re_.SONOLENTO, re_.CURIOSO,
     ],
 )
 def test_desenha_toda_expressao_sem_tela(expressao):

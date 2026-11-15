@@ -63,6 +63,8 @@ from orion.mission.conselho_protocolo import (  # noqa: E402
 )
 from orion.mission.decisao_estrategica import PonteDecisao  # noqa: E402
 from orion.mission.diario import DiarioObservacoes  # noqa: E402
+from orion.mission.humor import SEM_HUMOR, Humor  # noqa: E402
+from orion.mission.humor import acompanhar as acompanhar_humor  # noqa: E402
 from orion.mission.internet import ConsultaInternet  # noqa: E402
 from orion.mission.memory_client import MemoryClient  # noqa: E402
 from orion.mission.sentidos import LeitorEstadoPi, PainelSentidos
@@ -654,7 +656,11 @@ async def principal() -> None:
     # catalogo cai aqui; o achado ja vem com a fonte colada e vira a fala
     # direto, sem uma segunda chamada ao modelo para reescreve-lo.
     conf_internet = secao_ia.get("internet") or {}
+    secao_sistema = config.secao("system")
     consulta_internet = ConsultaInternet(
+        # "pt-BR" -> "pt": o subdominio da Wikipedia e o idioma dos nomes de cidade
+        idioma=str(secao_sistema.get("language") or "pt").split("-")[0],
+        fuso=str(secao_sistema.get("timezone") or "auto"),
         cidade_padrao=str(conf_internet.get("cidade_padrao") or ""),
         casa=(
             (float(conf_internet["latitude"]), float(conf_internet["longitude"]))
@@ -942,6 +948,23 @@ async def principal() -> None:
     planner.registrar_retrato(estado_pi.retrato)
     planner.registrar_sentidos(painel_sentidos)
     tarefa_sentidos = disparar(painel_sentidos.vigiar(), "painel_sentidos")
+
+    # O HUMOR (2026-11-15, dono: "interagir de forma emotiva, expressiva,
+    # falando e tudo"). Um humor so, com causa, vindo dos impulsos do Pi e de
+    # quem chega; o MESMO estado muda o rosto, o ritmo da voz e o tom da
+    # conversa. Ver orion/mission/humor.py.
+    humor_agora = {"estado": SEM_HUMOR}
+
+    async def _aplicar_humor(novo) -> None:
+        humor_agora["estado"] = novo
+        await bus.publish("display.humor", novo.como_dict())
+        sintetizador.ajustar_ritmo(novo.ritmo)
+        logger.info("humor: %s (%s)", novo.nome, novo.porque)
+
+    planner.registrar_humor(lambda: humor_agora["estado"])
+    tarefa_humor = disparar(  # noqa: F841 - vive o processo inteiro, como as outras
+        acompanhar_humor(bus, Humor(), _aplicar_humor, time.monotonic), "humor"
+    )
     # Snapshot na API (:8081/camera): ver de fora o que a camera ve, pelo
     # mesmo dono da camera (2026-11-01).
     set_camera(modulo_visao.foto_agora)

@@ -814,6 +814,13 @@ class MissionPlanner:
             except Exception:
                 logger.debug("falha ao ler o retrato do corpo", exc_info=True)
 
+        if (ler_humor := getattr(self, "_ler_humor", None)) is not None:
+            try:
+                if linha := ler_humor().linha_para_prompt():
+                    contexto["humor"] = linha
+            except Exception:
+                logger.debug("falha ao ler o humor", exc_info=True)
+
         # O AUTODIAGNOSTICO VAI JUNTO (2026-11-15): com a camera cega por
         # 13 h a IA conversava, andava e seguia sem saber. Nunca levanta.
         painel = getattr(self, "_sentidos", None)
@@ -1397,6 +1404,14 @@ class MissionPlanner:
         """
         self._consultar_visao = callback
         self._motivo_cego = motivo_cego
+
+    def registrar_humor(self, ler_humor) -> None:
+        """O humor de agora (orion/mission/humor.py), para o TOM da conversa.
+
+        `ler_humor()` devolve um EstadoHumor; a linha so entra quando ha humor
+        de verdade (sereno = nada), e pede para colorir o tom, nao anunciar.
+        """
+        self._ler_humor = ler_humor
 
     def registrar_foto_camera(self, callback: Callable[[], bytes | None] | None) -> None:
         """Liga a FOTO da camera a conversa (2026-11-14). Mesmo motivo do

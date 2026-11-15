@@ -139,16 +139,30 @@ class Sintetizador:
         # Import tardio e tolerante: versoes antigas do piper nao tem
         # SynthesisConfig. Sem ele a voz sai no padrao, que e o que acontecia
         # ate hoje - nunca deixa de falar por causa de um ajuste de timbre.
+        self._voz_base = (length_scale, noise_scale, noise_w_scale)
+        self._config = self._montar_config(1.0)
+
+    def _montar_config(self, ritmo: float):
         try:
             from piper.config import SynthesisConfig
 
-            self._config = SynthesisConfig(
-                length_scale=length_scale,
+            length_scale, noise_scale, noise_w_scale = self._voz_base
+            return SynthesisConfig(
+                length_scale=length_scale * ritmo,
                 noise_scale=noise_scale,
                 noise_w_scale=noise_w_scale,
             )
         except Exception:
-            self._config = None
+            return None
+
+    def ajustar_ritmo(self, ritmo: float) -> None:
+        """O humor mexe no ritmo (2026-11-15): >1 fala mais devagar.
+
+        Multiplica o `length_scale` BASE, nunca o atual - senao dez mudancas
+        de humor seguidas acumulariam e a voz derivaria. Limitado a +-15%: a
+        voz tem que continuar sendo a mesma pessoa.
+        """
+        self._config = self._montar_config(max(0.85, min(1.15, float(ritmo))))
 
     def _sintetizar(self, texto: str) -> tuple[np.ndarray, int]:
         """Texto -> PCM 16-bit na taxa nativa do Piper, ja com o timbre."""

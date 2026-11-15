@@ -15,6 +15,7 @@ import math
 import pygame
 
 from orion.display.rosto_estado import (
+    CURIOSO,
     FALANDO,
     FELIZ,
     OUVINDO,
@@ -77,6 +78,8 @@ def _olho(tela: pygame.Surface, rosto: Rosto, cx: float, cy: float, lado: int) -
     """`lado` = -1 olho esquerdo (da tela), +1 direito."""
     largura_tela, altura_tela = tela.get_size()
     escala = {SUSTO: 1.15, OUVINDO: 1.08}.get(rosto.expressao, 1.0)
+    if rosto.expressao == CURIOSO:
+        escala = 1.15 if lado > 0 else 0.9  # um olho maior: "o que e isso?"
     largura = int(largura_tela * 0.17 * escala)
     altura_cheia = int(altura_tela * 0.36 * escala)
     altura = max(int(altura_cheia * 0.06), int(altura_cheia * rosto.abertura_olhos))

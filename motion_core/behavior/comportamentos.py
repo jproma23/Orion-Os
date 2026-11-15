@@ -534,6 +534,36 @@ class IaEstrategica(Comportamento):
         # pendurado por até `intervalo_s` segundos.
         self._reconsiderar.set()
 
+    async def _anunciar_sentindo(self, medidos) -> None:
+        """O impulso mais forte vira `behavior.sentindo` - o HUMOR do robo.
+
+        Ate 2026-11-15 o que ele sentia so ia para o prompt desta IA: o rosto
+        e a voz, no Notebook, nunca souberam. Quem transforma isto em rosto,
+        ritmo de voz e tom da conversa e `orion/mission/humor.py`. So publica
+        quando MUDA (impulso ou urgencia em decimos), como o log logo acima.
+        Sem impulso nenhum vai familia vazia: o humor de impulso acaba ali.
+        """
+        fortes = [m for m in medidos if m.urgencia > 0.0]
+        mais_forte = max(fortes, key=lambda m: m.urgencia, default=None)
+        dados = (
+            {
+                "familia": mais_forte.familia,
+                "nome": mais_forte.nome,
+                "urgencia": round(mais_forte.urgencia, 2),
+                "descricao": mais_forte.impulso.descricao,
+            }
+            if mais_forte is not None
+            else {"familia": "", "nome": "", "urgencia": 0.0, "descricao": ""}
+        )
+        chave = (dados["nome"], round(dados["urgencia"], 1))
+        if chave == getattr(self, "_ultimo_sentindo_anunciado", None):
+            return
+        self._ultimo_sentindo_anunciado = chave
+        try:
+            await self._event_bus.publish("behavior.sentindo", dados)
+        except Exception:
+            logger.debug("falha ao anunciar o que sinto", exc_info=True)
+
     async def _loop_consulta(self) -> None:
         if self._espera_inicial_s > 0:
             await asyncio.sleep(self._espera_inicial_s)
@@ -581,10 +611,10 @@ class IaEstrategica(Comportamento):
             try:
                 retrato_agora = self._ler_retrato()
                 estado_goap = goap.estado_de(retrato_agora)
-                sentindo = self._impulsos.bloco_para_prompt(
-                    self._impulsos.avaliar(retrato_agora, estado_goap)
-                )
+                medidos = self._impulsos.avaliar(retrato_agora, estado_goap)
+                sentindo = self._impulsos.bloco_para_prompt(medidos)
                 partes.append(sentindo)
+                await self._anunciar_sentindo(medidos)
                 # O log do contexto e escrito ANTES deste bloco entrar
                 # (_contexto_para_ia): sem esta linha nao da para ver ao vivo
                 # o que ele sente. So quando muda, como o resto do maestro.
