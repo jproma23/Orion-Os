@@ -21,6 +21,7 @@ FECHADO (`acoes_faladas.py`); o que cada nome faz continua em codigo. O
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 import unicodedata
@@ -686,6 +687,63 @@ class MissionPlanner:
             resposta = visao_agora
         return resposta, contexto
 
+    async def _consulta_corpo(self) -> str | None:
+        if self._estado_corpo is None:
+            return None
+        try:
+            return await self._estado_corpo()
+        except Exception:
+            logger.exception("falha ao ler o estado do corpo")
+            return None
+
+    async def _consulta_memoria(self, pessoa_id: int | None, texto_usuario: str) -> dict:
+        # `sobre=texto_usuario` fecha a ultima ponta da memoria de longo prazo
+        # (2026-08-02): sem ele o banco escolhia os fatos por DATA, sem saber
+        # do que a pessoa estava falando.
+        if self._memory_client is None:
+            return {}
+        try:
+            return await self._memory_client.context(pessoa_id, sobre=texto_usuario) or {}
+        except Exception:
+            logger.exception("Falha ao consultar contexto da memoria")
+            return {}
+
+    async def _consulta_diario(self, texto_usuario: str) -> list | None:
+        if self._diario is None:
+            return None
+        try:
+            return await self._diario.observacoes_de_hoje(sem_o_pedido=texto_usuario)
+        except Exception:
+            logger.exception("Falha ao ler o diario de observacoes")
+            return []
+
+    async def _consulta_notas(self, texto_usuario: str) -> list | None:
+        # Vault de conhecimento (EDR-0021) - opcional, tolera SSD ausente.
+        if self._memory_client is None:
+            return None
+        try:
+            return await self._memory_client.nota_buscar(texto_usuario)
+        except Exception:
+            logger.debug("Falha ao buscar notas do vault (SSD ausente?)", exc_info=True)
+            return None
+
+    async def _consulta_acervo(self, texto_usuario: str) -> list:
+        """As fichas do "Eu ja sei?", como CONTEXTO da IA (2026-11-15).
+
+        Ate aqui o portao respondia NA FRENTE da IA lendo titulo + corpo da
+        ficha em voz alta, e cada vazamento ganhava um remendo. No dia do
+        ultimo, "faz um autodiagnostico: quais sentidos estao funcionando?"
+        leu a ficha "Ciclo de projeto do dono". Agora a IA recebe a ficha e
+        decide se ela responde; com a IA fora, `_sem_ia` ainda le a ficha.
+        """
+        if not _eh_pergunta(texto_usuario) or self._memory_client is None:
+            return []
+        try:
+            return await self._memory_client.saber_buscar(texto_usuario, limite=2) or []
+        except Exception:
+            logger.debug("falha ao consultar o acervo para o contexto", exc_info=True)
+            return []
+
     async def _consultar_contexto(self, pessoa_id: int | None, texto_usuario: str) -> dict | None:
         contexto: dict = {}
 
@@ -700,91 +758,54 @@ class MissionPlanner:
         # O CORPO AGORA vai colado ao catalogo, e nao num bloco proprio: e
         # onde o modelo decide se vai agir, e o mapa e o que faz essa decisao
         # ter fundamento. Falhar aqui so tira a informacao - nunca a conversa.
-        if self._estado_corpo is not None:
-            try:
-                corpo = await self._estado_corpo()
-            except Exception:
-                logger.exception("falha ao ler o estado do corpo")
-                corpo = None
-            if corpo:
-                contexto["acoes"] += "\n\n" + corpo
+        # AS CINCO CONSULTAS VAO JUNTAS (2026-11-15). Ate aqui corpo, memoria,
+        # diario, notas e acervo eram perguntados UM DE CADA VEZ - quatro deles
+        # atravessam o link ate o Pi, cada um com ate 2 s de espera, e o tempo
+        # de cada um se SOMAVA antes de a IA comecar a pensar. Elas nao
+        # dependem umas das outras, entao agora a espera e a da mais lenta.
+        # Cada uma continua falhando sozinha: falhar so tira a informacao,
+        # nunca a conversa.
+        corpo, memoria, observacoes, notas, achados = await asyncio.gather(
+            self._consulta_corpo(),
+            self._consulta_memoria(pessoa_id, texto_usuario),
+            self._consulta_diario(texto_usuario),
+            self._consulta_notas(texto_usuario),
+            self._consulta_acervo(texto_usuario),
+        )
+
+        # O CORPO AGORA vai colado ao catalogo, e nao num bloco proprio: e
+        # onde o modelo decide se vai agir, e o mapa e o que faz essa decisao
+        # ter fundamento.
+        if corpo:
+            contexto["acoes"] += "\n\n" + corpo
 
         # A familia entra SEMPRE, e primeiro: nao depende de rede, de banco nem
         # de diario, e e o que faz ele falar com uma pessoa em vez de com um
         # usuario. Vem da config, entao nao ha por que arriscar perde-la numa
-        # falha de qualquer uma das consultas abaixo.
+        # falha de qualquer uma das consultas.
         if self._familia:
             contexto["familia"] = self._familia
 
-        if self._memory_client is not None:
-            try:
-                # `sobre=texto_usuario` fecha a ultima ponta da memoria de
-                # longo prazo (2026-08-02). O texto ja estava aqui - este
-                # metodo o recebe - e simplesmente nao era repassado, entao
-                # o banco escolhia os fatos por DATA, sem saber do que a
-                # pessoa estava falando.
-                contexto.update(
-                    await self._memory_client.context(pessoa_id, sobre=texto_usuario) or {}
-                )
-            except Exception:
-                logger.exception("Falha ao consultar contexto da memoria")
+        contexto.update(memoria)
 
         # As observacoes entram SEMPRE que houver diario, mesmo vazias: a
         # lista vazia e o que o grounding transforma em "nao tenho NENHUM
         # registro hoje", e e justamente isso que impede a IA de inventar
         # uma visita. Omitir o campo faria o silencio voltar.
-        if self._diario is not None:
-            try:
-                contexto["observacoes"] = await self._diario.observacoes_de_hoje(
-                    sem_o_pedido=texto_usuario
-                )
-            except Exception:
-                logger.exception("Falha ao ler o diario de observacoes")
-                contexto["observacoes"] = []
+        if observacoes is not None:
+            contexto["observacoes"] = observacoes
 
-        # Vault de conhecimento (EDR-0021) - opcional, tolera SSD ausente:
-        # so enriquece o prompt, nunca impede a conversa de continuar.
-        # A guarda de _memory_client nasceu no merge: antes a funcao saia
-        # cedo quando nao havia memoria, agora ela segue em frente.
-        if self._memory_client is not None:
-            try:
-                contexto["notas_relevantes"] = await self._memory_client.nota_buscar(texto_usuario)
-            except Exception:
-                logger.debug("Falha ao buscar notas do vault (SSD ausente?)", exc_info=True)
+        if notas is not None:
+            contexto["notas_relevantes"] = notas
 
-        # A VISAO ATUAL entra quando a cena e fresca (<3 s): o AGORA na
-        # frente da camera, diferente do diario (o dia inteiro). Sem este
-        # bloco, uma pergunta sobre o instante que nao casar com o padrao
-        # deterministico cai na IA e ela responde do diario ou inventa - o
-        # impasse medido em producao em 2026-08-09, quando o Whisper
-        # transcreveu "o que e que voce esta segurando a minha mao?" fora do
-        # padrao e a IA respondeu "e o celular ou o controle?". O snapshot
-        # no prompt faz a resposta sair dos fatos da camera.
-        #
-        # `ver_agora()` devolve None para cena velha: abertura sem
-        # afirmacao - sem o bloco, a IA nao fala do passado como se fosse
-        # agora. Quando a camera VE algo (mesmo "nada"), a frase descreve a
-        # cena traduzida, com o mesmo texto que o caminho deterministico.
-        # O ACERVO VIRA CONTEXTO, NAO RESPOSTA (2026-11-15). Ate aqui o "Eu ja
-        # sei?" respondia NA FRENTE da IA lendo titulo + corpo da ficha em voz
-        # alta, e cada vazamento ganhava um remendo (palavras vazias, titulo,
-        # metade das palavras, so pergunta). No mesmo dia do ultimo remendo,
-        # "faz um autodiagnostico: quais sentidos estao funcionando?" leu a
-        # ficha "Ciclo de projeto do dono". O defeito nao e o casamento, e ler
-        # a ficha crua: agora a IA recebe a ficha e decide se ela responde.
-        # Com a IA fora, `_sem_ia` ainda le a ficha - melhor que o silencio.
-        if _eh_pergunta(texto_usuario) and self._memory_client is not None:
-            try:
-                achados = await self._memory_client.saber_buscar(texto_usuario, limite=2)
-            except Exception:
-                logger.debug("falha ao consultar o acervo para o contexto", exc_info=True)
-                achados = []
-            fichas = [
-                (str(a.get("titulo") or "").strip(), str(a.get("corpo") or "").strip()[:500])
-                for a in achados or []
-            ]
-            if fichas := [f for f in fichas if f[0]]:
-                contexto["acervo"] = fichas
+        # O ACERVO VIRA CONTEXTO, NAO RESPOSTA (2026-11-15) - ver
+        # `_consulta_acervo`.
+        fichas = [
+            (str(a.get("titulo") or "").strip(), str(a.get("corpo") or "").strip()[:500])
+            for a in achados or []
+        ]
+        if fichas := [f for f in fichas if f[0]]:
+            contexto["acervo"] = fichas
 
         if (ler_retrato := getattr(self, "_ler_retrato", None)) is not None:
             try:
@@ -803,6 +824,19 @@ class MissionPlanner:
             except Exception:
                 logger.debug("falha ao ler o painel dos sentidos", exc_info=True)
 
+        # A VISAO ATUAL entra quando a cena e fresca (<3 s): o AGORA na
+        # frente da camera, diferente do diario (o dia inteiro). Sem este
+        # bloco, uma pergunta sobre o instante que nao casar com o padrao
+        # deterministico cai na IA e ela responde do diario ou inventa - o
+        # impasse medido em producao em 2026-08-09, quando o Whisper
+        # transcreveu "o que e que voce esta segurando a minha mao?" fora do
+        # padrao e a IA respondeu "e o celular ou o controle?". O snapshot
+        # no prompt faz a resposta sair dos fatos da camera.
+        #
+        # `ver_agora()` devolve None para cena velha: abertura sem
+        # afirmacao - sem o bloco, a IA nao fala do passado como se fosse
+        # agora. Quando a camera VE algo (mesmo "nada"), a frase descreve a
+        # cena traduzida, com o mesmo texto que o caminho deterministico.
         if self._consultar_visao is not None:
             try:
                 cena = self._consultar_visao()

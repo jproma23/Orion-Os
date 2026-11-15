@@ -47,7 +47,7 @@ from motion_core.memory.api import MemoryAPI
 from motion_core.memory.bridge import PonteMemoria
 from motion_core.memory.database import DatabaseManager
 from motion_core.behavior.impulsos import Impulsos
-from motion_core.memory.experiencias import RegistradorExperiencias
+from motion_core.memory.experiencias import RegistradorExperiencias, bloco_experiencias
 from motion_core.memory.manutencao import TarefaManutencao
 from motion_core.memory.replica_pendente import (
     FilaReplicaPendente,
@@ -695,6 +695,10 @@ async def principal() -> None:
     # Fica None aqui e e PREENCHIDO adiante, quando `memory_api` existir - o
     # closure abaixo ve a variavel, nao o valor do momento.
     diario_leitura = None
+    # A experiencia que o robo ja viveu (2026-11-15), pelo mesmo arranjo: None
+    # ate a memoria abrir. Sem ela a IA decidia sem saber que "avancar" ja
+    # tinha falhado 17 vezes - so o "me siga" lia a tabela.
+    memoria_experiencias = None
 
     #: O ultimo contexto que FOI registrado, para nao repetir o mesmo texto de
     #: 4 KB a cada 30 s. Ver a nota no fim de `_contexto_para_ia`.
@@ -750,6 +754,12 @@ async def principal() -> None:
             # e nao vi nada", que e diferente de nao ter olhado.
             observacoes=observacoes,
         )
+        if memoria_experiencias is not None:
+            try:
+                if bloco := bloco_experiencias(await memoria_experiencias.lembrar()):
+                    contexto += "\n\n" + bloco
+            except Exception:
+                logger.warning("falha ao ler as experiencias para a IA", exc_info=True)
         # O QUE A IA DE FATO RECEBE (2026-07-30).
         #
         # Ate agora dava para ler a DECISAO dela ("IA decidiu 'explorar'") e o
@@ -1203,6 +1213,7 @@ async def principal() -> None:
     if memory_api is not None:
         # Agora sim: o banco existe, e o contexto da IA passa a ter o diario.
         diario_leitura = DiarioObservacoes(event_bus, memory_api, apenas_leitura=True)
+        memoria_experiencias = memory_api
         # O aprendizado por experiencia roda SO no Pi: os desfechos
         # navigation.* nascem neste barramento, e e daqui que o produtor
         # transforma o que aconteceu em experiencias buscaveis pelo portao.

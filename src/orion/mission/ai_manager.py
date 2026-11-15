@@ -449,6 +449,11 @@ class AiManager:
             fatos = "\n".join(f"- {c['chave']}: {c['valor']}" for c in conhecimento[:5])
             partes.append(f"FATOS QUE EU JA SEI:\n{fatos}")
 
+        # A EXPERIENCIA (2026-11-15): vem pronta do Pi (`MemoryAPI.context`),
+        # com o mesmo texto que a IA estrategica recebe - um fato, uma versao.
+        if experiencias := (contexto.get("experiencias") or "").strip():
+            partes.append(experiencias)
+
         acervo = contexto.get("acervo") or []
         if acervo:
             fichas = "\n".join(f"- {titulo}: {corpo}" for titulo, corpo in acervo)

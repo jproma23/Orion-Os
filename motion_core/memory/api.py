@@ -17,6 +17,7 @@ from typing import Any
 
 from motion_core.memory import saber
 from motion_core.memory.database import DatabaseManager, agora_iso
+from motion_core.memory.experiencias import bloco_experiencias
 from motion_core.memory.schema import TABELAS_POR_CATEGORIA
 from orion.kernel.event_bus import EventBus
 
@@ -193,6 +194,69 @@ class MemoryAPI:
             {"categoria": "experiencias", "situacao": situacao, "quantidade": contagem},
         )
         return contagem
+
+    async def lembrar(
+        self, situacao: str | None = None, janela_s: float = 86400.0, limite: int = 3
+    ) -> list[dict[str, Any]]:
+        """A PORTA UNICA da experiencia para quem DECIDE (2026-11-15).
+
+        Ate aqui so o "me siga" lia a tabela `experiencias`: a conversa e a
+        IA estrategica decidiam sem saber que "avancar" ja tinha falhado 17
+        vezes. Isto devolve, por situacao, a CONTAGEM de desfechos e o ultimo
+        motivo de falha e de acerto - numero e data, nunca opiniao, para a
+        memoria nao virar certeza inventada.
+
+        Com `situacao`: so ela (e as variantes "situacao (detalhe)"), em todo o
+        historico. Sem: as `limite` situacoes que mais falharam na janela, que
+        e o "o que tem dado errado comigo" que a conversa e a IA precisam.
+        A ordem (mais falhas, depois mais recente) e a de recencia+repeticao
+        dos Generative Agents, sem modelo nenhum.
+        """
+        desde_iso = (
+            datetime.fromisoformat(agora_iso()) - timedelta(seconds=janela_s)
+        ).isoformat()
+
+        def _ultimo(coluna: str) -> str:
+            # O ultimo motivo NAO vazio daquela situacao: a linha mais nova
+            # pode ser um acerto, e o motivo da falha anterior continua valendo.
+            return (
+                f"(SELECT {coluna} FROM experiencias e2 WHERE e2.situacao = e.situacao "
+                f"AND {coluna} != '' ORDER BY e2.id DESC LIMIT 1)"
+            )
+
+        colunas = (
+            "situacao, COUNT(*) AS total, "
+            "SUM(resultado = 'falhou') AS falhas, "
+            "SUM(resultado = 'funcionou') AS acertos, "
+            "MAX(criado_em) AS ultima_vez, "
+            f"{_ultimo('o_que_falhou')} AS ultimo_falhou, "
+            f"{_ultimo('o_que_funcionou')} AS ultimo_funcionou"
+        )
+
+        def _ler() -> list[dict[str, Any]]:
+            if situacao:
+                sql = (
+                    f"SELECT {colunas} FROM experiencias e "
+                    "WHERE situacao = ? OR situacao LIKE ? GROUP BY situacao "
+                    "ORDER BY falhas DESC, ultima_vez DESC LIMIT ?"
+                )
+                parametros: tuple = (situacao, f"{situacao} (%", int(limite))
+            else:
+                sql = (
+                    f"SELECT {colunas} FROM experiencias e WHERE criado_em >= ? "
+                    "GROUP BY situacao HAVING falhas > 0 "
+                    "ORDER BY falhas DESC, ultima_vez DESC LIMIT ?"
+                )
+                parametros = (desde_iso, int(limite))
+            return [dict(linha) for linha in self._db.conexao.execute(sql, parametros)]
+
+        async with self._db.lock:
+            resumos = await asyncio.to_thread(_ler)
+        await self._event_bus.publish(
+            "memory.recall_executed",
+            {"categoria": "experiencias", "situacao": situacao, "quantidade": len(resumos)},
+        )
+        return resumos
 
     async def experiencias_recentes(self, situacao: str, limite: int = 5) -> list[dict[str, Any]]:
         """As ultimas experiencias de uma situacao, da mais nova para a mais velha.
@@ -426,6 +490,13 @@ class MemoryAPI:
 
         async with self._db.lock:
             contexto = await asyncio.to_thread(_montar)
+        # A EXPERIENCIA VAI JUNTO (2026-11-15), ja em texto: a conversa ja
+        # chama este metodo a cada fala, entao a lembranca chega ao Notebook
+        # sem uma ida a mais pela ponte. Falha aqui so tira o bloco.
+        try:
+            contexto["experiencias"] = bloco_experiencias(await self.lembrar())
+        except Exception:
+            contexto["experiencias"] = ""
         await self._event_bus.publish(
             "memory.recall_executed", {"categoria": "context", "pessoa_id": pessoa_id}
         )

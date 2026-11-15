@@ -243,3 +243,43 @@ class RegistradorExperiencias:
             )
         except Exception:
             logger.warning("nao consegui gravar a experiencia", exc_info=True)
+
+def _quando(iso: str | None) -> str:
+    """'15/11 14:32' na hora local - o banco grava ISO-UTC."""
+    if not iso:
+        return "?"
+    try:
+        return datetime.fromisoformat(iso).astimezone().strftime("%d/%m %H:%M")
+    except ValueError:
+        return "?"
+
+
+def bloco_experiencias(resumos: list[dict[str, Any]]) -> str:
+    """O texto que vai ao prompt de quem decide - vazio se nao ha o que contar.
+
+    Uma linha por situacao, sempre com o NUMERO e a DATA: "falhou 17 de 20
+    vezes (ultima 15/11 14:32)". A IA recebe contagem medida, nao conclusao,
+    e decide em cima dela. Mesmo texto para a conversa (Notebook, pela ponte)
+    e para a IA estrategica (Pi), para nao haver duas versoes do mesmo fato.
+    """
+    linhas = []
+    for r in resumos or []:
+        total = int(r.get("total") or 0)
+        if total <= 0:
+            continue
+        falhas, acertos = int(r.get("falhas") or 0), int(r.get("acertos") or 0)
+        linha = f"- {r.get('situacao', '?')}: falhou {falhas} de {total} vezes"
+        if acertos:
+            linha += f", funcionou {acertos}"
+        linha += f" (ultima {_quando(r.get('ultima_vez'))})"
+        if r.get("ultimo_falhou"):
+            linha += f". Falhou por: {r['ultimo_falhou']}"
+        if r.get("ultimo_funcionou"):
+            linha += f". Funcionou: {r['ultimo_funcionou']}"
+        linhas.append(linha + ".")
+    if not linhas:
+        return ""
+    return (
+        "O QUE A EXPERIENCIA ME MOSTROU (contado no meu banco - antes de repetir "
+        "algo que falhou, considere outro caminho ou diga que ja falhou):\n" + "\n".join(linhas)
+    )
