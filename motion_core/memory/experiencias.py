@@ -244,6 +244,12 @@ class RegistradorExperiencias:
         except Exception:
             logger.warning("nao consegui gravar a experiencia", exc_info=True)
 
+#: Cabecalho no formato de SECAO do contexto (caixa alta terminada em ":"),
+#: o mesmo que `memoria_decisoes` reconhece: e por ele que a assinatura da
+#: situacao enxerga a experiencia (ver `memoria_decisoes.assinatura`).
+CABECALHO_BLOCO = "O QUE A EXPERIENCIA ME MOSTROU:"
+
+
 def _quando(iso: str | None) -> str:
     """'15/11 14:32' na hora local - o banco grava ISO-UTC."""
     if not iso:
@@ -280,6 +286,6 @@ def bloco_experiencias(resumos: list[dict[str, Any]]) -> str:
     if not linhas:
         return ""
     return (
-        "O QUE A EXPERIENCIA ME MOSTROU (contado no meu banco - antes de repetir "
-        "algo que falhou, considere outro caminho ou diga que ja falhou):\n" + "\n".join(linhas)
+        f"{CABECALHO_BLOCO}\n(contado no meu banco - antes de repetir algo que falhou, "
+        "considere outro caminho ou diga que ja falhou)\n" + "\n".join(linhas)
     )

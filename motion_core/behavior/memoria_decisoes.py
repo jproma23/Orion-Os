@@ -45,6 +45,8 @@ import re
 import time
 from pathlib import Path
 
+from motion_core.memory.experiencias import CABECALHO_BLOCO as CABECALHO_EXPERIENCIAS
+
 logger = logging.getLogger("motion_core.behavior.memoria_decisoes")
 
 CAMINHO_PADRAO = Path("/mnt/ssd/orion/decisoes_aprendidas.json")
@@ -82,11 +84,40 @@ def _visao_agora(contexto: str) -> str:
     return achado.group(1).strip() if achado else ""
 
 
+def _bloco_experiencias(contexto: str) -> str:
+    """So as linhas do bloco "o que a experiencia me mostrou".
+
+    Corta na primeira linha que nao e dele (nem "- " nem a nota entre
+    parenteses), e nao no proximo cabecalho: o que vem depois na IA
+    estrategica sao os impulsos, com cabecalho minusculo e URGENCIA que muda
+    a cada ciclo - se entrassem aqui, nenhuma situacao se repetiria e o cache
+    nunca mais acertaria.
+    """
+    inicio = contexto.find(CABECALHO_EXPERIENCIAS)
+    if inicio == -1:
+        return ""
+    linhas = []
+    for linha in contexto[inicio + len(CABECALHO_EXPERIENCIAS) :].strip("\n").split("\n"):
+        if not linha.startswith(("- ", "(")):
+            break
+        linhas.append(linha)
+    return "\n".join(linhas)
+
+
 def assinatura(contexto: str, opcoes: list[str]) -> str:
-    """Impressao digital da SITUACAO, estavel entre consultas iguais."""
+    """Impressao digital da SITUACAO, estavel entre consultas iguais.
+
+    A EXPERIENCIA ENTRA (2026-11-15): sem ela o cache aprendia a PERGUNTA e
+    nao o RESULTADO - uma decisao que levou a falha era repetida por 24 h,
+    porque a situacao "parecia a mesma". Com a contagem de falhas na
+    assinatura, toda falha nova muda a situacao: a IA e perguntada de novo, e
+    ja recebe a falha no contexto. Com o mundo parado nada muda, e o cache
+    continua poupando a cota como antes.
+    """
     partes = [
         " ".join(_bloco_dos_sentidos(contexto).split()),
         _visao_agora(contexto),
+        " ".join(_bloco_experiencias(contexto).split()),
         ",".join(sorted(opcoes)),
     ]
     bruto = "|".join(partes)

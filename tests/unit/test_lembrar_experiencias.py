@@ -160,3 +160,37 @@ async def test_consultas_da_conversa_vao_juntas():
     assert contexto["observacoes"] == []
     assert contexto["acervo"] == [("BME280", "sensor de clima")]
     assert contexto["acoes"].endswith("CORPO: livre")
+
+
+# ----- o cache de decisoes aprende o RESULTADO (Fase 3) -----
+
+
+def _contexto_ia(experiencia: str, urgencia: str = "0.50") -> str:
+    """O formato que a IA estrategica monta: sentidos, experiencia, impulsos."""
+    return (
+        "O QUE EU SINTO AGORA:\n- frente livre por 80 cm\n\n"
+        + experiencia
+        + f"\no que eu estou sentindo:\n- tedio: parado ha 20 min [urgencia {urgencia}]"
+        + "\ncomportamento_ativo: repouso"
+    )
+
+
+def test_falha_nova_muda_a_situacao_e_a_ia_e_perguntada_de_novo():
+    from motion_core.behavior.memoria_decisoes import assinatura
+
+    opcoes = ["explorar", "observar_ambiente"]
+    uma = bloco_experiencias([{"situacao": "avancar", "total": 1, "falhas": 1}])
+    duas = bloco_experiencias([{"situacao": "avancar", "total": 2, "falhas": 2}])
+
+    assert assinatura(_contexto_ia(uma), opcoes) != assinatura(_contexto_ia(duas), opcoes)
+
+
+def test_urgencia_dos_impulsos_nao_quebra_o_cache():
+    from motion_core.behavior.memoria_decisoes import assinatura
+
+    opcoes = ["explorar"]
+    bloco = bloco_experiencias([{"situacao": "avancar", "total": 2, "falhas": 2}])
+
+    assert assinatura(_contexto_ia(bloco, "0.50"), opcoes) == assinatura(
+        _contexto_ia(bloco, "0.57"), opcoes
+    )
