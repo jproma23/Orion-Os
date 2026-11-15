@@ -13,6 +13,24 @@ falando e tudo"*.
 
 ---
 
+## Situação (15/11, noite): feito no branch, NADA no robô ainda
+
+| Fase | Situação | Commit |
+|---|---|---|
+| Personalidade (Jarvis original) | feita | `bc17cef` |
+| 0 Proteger e medir | **falta**: precisa das máquinas ligadas | — |
+| 1 Uma porta | feita: `MemoryAPI.lembrar()` + `bloco_experiencias()` | `cc67540` |
+| 2 Ligar nos três + paralelo | feita para conversa e IA estratégica; o "me siga" continua com os episódios (ele precisa deles, não da contagem) | `cc67540` |
+| 3 Fechar o ciclo | feita **pela assinatura**: falha nova muda a situação, e o cache pergunta de novo. A coluna `decisao` **não** foi criada | `eb1ae46` |
+| 4 Lições | **absorvida pela Fase 1**: a contagem com o último motivo de falha e de acerto já É a lição por regra; uma tabela a mais repetiria o número | — |
+| 5 Internet | feita (clima, notícias, Tavily opcional), conferida ao vivo | `cd29a27` |
+| 6 Humor e expressão | feita: rosto, voz e tom. **Falta:** gesto de cabeça (os dois donos do pan/tilt) | `eaee375` |
+| 7 Provar | falta: depende da Fase 0 | — |
+
+**Conferir no deploy:** `motion.status` não é repassado ao Notebook, então o
+susto do rosto (agora escutando esse tópico) pode continuar mudo. Ver o
+journal de 15/11 (noite).
+
 ## 0. As três regras deste plano
 
 1. **Nenhuma camada nova por cima.** O robô já tem quase todas as peças
