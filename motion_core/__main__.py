@@ -40,6 +40,8 @@ from motion_core.behavior.estado_do_mundo import EstadoDoMundo
 from motion_core.behavior.guardiao_ram import GuardiaoRamNotebook
 from motion_core.behavior.instintos import InstintoBussola
 from motion_core.behavior.memoria_decisoes import MemoriaDeDecisoes
+from motion_core.behavior import dono_cabeca as dono_cabeca_mod
+from motion_core.behavior.dono_cabeca import DonoDaCabeca
 from motion_core.behavior.ponte_conselho import PonteConselhoIA
 from motion_core.desligamento import Desligador
 from motion_core.lidar.gerenciador import LidarManager
@@ -59,10 +61,10 @@ from motion_core.navigation.navigation_core import NavigationCore
 from motion_core.navigation.trava_lidar import TravaLidar
 from motion_core.navigation.gerente_nav2 import GerenteNav2
 from motion_core.navigation.mapeamento import Mapeamento
-from motion_core.navigation.varredura_andar import ORIGEM_VARREDURA, VarreduraAoAndar
+from motion_core.navigation.varredura_andar import VarreduraAoAndar
 from motion_core.navigation.nav2_goal import Nav2Goal
 from motion_core.vision.engine import CLASSES_PESSOAS_ANIMAIS, VisionEngine
-from motion_core.webui.server import ORIGEM_OPERADOR, WebUIServer
+from motion_core.webui.server import WebUIServer
 from orion.communication.discovery import ErroVersaoIncompativel, descobrir
 from orion.communication.heartbeat import MonitorHeartbeat
 from orion.communication.service import ComunicacaoService, ErroComunicacao
@@ -519,7 +521,12 @@ async def principal() -> None:
     # baixo. Quem ve e decide e o Notebook (vision/obstaculo_chao.py).
     varredura = VarreduraAoAndar(event_bus, trava_lidar, navigation, comm)
     tarefa_varredura = asyncio.create_task(varredura.iniciar())
-    comm.definir_porteiro("hardware_core", trava_lidar.motivo_recusa)
+    def _portaria_do_corpo(payload: dict) -> str | None:
+        # Duas portarias, em ordem: a da cabeca (so o dono move) e a trava do
+        # LiDAR (andar sem medida da frente).
+        return dono_cabeca_mod.motivo_recusa(payload) or trava_lidar.motivo_recusa(payload)
+
+    comm.definir_porteiro("hardware_core", _portaria_do_corpo)
     # STOP REPASSADO PARA A NAVEGACAO TAMBEM (2026-11-10, auditoria C1-02):
     # o "Jarvis, para" vem do Notebook e o Pi so o repassa ao corpo; sem isto
     # FOLLOW/EXPLORE/Nav2 voltavam a andar em <=200 ms. Gancho, e nao porteiro:
@@ -863,7 +870,9 @@ async def principal() -> None:
     # barramento do Pi so entram comandos de COMPORTAMENTO (Repouso ao
     # assumir, Ronda varrendo), que sao raros - nao existe aqui a enxurrada
     # de 15 quadros/s que motivou a deduplicacao original.
-    ultimo_pan_tilt = {"ts": 0.0, "operador_ts": 0.0, "centrada": True}
+    ultimo_pan_tilt = {"ts": 0.0, "operador_ts": 0.0, "centrada": True, "pan": 0.0, "tilt": 0.0}
+    #: O UNICO que decide para onde a cabeca olha (2026-11-15).
+    dono_cabeca = DonoDaCabeca()
 
     #: Recentragem automatica da cabeca (2026-08-04), pedida pelo dono.
     #:
@@ -881,19 +890,8 @@ async def principal() -> None:
 
     # `maestro` ja nasceu como None la em cima, junto do servidor TCP.
 
-    #: Quem mexeu no joystick da cabeca fica DONO dela por este tempo, e os
-    #: comportamentos esperam a vez (2026-08-03).
-    #:
-    #: Sem isto o joystick "nao funcionava": `observar_ambiente` varre a cabeca
-    #: de -60 a +60 e o GOAP escolhe esse objetivo a cada ~30 s, entao o robo
-    #: tomava a cabeca de volta poucos segundos depois de o dono a virar - de
-    #: fora de casa isso e indistinguivel de defeito.
-    #:
-    #: A janela EXPIRA sozinha de proposito. Um "modo manual da cabeca" com
-    #: botao para ligar e desligar teria o defeito oposto: o robo pararia de
-    #: olhar em volta para sempre porque alguem esqueceu de devolver o
-    #: controle - e isso ninguem percebe ate precisar.
-    JANELA_DO_OPERADOR_S = 10.0
+    # A janela do joystick (10 s) mora em dono_cabeca.POSSE_S[OPERADOR] desde
+    # 2026-11-15, junto das outras regras de quem manda na cabeca.
 
     #: Limitador de taxa. Protege a serial de uma enxurrada de comandos (que
     #: atrasa os heartbeats, que e como o sistema detecta falha). Menor que o
@@ -904,67 +902,38 @@ async def principal() -> None:
     INTERVALO_MINIMO_S = 0.1
 
     async def _mover_servos_do_maestro(evento: Evento) -> None:
-        pan = float(evento.dados.get("pan", 0.0))
-        tilt = float(evento.dados.get("tilt", 0.0))
+        """O UNICO caminho ate os servos da cabeca (2026-11-15, dono: "a cabeca
+        tem que ser de um dono so"). Quem decide e o `DonoDaCabeca`; aqui so
+        se executa o que ele aceitou. Ver motion_core/behavior/dono_cabeca.py.
+        """
+        try:
+            pan = float(evento.dados.get("pan", 0.0))
+            tilt = float(evento.dados.get("tilt", 0.0))
+        except (TypeError, ValueError):
+            logger.warning("pedido de cabeca invalido: %r", evento.dados)
+            return
         agora = time.monotonic()
-        do_operador = evento.dados.get("origem") == ORIGEM_OPERADOR
-
-        da_varredura = evento.dados.get("origem") == ORIGEM_VARREDURA
-        if do_operador:
+        origem = dono_cabeca.origem_de(evento.dados)
+        antes = dono_cabeca.com_posse(agora)
+        decisao = dono_cabeca.decidir(
+            origem,
+            agora,
+            manual=maestro is not None and maestro.modo_controle == MODO_MANUAL,
+            varredura_ativa=varredura.ativa,
+        )
+        if not decisao.aceita:
+            logger.debug("cabeca: pedido de '%s' recusado - %s", origem, decisao.motivo)
+            await _contar_recusa_ao_notebook(origem, agora)
+            return
+        if origem != antes:
+            logger.info("cabeca: '%s' assume (antes: '%s')", origem, antes or "ninguem")
+        if origem == dono_cabeca_mod.OPERADOR:
             ultimo_pan_tilt["operador_ts"] = agora
-        elif varredura.ativa and not da_varredura:
-            # ANDANDO, A CABECA E DO CHAO (2026-11-14). Comportamento que
-            # quisesse olhar em volta agora tiraria a camera do caminho por
-            # onde o robo vai passar - e o LiDAR nao ve o que esta baixo.
-            logger.debug(
-                "pan/tilt de '%s' ignorado: varredura ao andar ativa",
-                evento.dados.get("origem"),
-            )
-            return
-        elif da_varredura and agora - ultimo_pan_tilt["operador_ts"] < JANELA_DO_OPERADOR_S:
-            # O dono acabou de mexer na cabeca pelo joystick: ele manda.
-            return
-        elif da_varredura:
-            # Passa INCLUSIVE em MANUAL: o Nav2 dirige pelo modo MANUAL (a
-            # ponte do cmd_vel pede o volante assim), e mapear a casa sem
-            # olhar o chao e justamente o que o dono pediu para nao acontecer.
-            pass
-        elif evento.dados.get("origem") == ORIGEM_RECENTRAGEM:
-            # A recentragem por ociosidade PASSA por cima de tudo, e e a unica
-            # que passa. Ver `_recentrar_cabeca_ociosa`: ela so dispara depois
-            # de 3 min sem NENHUM comando, entao nunca disputa a cabeca com
-            # ninguem - quando ela fala, nao ha mais ninguem falando.
-            pass
-        elif maestro is not None and maestro.modo_controle == MODO_MANUAL:
-            # EM MANUAL A CABECA E DO OPERADOR, E NAO POR 10 SEGUNDOS
-            # (2026-08-04).
-            #
-            # A janela de 10 s abaixo foi feita para o modo AUTONOMO, onde ela
-            # esta certa: o robo precisa voltar a olhar em volta sozinho, e um
-            # controle manual que nunca expira e um robo que para de vigiar
-            # porque alguem esqueceu de devolver a cabeca.
-            #
-            # Em MANUAL o raciocinio se inverte. O dono declarou que esta
-            # dirigindo; nao ha nada para o robo retomar. O que acontecia sem
-            # esta linha: o dono virava a cabeca, e 10 s depois o `Repouso`
-            # (que publica pan/tilt 0,0 ao assumir, para nivelar depois de um
-            # reset da placa) a puxava de volta ao centro. Da tela isso e
-            # exatamente *"eu aperto e volta"* - indistinguivel de defeito.
-            logger.debug(
-                "pan/tilt do maestro ignorado: modo MANUAL, a cabeca e do operador"
-            )
-            return
-        elif agora - ultimo_pan_tilt["operador_ts"] < JANELA_DO_OPERADOR_S:
-            # A cabeca esta na mao do dono. Em debug e nao em warning: isto e
-            # o funcionamento correto, nao uma falha - e um warning a cada
-            # varredura do maestro afogaria o log de verdade.
-            logger.debug(
-                "pan/tilt do maestro ignorado: cabeca com o operador (pan=%.1f tilt=%.1f)",
-                pan, tilt,
-            )
-            return
 
-        if agora - ultimo_pan_tilt["ts"] < INTERVALO_MINIMO_S and not da_varredura:
+        if (
+            agora - ultimo_pan_tilt["ts"] < INTERVALO_MINIMO_S
+            and origem != dono_cabeca_mod.VARREDURA
+        ):
             return
         ultimo_pan_tilt["ts"] = agora
         # Sai do centro? entao volta a haver o que recentrar. Sem esta linha a
@@ -974,8 +943,15 @@ async def principal() -> None:
         try:
             await comm.send(
                 "hardware_core",
-                {"comando": "SET_PAN_TILT", "pan_graus": pan, "tilt_graus": tilt},
+                {
+                    "comando": "SET_PAN_TILT",
+                    "pan_graus": pan,
+                    "tilt_graus": tilt,
+                    # sem a assinatura a portaria recusa - ver dono_cabeca
+                    "origem": dono_cabeca_mod.ASSINATURA,
+                },
             )
+            ultimo_pan_tilt["pan"], ultimo_pan_tilt["tilt"] = pan, tilt
             await _cabeca_movida(pan, tilt, evento.dados.get("origem"))
         except ErroComunicacao:
             # Mega ausente nao derruba o maestro (Cap 6 s.8), mas isto vai em
@@ -984,7 +960,37 @@ async def principal() -> None:
             # da visao - o servo nao se mexia e o log ficava limpo.
             logger.warning("nao consegui mover o pan/tilt (pan=%.1f tilt=%.1f)", pan, tilt)
 
+    async def _contar_recusa_ao_notebook(origem: str, agora: float) -> None:
+        """Pedido do Notebook recusado: ele precisa saber onde a cabeca ESTA.
+
+        A visao guarda a posicao em software e calcula a proxima correcao a
+        partir dela; se acha que se mexeu e nao se mexeu, a correcao seguinte
+        sai de uma base que nao existe - o "pan/tilt maluco" de 29/07. No
+        maximo uma vez por segundo: a visao pede varias vezes por segundo.
+        """
+        if origem not in (dono_cabeca_mod.VISAO, dono_cabeca_mod.CONVERSA):
+            return
+        if agora - ultimo_pan_tilt.get("recusa_avisada", float("-inf")) < 1.0:
+            return
+        ultimo_pan_tilt["recusa_avisada"] = agora
+        try:
+            await comm.publish(
+                "motion.pan_tilt",
+                {
+                    "pan": ultimo_pan_tilt.get("pan", 0.0),
+                    "tilt": ultimo_pan_tilt.get("tilt", 0.0),
+                    "origem": dono_cabeca_mod.ASSINATURA,
+                },
+                local=False,
+            )
+        except Exception:
+            logger.debug("falha ao contar a recusa da cabeca ao Notebook", exc_info=True)
+
     event_bus.subscribe("motion.pan_tilt", _mover_servos_do_maestro)
+    # O Notebook (visao, pedidos falados) PEDE por aqui - o mesmo arbitro. Nao
+    # e `motion.pan_tilt` de proposito: esse topico volta ao Notebook como o
+    # FATO da cabeca movida, e o mesmo nome nos dois sentidos faria eco.
+    event_bus.subscribe("motion.cabeca_pedido", _mover_servos_do_maestro)
 
     async def _cabeca_movida(pan: float, tilt: float, origem) -> None:
         """A cabeca FOI mandada para (pan, tilt) - o fato, nao o pedido.

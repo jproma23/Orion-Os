@@ -57,8 +57,13 @@ class Repouso(Comportamento):
         # (que acontece a cada reconexão serial) os servos ficam no padrão do
         # firmware - apontando para baixo - e nada os traz de volta, porque
         # o repouso não comandava pan/tilt. Prontidão é com a cabeça no nível.
-        await self._event_bus.publish("motion.pan_tilt", {"pan": 0, "tilt": 0})
-        logger.info("maestro: em repouso (prontidão), cabeça nivelada")
+        # Pede como REPOUSO (2026-11-15): o dono da cabeca so nivela com ela
+        # parada ha um tempo - senao era o "vai ao centro e volta" quando a
+        # visao perdia o rosto por um instante.
+        await self._event_bus.publish(
+            "motion.pan_tilt", {"pan": 0, "tilt": 0, "origem": "repouso"}
+        )
+        logger.info("maestro: em repouso (prontidão), pedi a cabeça nivelada")
         while True:
             await asyncio.sleep(1.0)
 

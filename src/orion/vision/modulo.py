@@ -342,9 +342,14 @@ class ModuloVisao:
         self._ultimo_pan_tilt_ts = agora
         self._ultimo_pan, self._ultimo_tilt = pan, tilt
         try:
-            await self._comm.send(
-                "hardware_core",
-                {"comando": "SET_PAN_TILT", "pan_graus": pan, "tilt_graus": tilt},
+            # PEDIDO ao dono da cabeca (o Pi), e nao comando ao corpo
+            # (2026-11-15, "a cabeca tem que ser de um dono so"). O Pi decide
+            # e, se recusar, conta onde a cabeca ESTA (motion.pan_tilt com
+            # origem do dono) - e o VisionCore ressincroniza com isso.
+            await self._comm.publish(
+                "motion.cabeca_pedido",
+                {"pan": pan, "tilt": tilt, "origem": "visao"},
+                local=False,
             )
         except Exception:
             # Cap 6 s.8: Arduino ausente nao pode derrubar a visao - ela

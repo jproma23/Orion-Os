@@ -561,30 +561,21 @@ async def principal() -> None:
         logger.info("navegacao pedida ao Pi: %s", dados)
 
     async def mover_cabeca(pan: float, tilt: float) -> None:
-        """Move os servos da cabeca a pedido de quem esta CONVERSANDO.
+        """PEDE ao dono da cabeca (o Pi) que olhe para (pan, tilt).
 
-        SAO DUAS COISAS, e omitir a segunda e o bug conhecido deste projeto.
-
-        1. `comm.send` move o servo de verdade.
-        2. `bus.publish` avisa a VISAO. Ela guarda uma estimativa em software
-           de onde a cabeca esta (`CalculadoraPanTilt`) e calcula a proxima
-           correcao do rastreamento a partir dela. Quem move a cabeca por fora
-           sem avisar deixa essa estimativa mentindo, e a correcao seguinte sai
-           de uma base que nao existe - e o "pan/tilt fica maluco depois de
-           horas funcionando bem". O `VisionCore` ja escuta este topico e
-           ressincroniza sozinho: basta a origem NAO ser a dele.
-
-        A ordem e essa de proposito: primeiro o mundo, depois quem o observa.
-        Se o `send` falhar, o servo nao se mexeu e a visao continua com a
-        estimativa antiga - que e a correta, justamente porque nada mudou.
+        UM DONO SO (2026-11-15, dono: "o outro pode solicitar ao dono que
+        mova para onde ele quiser"). Ate aqui isto mandava `SET_PAN_TILT`
+        direto ao corpo, por fora de qualquer regra do Pi, e avisava a visao
+        por conta propria. Agora e pedido: o Pi decide (motion_core/behavior/
+        dono_cabeca.py), e o que ele EXECUTAR volta para ca como
+        `motion.pan_tilt` - e e isso que ressincroniza a visao. Avisar a visao
+        daqui seria afirmar um movimento que o dono pode ter recusado.
         """
         assert comm is not None
-        await comm.send(
-            "hardware_core",
-            {"comando": "SET_PAN_TILT", "pan_graus": pan, "tilt_graus": tilt},
+        await comm.publish(
+            "motion.cabeca_pedido", {"pan": pan, "tilt": tilt, "origem": "conversa"}, local=False
         )
-        await bus.publish("motion.pan_tilt", {"pan": pan, "tilt": tilt, "origem": "conversa"})
-        logger.info("cabeca movida a pedido falado: pan=%.1f tilt=%.1f", pan, tilt)
+        logger.info("cabeca pedida ao Pi a pedido falado: pan=%.1f tilt=%.1f", pan, tilt)
 
     def _ram_livre_mb() -> int:
         """RAM disponivel do Notebook em MB, lida de /proc/meminfo
