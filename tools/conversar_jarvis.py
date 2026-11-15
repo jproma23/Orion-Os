@@ -653,7 +653,16 @@ async def principal() -> None:
     # A internet como fonte sobre o MUNDO (2026-08-07). A acao `buscar` do
     # catalogo cai aqui; o achado ja vem com a fonte colada e vira a fala
     # direto, sem uma segunda chamada ao modelo para reescreve-lo.
-    consulta_internet = ConsultaInternet()
+    conf_internet = secao_ia.get("internet") or {}
+    consulta_internet = ConsultaInternet(
+        cidade_padrao=str(conf_internet.get("cidade_padrao") or ""),
+        casa=(
+            (float(conf_internet["latitude"]), float(conf_internet["longitude"]))
+            if conf_internet.get("latitude") is not None
+            and conf_internet.get("longitude") is not None
+            else None
+        ),
+    )
 
     # O PROFESSOR (2026-08-07). Da aula a partir do banco local, SEM chamar
     # modelo: pedido do dono depois de a cota diaria da IA acabar e o robo

@@ -34,6 +34,7 @@ segunda merece ser discutida sozinha.
 from __future__ import annotations
 
 import logging
+import os
 import re
 import unicodedata
 from dataclasses import dataclass
@@ -63,6 +64,8 @@ class Achado:
     trecho: str
     url: str
     fonte: str = "Wikipédia"
+    #: "a Wikipédia", "o Open-Meteo"; vazio quando a fonte ja vem com artigo
+    artigo: str = "a"
 
     def como_dict(self) -> dict:
         return {
@@ -74,7 +77,71 @@ class Achado:
 
     def para_falar(self) -> str:
         """A frase pronta, COM a procedencia. E o unico jeito de sair daqui."""
-        return f"Segundo a {self.fonte}, {self.trecho}"
+        quem = f"{self.artigo} {self.fonte}" if self.artigo else self.fonte
+        return f"Segundo {quem}, {self.trecho}"
+
+
+#: RSS de jornais, na ordem de preferencia: vale o primeiro que responder.
+#: O NOME vai junto e nao sai do feed: o da Agencia Brasil se chama "Feed
+#: Ultimas" (medido 15/11), e "segundo o Feed Ultimas" nao e procedencia.
+FEEDS_NOTICIAS = (
+    ("a Agência Brasil", "https://agenciabrasil.ebc.com.br/rss/ultimasnoticias/feed.xml"),
+    ("o g1", "https://g1.globo.com/rss/g1/"),
+)
+
+_PEDE_CLIMA = re.compile(
+    # "temperatura" e "tempo" so com lugar ou hora: sozinhos sao fisica
+    # ("temperatura de fusao do ferro") e vao para a Wikipedia.
+    r"\b(clima|previsao|chover|chuva|"
+    r"(?:tempo|temperatura) (?:de hoje|em|hoje|agora|amanha|la fora))\b"
+)
+_PEDE_NOTICIAS = re.compile(r"\b(noticias?|manchetes?|jornal|aconteceu no mundo)\b")
+_CIDADE_NO_PEDIDO = re.compile(r"\b(?:em|de|para|no|na)\s+([a-z][a-z ]{2,40})$")
+
+#: Codigos WMO que o Open-Meteo devolve, agrupados no que se FALA.
+_TEMPO_WMO = (
+    ((0,), "com ceu limpo"),
+    ((1, 2, 3), "com algumas nuvens"),
+    ((45, 48), "com neblina"),
+    ((51, 53, 55, 56, 57), "com garoa"),
+    ((61, 63, 65, 66, 67, 80, 81, 82), "chovendo"),
+    ((71, 73, 75, 77, 85, 86), "nevando"),
+    ((95, 96, 99), "com tempestade"),
+)
+
+
+def tipo_de_busca(termo: str) -> str:
+    """'clima', 'noticias' ou 'geral' - pelo que o pedido diz, sem modelo."""
+    texto = _sem_acento(termo).lower()
+    if _PEDE_CLIMA.search(texto):
+        return "clima"
+    if _PEDE_NOTICIAS.search(texto):
+        return "noticias"
+    return "geral"
+
+
+def cidade_do_pedido(termo: str) -> str:
+    """'vai chover em Campinas' -> 'campinas'; '' quando o pedido nao diz."""
+    texto = re.sub(r"[?!.,]", " ", _sem_acento(termo).lower()).strip()
+    texto = re.sub(r"\s+(hoje|agora|amanha|la fora)$", "", texto)
+    achado = _CIDADE_NO_PEDIDO.search(texto)
+    if not achado:
+        return ""
+    # A PRIMEIRA preposicao, e nao a ultima: "no rio de janeiro" tem um "de"
+    # dentro do nome. O que vem antes da cidade ("de hoje em ...") sai aqui.
+    cidade = re.sub(
+        r"^(?:hoje|agora|amanha|la fora)\s+(?:em|de|para|no|na)\s+", "", achado.group(1).strip()
+    )
+    # "o tempo em casa" / "a chuva de hoje" / "de tarde" nao sao cidades
+    vazias = {"casa", "hoje", "agora", "amanha", "aqui", "tarde", "manha", "noite"}
+    return "" if cidade in vazias else cidade
+
+
+def descrever_tempo(codigo) -> str:
+    for codigos, frase in _TEMPO_WMO:
+        if codigo in codigos:
+            return frase
+    return "sem descricao do tempo"
 
 
 def _sem_acento(texto: str) -> str:
@@ -189,11 +256,162 @@ class ConsultaInternet:
         idioma: str = IDIOMA_PADRAO,
         timeout_s: float = TIMEOUT_PADRAO_S,
         cliente=None,
+        cidade_padrao: str = "",
+        casa: tuple[float, float] | None = None,
+        feeds_noticias: tuple[tuple[str, str], ...] = FEEDS_NOTICIAS,
+        chave_tavily: str | None = None,
     ) -> None:
         self._idioma = idioma
         self._timeout_s = timeout_s
         #: injetavel para os testes nao dependerem de rede
         self._cliente = cliente
+        #: a cidade da casa, para "vai chover?" sem cidade (orion.yaml)
+        self._cidade_padrao = cidade_padrao.strip()
+        #: e as coordenadas dela, quando a config tem - pulam a busca de cidade
+        self._casa = (
+            {"name": self._cidade_padrao or "casa", "latitude": casa[0], "longitude": casa[1]}
+            if casa is not None
+            else None
+        )
+        self._feeds = feeds_noticias
+        #: Busca geral paga por uso, com 1.000 gratis por mes. Chave so pelo
+        #: ambiente (regra 6), como a do modelo - nunca no codigo nem no yaml.
+        self._chave_tavily = (
+            chave_tavily if chave_tavily is not None else os.environ.get("TAVILY_API_KEY", "")
+        )
+
+    async def _pegar_texto(self, url: str) -> str:
+        import httpx
+
+        if self._cliente is not None:
+            resposta = await self._cliente.get(url, params=None)
+            resposta.raise_for_status()
+            return resposta.text
+        async with httpx.AsyncClient(
+            timeout=self._timeout_s, headers={"User-Agent": _USER_AGENT}, follow_redirects=True
+        ) as http:
+            resposta = await http.get(url)
+            resposta.raise_for_status()
+            return resposta.text
+
+    async def _postar_json(self, url: str, corpo: dict):
+        import httpx
+
+        if self._cliente is not None:
+            resposta = await self._cliente.post(url, json=corpo)
+            resposta.raise_for_status()
+            return resposta.json()
+        async with httpx.AsyncClient(timeout=self._timeout_s) as http:
+            resposta = await http.post(url, json=corpo)
+            resposta.raise_for_status()
+            return resposta.json()
+
+    async def _clima(self, termo: str) -> Achado | None:
+        """Agora e hoje, numa frase. A cidade vem do pedido ou da config."""
+        cidade = cidade_do_pedido(termo)
+        if not cidade and self._casa is not None:
+            # A CASA VAI DIRETO PELAS COORDENADAS (medido 15/11: a busca de
+            # cidade do Open-Meteo nao respondeu em 20 s, e a previsao sim, em
+            # 0,7 s). "Vai chover?" sem cidade e o caso comum, e nao pode
+            # depender de um segundo servico.
+            lugar = self._casa
+        else:
+            cidade = cidade or self._cidade_padrao
+            if not cidade:
+                logger.info("internet: clima sem cidade (internet.cidade_padrao vazio)")
+                return None
+            lugares = await self._pegar_json(
+                "https://geocoding-api.open-meteo.com/v1/search",
+                {"name": cidade, "count": 1, "language": self._idioma},
+            )
+            lugar = ((lugares or {}).get("results") or [None])[0]
+            if not lugar:
+                return None
+        previsao = await self._pegar_json(
+            "https://api.open-meteo.com/v1/forecast",
+            {
+                "latitude": lugar["latitude"],
+                "longitude": lugar["longitude"],
+                "current": "temperature_2m,weather_code",
+                "daily": "temperature_2m_max,temperature_2m_min,precipitation_probability_max",
+                "timezone": "auto",
+                "forecast_days": 1,
+            },
+        )
+        agora = (previsao or {}).get("current") or {}
+        dia = (previsao or {}).get("daily") or {}
+        if "temperature_2m" not in agora:
+            return None
+        nome = lugar.get("name") or cidade
+        trecho = (
+            f"em {nome} agora faz {agora['temperature_2m']:.0f} graus, "
+            f"{descrever_tempo(agora.get('weather_code'))}"
+        )
+        maximas, minimas = dia.get("temperature_2m_max") or [], dia.get("temperature_2m_min") or []
+        chuva = dia.get("precipitation_probability_max") or []
+        if maximas and minimas:
+            trecho += f"; hoje a maxima e {maximas[0]:.0f} e a minima {minimas[0]:.0f}"
+        if chuva and chuva[0] is not None:
+            trecho += f", com {chuva[0]:.0f}% de chance de chuva"
+        return Achado(
+            titulo=f"Tempo em {nome}",
+            trecho=trecho + ".",
+            url=f"https://open-meteo.com/en/docs?latitude={lugar['latitude']}&longitude={lugar['longitude']}",
+            fonte="Open-Meteo",
+            artigo="o",
+        )
+
+    async def _noticias(self) -> Achado | None:
+        """As tres manchetes mais novas do primeiro jornal que responder."""
+        import xml.etree.ElementTree as ET
+
+        for jornal, feed in self._feeds:
+            try:
+                raiz = ET.fromstring(await self._pegar_texto(feed))
+            except Exception:
+                logger.info("internet: feed %s fora do ar", feed, exc_info=True)
+                continue
+            itens = raiz.findall(".//item")[:3]
+            manchetes = [(i.findtext("title") or "").strip() for i in itens]
+            manchetes = [m for m in manchetes if m]
+            if not manchetes:
+                continue
+            return Achado(
+                titulo=f"Manchetes de {jornal}",
+                trecho=_encurtar("as manchetes agora sao: " + "; ".join(manchetes) + "."),
+                url=(itens[0].findtext("link") or feed).strip(),
+                fonte=jornal,
+                artigo="",
+            )
+        return None
+
+    async def _tavily(self, termo: str) -> Achado | None:
+        """Busca geral, quando a Wikipedia nao tem verbete para o assunto."""
+        dados = await self._postar_json(
+            "https://api.tavily.com/search",
+            {
+                "api_key": self._chave_tavily,
+                "query": termo,
+                "max_results": 3,
+                "include_answer": True,
+            },
+        )
+        resultados = (dados or {}).get("results") or []
+        if not resultados:
+            return None
+        primeiro = resultados[0]
+        trecho = (dados.get("answer") or primeiro.get("content") or "").strip()
+        if not trecho:
+            return None
+        url = str(primeiro.get("url") or "")
+        site = re.sub(r"^www\.", "", url.split("/")[2]) if url.count("/") >= 2 else "a internet"
+        return Achado(
+            titulo=str(primeiro.get("title") or termo),
+            trecho=_encurtar(trecho),
+            url=url,
+            fonte=f"uma busca na internet ({site})",
+            artigo="",
+        )
 
     async def _pegar_json(self, url: str, parametros: dict | None = None):
         import httpx
@@ -250,10 +468,41 @@ class ConsultaInternet:
             raise
 
     async def consultar(self, termo: str) -> Achado | None:
-        """O resumo do assunto, ou None se nao houver (ou a rede falhar)."""
+        """A resposta da fonte certa para o pedido, ou None. Nunca levanta.
+
+        O ROTEADOR (2026-11-15, dono: "o robo precisa fazer buscas na
+        internet tb"). Ate aqui tudo ia para a Wikipedia, que nao sabe se vai
+        chover nem o que aconteceu hoje. Agora:
+
+            clima, chuva, previsao  -> Open-Meteo (sem chave)
+            noticias                -> RSS de um jornal (sem chave)
+            o resto                 -> Wikipedia; se ela nao achar e houver
+                                       TAVILY_API_KEY, a busca geral
+
+        A regra do modulo vale para todas: o Achado sai com fonte e URL.
+        """
         termo = (termo or "").strip()
         if len(termo) < 3:
             return None
+        tipo = tipo_de_busca(termo)
+        try:
+            if tipo == "clima":
+                return await self._clima(termo)
+            if tipo == "noticias":
+                return await self._noticias()
+        except Exception:
+            logger.warning("internet: %s para %r falhou", tipo, termo, exc_info=True)
+            return None
+        achado = await self._wikipedia(termo)
+        if achado is None and self._chave_tavily:
+            try:
+                achado = await self._tavily(termo)
+            except Exception:
+                logger.warning("internet: busca geral de %r falhou", termo, exc_info=True)
+        return achado
+
+    async def _wikipedia(self, termo: str) -> Achado | None:
+        """O resumo do assunto, ou None se nao houver (ou a rede falhar)."""
         try:
             # O TERMO COMO TITULO VEM PRIMEIRO, e a ordem importa: o
             # endpoint de resumo SEGUE REDIRECIONAMENTO, e a busca por

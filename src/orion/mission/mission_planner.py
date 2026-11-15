@@ -1265,7 +1265,7 @@ class MissionPlanner:
             # coisas aconteceram em uso real no mesmo dia, uma delas com o
             # Whisper transcrevendo a frase errada. Falando o termo, quem
             # perguntou conserta na hora, repetindo de outro jeito.
-            return f"Procurei sobre {termo} e nao encontrei nada na Wikipedia."
+            return f"Procurei sobre {termo} na internet e nao encontrei nada."
         return achado.para_falar()
 
     async def _despachar_comando(self, acao: AcaoFalada, argumento: str = "") -> None:

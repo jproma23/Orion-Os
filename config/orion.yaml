@@ -878,6 +878,16 @@ ai:
   # resposta curta = falar logo (gerar + sintetizar demoram proporcional ao texto)
   resposta_max_tokens: 100
   system_prompt_file: "config/prompt_sistema.txt"
+  # A INTERNET (2026-11-15): clima pelo Open-Meteo, noticias por RSS, o resto
+  # pela Wikipedia e, se houver TAVILY_API_KEY em config/secrets.env, a busca
+  # geral (1.000 gratis por mes). A cidade e para "vai chover?" sem cidade -
+  # vazia, ele diz que nao sabe onde fica a casa em vez de chutar uma.
+  internet:
+    cidade_padrao: ""
+    # Coordenadas da casa (graus decimais). Com elas "vai chover?" vai direto
+    # a previsao, sem a busca de cidade - que nao respondeu em 15/11.
+    latitude: null
+    longitude: null
   # Modelo usado pelo Mentor de comportamento (behavior.mentor,
   # 2026-07-24) - mesmo base_url da conversa acima, so o modelo pode ser
   # diferente (aqui exige saida JSON estruturada: json_schema com enum).

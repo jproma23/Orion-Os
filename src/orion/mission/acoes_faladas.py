@@ -204,10 +204,11 @@ _CATALOGO: tuple[AcaoFalada, ...] = (
     AcaoFalada(
         nome="buscar",
         descricao=(
-            "consultar a Wikipedia sobre um assunto do mundo que voce nao "
-            "sabe (uma tecnologia, um lugar, um conceito, uma pessoa "
-            "publica). Use quando lhe perguntarem algo de conhecimento "
-            "geral que voce nao tem certeza. NAO use para o que acontece "
+            "consultar a internet sobre o mundo la fora: um assunto que voce "
+            "nao sabe (uma tecnologia, um lugar, um conceito, uma pessoa "
+            "publica), o tempo ('vai chover em Campinas', 'previsao do "
+            "tempo') ou as noticias do dia. Use quando lhe perguntarem algo "
+            "assim de que voce nao tem certeza. NAO use para o que acontece "
             "nesta casa - quem viu quem, que horas, onde estao as coisas: "
             "isso voce so sabe pelos seus registros. Escreva o assunto logo "
             "depois do nome da acao, sem mais nada"
