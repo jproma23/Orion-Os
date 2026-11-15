@@ -883,11 +883,13 @@ ai:
   # geral (1.000 gratis por mes). A cidade e para "vai chover?" sem cidade -
   # vazia, ele diz que nao sabe onde fica a casa em vez de chutar uma.
   internet:
-    cidade_padrao: ""
+    cidade_padrao: "Barreiras"
     # Coordenadas da casa (graus decimais). Com elas "vai chover?" vai direto
-    # a previsao, sem a busca de cidade - que nao respondeu em 15/11.
-    latitude: null
-    longitude: null
+    # a previsao, sem a busca de cidade - que nao respondeu em 15/11 (duas
+    # vezes). Barreiras-BA, 12 09' S 44 59' O; a previsao devolveu altitude
+    # 467 m, que bate com a da cidade.
+    latitude: -12.1528
+    longitude: -44.99
   # Modelo usado pelo Mentor de comportamento (behavior.mentor,
   # 2026-07-24) - mesmo base_url da conversa acima, so o modelo pode ser
   # diferente (aqui exige saida JSON estruturada: json_schema com enum).
