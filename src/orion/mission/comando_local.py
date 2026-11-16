@@ -315,9 +315,19 @@ _VAZIAS = frozenset({
 })
 
 
+#: Palavras de DUAS letras que dizem o assunto inteiro (2026-11-15). Sem isto
+#: "da uma re" e "mais re" nunca casavam com andar_para_tras: o corte de 3
+#: letras jogava o "re" fora, e a confirmacao "Recuando" saia como narracao
+#: nao pedida - sobrava so a piada, e quem pediu nao sabia se ele obedeceu.
+_CURTAS_COM_SENTIDO = frozenset({"re"})
+
+
 def _conteudo(frase: str) -> set[str]:
     """As palavras de uma frase que dizem alguma coisa."""
-    return {p for p in frase.split() if p not in _VAZIAS and len(p) >= 3}
+    return {
+        p for p in frase.split()
+        if p not in _VAZIAS and (len(p) >= 3 or p in _CURTAS_COM_SENTIDO)
+    }
 
 
 #: O vocabulario de cada acao, tirado dos proprios gatilhos dela.

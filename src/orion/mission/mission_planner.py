@@ -49,6 +49,20 @@ from orion.mission.memory_client import MemoryClient
 from orion.mission.jarvis_plugins import get_registry, execute_plugin
 logger = logging.getLogger("orion.mission.mission_planner")
 
+#: "mais", "de novo", "outra vez", "repete": continuar a ordem anterior.
+_PADRAO_CONTINUACAO = re.compile(r"\b(mais|de novo|outra vez|novamente|repete|repita|continua)")
+#: Quanto tempo depois de uma ordem um "mais ..." ainda e continuacao dela.
+_CONTINUACAO_S = 120.0
+
+
+def _normalizar_fala(texto: str) -> str:
+    sem_acento = "".join(
+        c for c in unicodedata.normalize("NFD", (texto or "").lower())
+        if unicodedata.category(c) != "Mn"
+    )
+    return " ".join(re.sub(r"[^\w\s]", " ", sem_acento).split())
+
+
 #: Manda um COMMAND ao firmware: `(comando)` ou `(comando, parametros)`. Os
 #: parametros (2026-10-31) carregam a MEDIDA do movimento - distancia_cm,
 #: graus, velocidade. Sem eles "anda para frente" andava sem fim.
@@ -1114,6 +1128,22 @@ class MissionPlanner:
         # quem pede "avancado" e recebe "basico" tem que saber disso.
         return f"Vou dar uma aula {_ARTIGO_NIVEL[aula.nivel]} sobre {aula.titulo}. Olha o quadro."
 
+    def _continua_o_pedido(self, nome_acao: str, texto: str) -> bool:
+        """"mais 50 graus", "mais re", "de novo" LOGO depois da mesma ordem.
+
+        Dirigindo pelo chat (15/11 21:00) o dono mandou "gire a esquerda 50
+        graus" e depois "mais 50 graus": a segunda nao repete o verbo, entao
+        nao casava com nada e a confirmacao era descartada como narracao.
+        Continuacao so vale para a MESMA acao e dentro de 2 min - "mais" solto
+        depois de meia hora nao e continuacao de nada.
+        """
+        anterior = getattr(self, "_ultimo_pedido", None)
+        if anterior is None or anterior[0] != nome_acao:
+            return False
+        if time.monotonic() - anterior[1] > _CONTINUACAO_S:
+            return False
+        return _PADRAO_CONTINUACAO.search(_normalizar_fala(texto)) is not None
+
     @staticmethod
     def _pediu_para_parar(texto: str) -> bool:
         return _PADRAO_PARAR.search(texto.lower()) is not None
@@ -1168,7 +1198,11 @@ class MissionPlanner:
         if acao is None:
             return falado
 
-        pedida = _pediu_de_fato(acao.nome, texto_usuario)
+        pedida = _pediu_de_fato(acao.nome, texto_usuario) or self._continua_o_pedido(
+            acao.nome, texto_usuario
+        )
+        if pedida:
+            self._ultimo_pedido = (acao.nome, time.monotonic())
         logger.info(
             "acao falada: %s %s (pedida=%s)", acao.nome, argumento, pedida
         )

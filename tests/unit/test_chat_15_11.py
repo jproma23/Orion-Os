@@ -158,3 +158,40 @@ def test_mapear_nao_depende_da_camera():
 # ----------------------------------------------------------------------- re
 def test_re_sozinho_esta_na_descricao_da_re():
     assert '"re"' in acao_por_nome("andar_para_tras").descricao
+
+
+# ----- 15/11 21:00: dirigindo pelo chat, a confirmacao sumia -----
+
+
+@pytest.mark.parametrize(
+    "fala",
+    ["der uma re", "maisa re", "mais re", "30cm de re", "da uma re"],
+)
+def test_re_de_duas_letras_conta_como_pedido_de_andar_para_tras(fala):
+    from orion.mission.comando_local import pediu_de_fato
+
+    assert pediu_de_fato("andar_para_tras", fala)
+
+
+def test_mais_logo_depois_da_mesma_ordem_e_continuacao():
+    from orion.mission.mission_planner import MissionPlanner
+
+    planner = MissionPlanner(object())
+    assert not planner._continua_o_pedido("virar_esquerda", "mais 50 graus")  # nada antes
+    import time
+
+    planner._ultimo_pedido = ("virar_esquerda", time.monotonic())
+    assert planner._continua_o_pedido("virar_esquerda", "mais 50 graus")
+    assert planner._continua_o_pedido("virar_esquerda", "de novo")
+    assert not planner._continua_o_pedido("andar_para_frente", "mais 50cm")  # outra acao
+    assert not planner._continua_o_pedido("virar_esquerda", "que horas sao")
+    planner._ultimo_pedido = ("virar_esquerda", time.monotonic() - 600)
+    assert not planner._continua_o_pedido("virar_esquerda", "mais 50 graus")  # velho
+
+
+def test_prompt_pede_ordem_confirmada_curta():
+    from pathlib import Path
+
+    prompt = Path("config/prompt_sistema.txt").read_text(encoding="utf-8")
+    assert "ORDEM DE MOVIMENTO" in prompt
+    assert "tempero, não regra" in prompt

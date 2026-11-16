@@ -738,7 +738,7 @@ async def principal() -> None:
         # pelo Mission Planner (rapido, deterministico, chega ao Mega);
         # so a conversa livre vai para a IA.
         resposta = limpar_para_fala(await planner.processar(texto, quem_fala.pessoa_id()))
-        logger.info("Jarvis respondeu: %s", resposta)
+        logger.info("Atom respondeu: %s", resposta)
         return resposta
 
     async def processar_comando_em_frases(texto: str):
@@ -760,7 +760,7 @@ async def principal() -> None:
         async for frase in planner.responder_em_frases(texto, quem_fala.pessoa_id()):
             limpa = limpar_para_fala(frase)
             if limpa:
-                logger.info("Jarvis respondeu (frase): %s", limpa)
+                logger.info("Atom respondeu (frase): %s", limpa)
                 yield limpa
 
     conf_vad = secao_voz["vad"]
