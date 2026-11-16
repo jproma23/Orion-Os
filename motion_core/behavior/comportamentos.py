@@ -369,6 +369,10 @@ class Vigilia(Comportamento):
         self._reavaliar()
 
 
+#: Quanto a IA espera para decidir de novo depois de ser interrompida (s).
+REDECIDIR_APOS_PREEMPCAO_S = 60.0
+
+
 class IaEstrategica(Comportamento):
     """A IA do Jarvis no comando (prio 40) - EDR-0022 + EDR-0026.
 
@@ -948,7 +952,22 @@ class IaEstrategica(Comportamento):
             while True:
                 await asyncio.sleep(1.0)
         except asyncio.CancelledError:
-            logger.info("maestro: IA preemptada")
+            # DECISAO INTERROMPIDA NAO VOLTA SOZINHA (2026-11-15). Antes, quem a
+            # preemptava (quase sempre `acompanhar_pessoa`) soltava a vez e esta
+            # IA reassumia republicando a MESMA ordem: com gente entrando e
+            # saindo do quadro, "explorar" era republicado a cada 10-30 s, a
+            # cabeca ia ao chao, subia para a pessoa e descia de novo - o dono
+            # viu o pan/tilt "ainda alucinando". Se alguem a interrompeu, o
+            # mundo mudou: ela decide de novo, com o contexto de agora, mas so
+            # depois de `REDECIDIR_APOS_PREEMPCAO_S` (uma chamada por minuto no
+            # maximo, de olho na cota).
+            self._acao_atual = None
+            asyncio.get_running_loop().call_later(
+                REDECIDIR_APOS_PREEMPCAO_S, self._reconsiderar.set
+            )
+            logger.info(
+                "maestro: IA preemptada - decido de novo em %.0f s", REDECIDIR_APOS_PREEMPCAO_S
+            )
             raise
 
 

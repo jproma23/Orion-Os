@@ -1393,3 +1393,25 @@ async def test_nav2_pausar_nao_dispara_o_hold_do_joystick_solto():
     await laco
     bus.parar()
     await tarefa_bus
+
+
+@pytest.mark.asyncio
+async def test_decisao_interrompida_nao_volta_sozinha_e_a_ia_decide_de_novo(monkeypatch):
+    """15/11 21:05: 'acompanhar_pessoa' preemptava a IA e, ao soltar, ela
+    republicava 'explorar' - a cabeca ia ao chao e voltava a cada 10-30 s."""
+    monkeypatch.setattr(comportamentos, "REDECIDIR_APOS_PREEMPCAO_S", 0.05)
+    bus = EventBus()
+    ia = IaEstrategica(bus, _ComunicacaoFalsa(acao="explorar"))
+    ia._acao_atual = "explorar"
+
+    tarefa = asyncio.create_task(ia.executar())
+    await asyncio.sleep(0.02)
+    tarefa.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await tarefa
+
+    assert ia._acao_atual is None
+    assert not ia.quer_rodar()  # nao reassume com a ordem velha
+    assert not ia._reconsiderar.is_set()
+    await asyncio.sleep(0.1)
+    assert ia._reconsiderar.is_set()  # e pede uma decisao nova, depois
