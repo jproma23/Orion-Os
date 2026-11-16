@@ -74,6 +74,18 @@ def razao_de_compressao(texto: str) -> float:
     return len(bytes_do_texto) / len(zlib.compress(bytes_do_texto))
 
 
+def _sem_acento(texto: str) -> str:
+    """Minusculas, sem acento e sem pontuacao: "Oi, Atom!" -> "oi atom"."""
+    import re
+    import unicodedata
+
+    base = "".join(
+        c for c in unicodedata.normalize("NFD", (texto or "").lower())
+        if unicodedata.category(c) != "Mn"
+    )
+    return " ".join(re.sub(r"[^a-z0-9 ]", " ", base).split())
+
+
 class Transcritor:
     def __init__(
         self,
@@ -84,6 +96,8 @@ class Transcritor:
         log_prob_threshold: float = LOG_PROB_THRESHOLD_PADRAO,
         compression_ratio_threshold: float = COMPRESSION_RATIO_THRESHOLD_PADRAO,
         hotwords: str | None = None,
+        log_prob_threshold_com_nome: float | None = None,
+        nomes: tuple[str, ...] = (),
     ) -> None:
         self._modelo = WhisperModel(modelo, device="cpu", compute_type="int8")
         self._idioma = idioma
@@ -92,10 +106,21 @@ class Transcritor:
         self._log_prob_threshold = log_prob_threshold
         self._compression_ratio_threshold = compression_ratio_threshold
         self._hotwords = hotwords
+        #: Limiar mais folgado para o trecho que traz o NOME do robo (None =
+        #: sem folga). Ver `_folga_pelo_nome`.
+        self._limiar_com_nome = log_prob_threshold_com_nome
+        self._nomes = frozenset(_sem_acento(n) for n in nomes)
         #: O que a ULTIMA transcricao descartou por confianca baixa (14/11).
         #: Nao muda o que `transcrever` devolve: so deixa quem chamou decidir
         #: se aquele descarte, naquele momento, era o comando esperado.
         self.descartados_por_confianca: list[str] = []
+
+    def _folga_pelo_nome(self, confianca: float, texto: str) -> bool:
+        limiar = getattr(self, "_limiar_com_nome", None)
+        nomes = getattr(self, "_nomes", frozenset())
+        if limiar is None or not nomes or confianca < limiar:
+            return False
+        return bool(nomes & set(_sem_acento(texto).split()))
 
     async def transcrever(self, audio: np.ndarray) -> str:
         def _transcrever() -> str:
@@ -150,7 +175,20 @@ class Transcritor:
                     "descartado (prob de NAO ser fala %.2f): %r", sem_fala, s.text.strip()
                 )
                 continue
-            if confianca < self._log_prob_threshold:
+            if confianca < self._log_prob_threshold and self._folga_pelo_nome(
+                confianca, s.text
+            ):
+                # COM O NOME, A FOLGA (2026-11-15). "Oi Atom!" saiu -1,14 e foi
+                # jogado fora; o dono chamou e ele nao respondeu. O nome ja e
+                # obrigatorio para ele responder, entao lixo SEM nome continua
+                # mudo de qualquer jeito - a folga so vale para quem o chamou.
+                # Medido em 13-15/11: com nome e entre -1,0 e -1,3, 3 falas
+                # reais e 1 invencao ("um pequeno ato").
+                logger.info(
+                    "aceito com folga (confianca %.2f, traz o nome): %r",
+                    confianca, s.text.strip(),
+                )
+            elif confianca < self._log_prob_threshold:
                 logger.info(
                     "descartado (confianca %.2f abaixo de %.2f): %r",
                     confianca, self._log_prob_threshold, s.text.strip(),

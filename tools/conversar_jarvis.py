@@ -200,7 +200,11 @@ async def principal() -> None:
     # com o Pi sofria a mesma trava.
     logger.info("Carregando Whisper '%s' (a primeira vez demora)...", secao_voz["whisper_model"])
     transcritor = await asyncio.to_thread(
-        TranscritorComLog, modelo=secao_voz["whisper_model"], **conf_transcricao
+        TranscritorComLog,
+        modelo=secao_voz["whisper_model"],
+        # o nome que acorda o robo ganha a folga do portao de confianca
+        nomes=_palavras_ativacao(secao_voz),
+        **conf_transcricao,
     )
     # UM Whisper so quando os dois nomes sao iguais (dono, 08/11: "2 whisper?
     # nao pode"). Os dois eram o mesmo `base` carregado duas vezes - memoria

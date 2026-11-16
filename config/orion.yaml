@@ -746,6 +746,10 @@ voice:
     no_speech_threshold: 0.6
     # Log-probabilidade media por token; abaixo disto ele esta adivinhando.
     log_prob_threshold: -1.0
+    # COM O NOME, MAIS FOLGA (2026-11-15): "Oi Atom!" saiu -1,14 e era jogado
+    # fora. Trecho com uma palavra do wake_word passa ate aqui. Sem o nome
+    # ele nao responde mesmo, entao o lixo sem nome continua sem efeito.
+    log_prob_threshold_com_nome: -1.3
     # Texto repetitivo em laco tem razao de compressao alta - assinatura
     # classica da alucinacao.
     compression_ratio_threshold: 2.4
