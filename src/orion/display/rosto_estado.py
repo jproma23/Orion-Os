@@ -23,8 +23,8 @@ De onde vem cada coisa:
 - `voice.saudacao`, `vision.person_recognized`: feliz por alguns segundos.
 - `vision.person_detected`/`person_recognized`: os olhos olham para a pessoa
   (centro da caixa na imagem).
-- `motion.status` entrando em OBSTACLE_DETECTED: susto por um instante.
-- `display.humor`: o fundo quando a voz esta quieta (orion/mission/humor.py).
+- `display.humor`: o fundo quando a voz esta quieta (orion/mission/humor.py),
+  e o susto por um instante ao ENTRAR em "alerta" (obstaculo pelo LiDAR).
 - Sem evento nenhum por muito tempo: sonolento.
 """
 from __future__ import annotations
@@ -32,6 +32,8 @@ from __future__ import annotations
 import math
 import random
 from dataclasses import dataclass
+
+from orion.mission.humor import ALERTA as HUMOR_ALERTA
 
 NEUTRO = "neutro"
 OUVINDO = "ouvindo"
@@ -96,7 +98,8 @@ class EstadoRosto:
         self._expressao_voz = NEUTRO
         #: o fundo quando a voz esta quieta (`display.humor`) - ver `_expressao`
         self._expressao_humor = NEUTRO
-        self._estado_corpo = ""
+        #: o ultimo humor recebido, para o susto so vir na ENTRADA do alerta
+        self._humor = ""
         self._passageira: tuple[str, float] | None = None  # (expressao, ate)
         self._ultimo_evento = agora
         self._proxima_piscada = agora + self._intervalo_piscar()
@@ -132,15 +135,18 @@ class EstadoRosto:
             self._olhar_para(dados, agora)
         elif topico == "vision.person_detected":
             self._olhar_para(dados, agora)
-        elif topico == "motion.status":
-            # O OBSTACULO CHEGA COMO ESTADO DO CORPO (2026-11-15). Ate aqui o
-            # susto escutava `motion.obstacle_front`, topico que ninguem
-            # publica: o rosto nunca se assustou. So a ENTRADA assusta.
-            estado = str(dados.get("estado") or "")
-            if estado == "OBSTACLE_DETECTED" and self._estado_corpo != estado:
-                self._passageira = (SUSTO, agora + DURACAO_SUSTO_S)
-            self._estado_corpo = estado
         elif topico == "display.humor":
+            # O SUSTO NASCE DA ENTRADA NO ALERTA (revisao de 15/11). Ele ja
+            # escutou `motion.obstacle_front` (ninguem publica) e depois
+            # `motion.status` em OBSTACLE_DETECTED - que so o firmware serial
+            # antigo publicava: com o corpo WebSocket (20/09) o topico morreu,
+            # e o log do Pi confirma (ultimo obstaculo por ele em 14/08). O
+            # obstaculo que EXISTE hoje e o do LiDAR, que chega aqui como o
+            # impulso de protecao -> humor "alerta". So a ENTRADA assusta.
+            humor = str(dados.get("humor") or "")
+            if humor == HUMOR_ALERTA and self._humor != HUMOR_ALERTA:
+                self._passageira = (SUSTO, agora + DURACAO_SUSTO_S)
+            self._humor = humor
             pedida = str(dados.get("expressao") or NEUTRO)
             self._expressao_humor = pedida if pedida in EXPRESSOES_DE_HUMOR else NEUTRO
 

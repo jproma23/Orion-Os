@@ -507,6 +507,9 @@ class IaEstrategica(Comportamento):
         #: Atalho para NÃO esperar o ciclo inteiro quando o mundo muda de um
         #: jeito que exige decisão agora (hoje: obstáculo à frente).
         self._reconsiderar = asyncio.Event()
+        #: O "decida de novo em 60 s" pendente depois de uma preempcao - UM so.
+        #: Ver o `except CancelledError` de `executar`.
+        self._redecidir_agendado: asyncio.TimerHandle | None = None
         event_bus.subscribe(TOPICO_RECONSIDERAR, self._ao_pedirem_reconsideracao)
         #: Modo da navegacao (navigation.mode_changed). Em FOLLOW quem pediu foi
         #: uma pessoa ("Jarvis, me siga") - ver `_consultar`.
@@ -538,6 +541,7 @@ class IaEstrategica(Comportamento):
 
     def parar(self) -> None:
         self._executando = False
+        self._cancelar_redecisao()
         # Solta a espera na hora: sem isto, `parar()` só teria efeito depois
         # de o sleep do ciclo inteiro vencer, e o desligamento ficaria
         # pendurado por até `intervalo_s` segundos.
@@ -577,6 +581,10 @@ class IaEstrategica(Comportamento):
         if self._espera_inicial_s > 0:
             await asyncio.sleep(self._espera_inicial_s)
         while self._executando:
+            # Vai consultar agora: um "decida de novo" pendente ja nao tem o
+            # que pedir. Sem isto ele dispararia logo depois, numa chamada a
+            # mais a cota.
+            self._cancelar_redecisao()
             await self._consultar()
             # Espera o intervalo normal OU um pedido de pressa, o que vier
             # primeiro. `clear()` antes de esperar para não consumir um pedido
@@ -586,6 +594,15 @@ class IaEstrategica(Comportamento):
                 await asyncio.wait_for(self._reconsiderar.wait(), timeout=self._intervalo_s)
             except TimeoutError:
                 pass
+
+    def _cancelar_redecisao(self) -> None:
+        if self._redecidir_agendado is not None:
+            self._redecidir_agendado.cancel()
+            self._redecidir_agendado = None
+
+    def _redecidir(self) -> None:
+        self._redecidir_agendado = None
+        self._reconsiderar.set()
 
     async def _ao_mudar_modo_navegacao(self, evento: Evento) -> None:
         self._modo_navegacao = str(evento.dados.get("modo") or "") or None
@@ -961,10 +978,17 @@ class IaEstrategica(Comportamento):
             # mundo mudou: ela decide de novo, com o contexto de agora, mas so
             # depois de `REDECIDIR_APOS_PREEMPCAO_S` (uma chamada por minuto no
             # maximo, de olho na cota).
+            #
+            # UM AGENDAMENTO SO (revisao de 15/11): cada preempcao criava um
+            # timer novo e nenhum era cancelado. Com preempcao a cada 10-30 s,
+            # cada timer virava uma consulta - a IA voltava a decidir a cada
+            # ~30 s em vez de 600, o ritmo que em agosto zerava a cota em 3h30.
+            # Ja ha um pendente? ele vale; o prazo nao e empurrado para frente.
             self._acao_atual = None
-            asyncio.get_running_loop().call_later(
-                REDECIDIR_APOS_PREEMPCAO_S, self._reconsiderar.set
-            )
+            if self._redecidir_agendado is None:
+                self._redecidir_agendado = asyncio.get_running_loop().call_later(
+                    REDECIDIR_APOS_PREEMPCAO_S, self._redecidir
+                )
             logger.info(
                 "maestro: IA preemptada - decido de novo em %.0f s", REDECIDIR_APOS_PREEMPCAO_S
             )

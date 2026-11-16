@@ -42,15 +42,34 @@ def test_feliz_ao_reconhecer_e_passa():
     assert e.quadro(1.0 + re_.DURACAO_FELIZ_S + 0.1).expressao == re_.NEUTRO
 
 
-def test_susto_quando_o_corpo_entra_em_obstaculo():
-    """O topico antigo (`motion.obstacle_front`) nao tem quem publique."""
+def _alerta():
+    return {"humor": "alerta", "expressao": re_.OUVINDO, "porque": "obstaculo a 18 cm"}
+
+
+def test_susto_ao_entrar_em_alerta():
+    """O obstaculo de hoje e o do LiDAR, que chega como humor "alerta".
+
+    `motion.obstacle_front` e `motion.status`/OBSTACLE_DETECTED nao tem quem
+    publique com o corpo WebSocket - o susto ficava mudo.
+    """
+    e = _estado()
+    e.ao_evento("display.humor", _alerta(), 1.0)
+    assert e.quadro(1.1).expressao == re_.SUSTO
+    # passado o susto, fica o fundo do alerta (atento)
+    assert e.quadro(1.0 + re_.DURACAO_SUSTO_S + 0.1).expressao == re_.OUVINDO
+    # continuar em alerta nao assusta de novo
+    e.ao_evento("display.humor", _alerta(), 5.0)
+    assert e.quadro(5.1).expressao == re_.OUVINDO
+    # sair e voltar ao alerta assusta de novo
+    e.ao_evento("display.humor", {"humor": "sereno", "expressao": re_.NEUTRO}, 6.0)
+    e.ao_evento("display.humor", _alerta(), 7.0)
+    assert e.quadro(7.1).expressao == re_.SUSTO
+
+
+def test_motion_status_nao_assusta_mais():
     e = _estado()
     e.ao_evento("motion.status", {"estado": "OBSTACLE_DETECTED"}, 1.0)
-    assert e.quadro(1.1).expressao == re_.SUSTO
-    assert e.quadro(1.0 + re_.DURACAO_SUSTO_S + 0.1).expressao == re_.NEUTRO
-    # continuar no estado nao assusta de novo
-    e.ao_evento("motion.status", {"estado": "OBSTACLE_DETECTED"}, 5.0)
-    assert e.quadro(5.1).expressao == re_.NEUTRO
+    assert e.quadro(1.1).expressao == re_.NEUTRO
 
 
 def test_humor_e_o_fundo_quando_a_voz_esta_quieta():

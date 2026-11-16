@@ -1415,3 +1415,44 @@ async def test_decisao_interrompida_nao_volta_sozinha_e_a_ia_decide_de_novo(monk
     assert not ia._reconsiderar.is_set()
     await asyncio.sleep(0.1)
     assert ia._reconsiderar.is_set()  # e pede uma decisao nova, depois
+
+
+@pytest.mark.asyncio
+async def test_preempcoes_seguidas_agendam_uma_redecisao_so(monkeypatch):
+    """Revisao de 15/11: cada preempcao criava um timer e nenhum era cancelado.
+    Com preempcao a cada 10-30 s, cada timer virava uma consulta ao Gemini - a
+    IA voltava a decidir a cada ~30 s em vez de 600."""
+    monkeypatch.setattr(comportamentos, "REDECIDIR_APOS_PREEMPCAO_S", 0.1)
+    bus = EventBus()
+    ia = IaEstrategica(bus, _ComunicacaoFalsa(acao="explorar"))
+    disparos = []
+    ia._reconsiderar.set = lambda: disparos.append(1)
+
+    for _ in range(3):
+        ia._acao_atual = "explorar"
+        tarefa = asyncio.create_task(ia.executar())
+        await asyncio.sleep(0.01)
+        tarefa.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await tarefa
+    await asyncio.sleep(0.2)
+    assert disparos == [1]
+
+
+@pytest.mark.asyncio
+async def test_consulta_normal_cancela_a_redecisao_pendente(monkeypatch):
+    """Se a IA ja consultou, o 'decida de novo' pendente vira chamada a mais."""
+    monkeypatch.setattr(comportamentos, "REDECIDIR_APOS_PREEMPCAO_S", 0.1)
+    bus = EventBus()
+    ia = IaEstrategica(bus, _ComunicacaoFalsa(acao="explorar"))
+    ia._acao_atual = "explorar"
+    tarefa = asyncio.create_task(ia.executar())
+    await asyncio.sleep(0.01)
+    tarefa.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await tarefa
+    assert ia._redecidir_agendado is not None
+
+    ia._cancelar_redecisao()  # o que o laco faz antes de cada consulta
+    await asyncio.sleep(0.2)
+    assert not ia._reconsiderar.is_set()
