@@ -1118,6 +1118,14 @@ class AtenderGesto(Comportamento):
 #: falsa de que ainda existe um desvio automático neste módulo.
 
 
+#: A frente so "libera" com esta folga acima do limite (cm) - ver
+#: `VigilanciaObstaculo._ao_receber_lidar`.
+FOLGA_SAIDA_OBSTACULO_CM = 10.0
+#: Intervalo minimo entre dois pedidos de pressa por obstaculo (s). O mesmo da
+#: pressa por objeto do EstadoDoMundo (PRESSA_MINIMA_S).
+PRESSA_MINIMA_OBSTACULO_S = 20.0
+
+
 class VigilanciaObstaculo(Comportamento):
     """VIGIA E INFORMA - quem decide a manobra é a IA (2026-07-30).
 
@@ -1157,30 +1165,68 @@ class VigilanciaObstaculo(Comportamento):
     nome = "vigilancia_obstaculo"
     prioridade = 100
 
-    def __init__(self, event_bus: EventBus) -> None:
+    def __init__(self, event_bus: EventBus, ler_retrato=None, relogio=time.monotonic) -> None:
         super().__init__(event_bus)
         self._obstaculo = False
-        event_bus.subscribe("motion.status", self._ao_mudar_estado)
+        self._ler_retrato = ler_retrato
+        self._relogio = relogio
+        self._ultima_pressa = float("-inf")
+        # O OBSTACULO VEM DO LIDAR (revisao de 15/11). Ate aqui ela escutava
+        # `motion.status` em OBSTACLE_DETECTED, que so o firmware serial
+        # antigo publicava: com o corpo WebSocket (20/09) o topico morreu e
+        # ela ficou muda - o ultimo "vigilancia: obstaculo" no log do Pi e de
+        # 14/08. Agora le a frente do MESMO retrato que a IA e o impulso de
+        # protecao leem, a cada varredura (2,5 Hz). Assina como BAIXA para ser
+        # chamada DEPOIS do handler de `lidar.scan` do EstadoDoMundo (NORMAL),
+        # que e quem guarda a varredura - senao leria a anterior.
+        if ler_retrato is not None:
+            event_bus.subscribe("lidar.scan", self._ao_receber_lidar, Prioridade.BAIXA)
 
-    async def _ao_mudar_estado(self, evento: Evento) -> None:
-        obstaculo_agora = evento.dados.get("estado") == "OBSTACLE_DETECTED"
+    async def _ao_receber_lidar(self, evento: Evento) -> None:
+        try:
+            frente = self._ler_retrato().obstaculo_frente_cm
+        except Exception:
+            logger.debug("vigilancia: falha ao ler o retrato", exc_info=True)
+            return
+        if frente is None:
+            # Sem medida nao e obstaculo nem caminho livre: quem cuida de
+            # "nao sei o que ha na frente" e o impulso de protecao.
+            return
+        # Mesmo limite do GOAP (`frente_livre`), para "bloqueado" querer dizer
+        # a mesma coisa em todo lugar; a folga na saida evita piscar quando a
+        # medida oscila em cima do limite.
+        if self._obstaculo:
+            obstaculo_agora = frente <= goap.FRENTE_LIVRE_CM + FOLGA_SAIDA_OBSTACULO_CM
+        else:
+            obstaculo_agora = frente <= goap.FRENTE_LIVRE_CM
+        await self._mudar(obstaculo_agora, frente)
+
+    async def _mudar(self, obstaculo_agora: bool, frente_cm: float) -> None:
         if obstaculo_agora == self._obstaculo:
             return
         self._obstaculo = obstaculo_agora
         if not obstaculo_agora:
-            logger.info("vigilancia: a frente liberou")
+            logger.info("vigilancia: a frente liberou (%.0f cm)", frente_cm)
             return
+        agora = self._relogio()
+        if agora - self._ultima_pressa < PRESSA_MINIMA_OBSTACULO_S:
+            # Pressa custa uma chamada a IA. Andando perto de moveis o robo
+            # entra e sai do limite varias vezes por minuto; a IA ja recebe a
+            # frente no ciclo normal, a pressa e so para o PRIMEIRO aviso.
+            logger.info("vigilancia: obstaculo a %.0f cm (pressa ja pedida ha pouco)", frente_cm)
+            return
+        self._ultima_pressa = agora
         # INFORMA e PEDE DECISÃO - não comanda. O dado em si já chega a quem
-        # decide por dois fios que existem: a distância vai na telemetria, e o
-        # `OBSTACLE_DETECTED` entra no retrato do mundo como "estado do corpo".
-        # O que faltava era URGÊNCIA: no ciclo normal de 30s o robô ficaria
-        # paradão na frente do obstáculo esperando a próxima consulta.
+        # decide: a distância do LiDAR está no retrato do mundo. O que faltava
+        # era URGÊNCIA: no ciclo normal (hoje 600 s) o robô ficaria paradão na
+        # frente do obstáculo esperando a próxima consulta.
         logger.warning(
-            "vigilancia: obstaculo a frente - informando e pedindo manobra a quem decide"
+            "vigilancia: obstaculo a frente (%.0f cm) - informando e pedindo manobra a quem decide",
+            frente_cm,
         )
         await self._event_bus.publish(
             TOPICO_RECONSIDERAR,
-            {"origem": self.nome, "motivo": "obstaculo_frontal"},
+            {"origem": self.nome, "motivo": f"obstaculo_frontal a {frente_cm:.0f} cm"},
             prioridade=Prioridade.ALTA,
         )
 
