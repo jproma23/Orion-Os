@@ -9645,3 +9645,13 @@ Pedido do dono, com as máquinas carregando: *"o robô está excelente, vamos pr
 **Erros meus:** o heredoc do Git Bash comeu barras invertidas três vezes (`\n` virou quebra de linha real, `\b` virou backspace) — pegos pelo ruff e pela leitura do arquivo; daqui em diante, edição com barra invertida vai pelo editor. Uma chamada de teste ao Nominatim foi barrada pela permissão e não foi refeita por outro caminho.
 
 **Para o deploy:** (1) backup do `orion.db` e etiqueta nas duas máquinas; (2) levar o branch por git; (3) suíte nas duas máquinas com o robô fora do ar; (4) o dono preencher `ai.internet` (cidade, latitude, longitude) e, se quiser, `TAVILY_API_KEY` no `secrets.env`; (5) conferir no log: `contexto da IA` com "O QUE A EXPERIENCIA ME MOSTROU", `humor:` mudando e `behavior.sentindo` chegando ao Notebook; (6) conversar e ouvir a personalidade.
+
+## 15/11 (20:19–21:00) — deploy do branch, e a cabeça ganha um dono só
+
+**Deploy.** Pi (10.20.20.110) e Notebook com o branch `plano-inteligencia-2026-11-15` em checkout (não merge); a etiqueta `estavel-2026-11-15` (`478ddb2`) está nas três cópias. Banco guardado antes (`orion_antes_plano_2026-11-15.db`, no SSD e no Windows; 2329 conversas, 348 experiências, íntegro). **Linha de base:** 266 de 295 falhas (90%) se repetem na mesma situação em até 1 h. Visto ao vivo: "Tudo em ordem por aqui, senhor", o clima de Barreiras, e o humor "alerta" vindo do Pi e voltando a sereno. Chat: 1,0–1,2 s de ponta a ponta com o flash-lite.
+
+**Erro meu:** as 6 mensagens de teste pelo chat foram FALADAS em voz alta, com a família na sala; das 20:32 às 20:35 o microfone descartou tudo e o dono achou que ele não ouvia. Teste pelo chat, só com o dono avisado.
+
+**A cabeça (`4eea781`).** Dono: *"o servo ficou mais louco"*, *"a cabeça tem que ser de um dono só"*, *"o outro pode solicitar ao dono que mova para onde ele quiser"*. Às 20:36 o log mostrava visão → repouso → ronda → explorar → vigília em 30 s, e a visão e a conversa mandando `SET_PAN_TILT` direto ao corpo. Agora o Pi é o dono (`motion_core/behavior/dono_cabeca.py`, prioridade + posse); os outros pedem (`motion.pan_tilt`, `motion.cabeca_pedido`); a portaria recusa a cabeça sem a assinatura do dono; o repouso só nivela com a cabeça parada há 15 s. Suíte: Pi 1790, Notebook 1824, nada falhando. Medido depois: o repouso foi recusado 2 vezes e a visão segurou a cabeça sozinha. **O dono confirmou: "sim, cabeça ficou boa".**
+
+**Aberto:** a IA decide várias vezes por minuto (câmera+LiDAR pedem "reconsidere" a cada móvel; seguir pessoa preempta a IA) — cota; respostas mais longas com a personalidade nova = mais tempo surdo; o log ainda diz "Jarvis respondeu"; `carregar_vozes_da_familia` corre antes do enlace no boot.
