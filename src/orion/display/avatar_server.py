@@ -51,6 +51,14 @@ TOPICOS_REPASSADOS = (
     # obstaculo chega em `motion.status`, que ja esta acima.
     # O HUMOR (orion/mission/humor.py): a expressao de fundo do rosto.
     "display.humor",
+    # EMOCOES E GESTOS NO ROSTO (2026-11-17, dono: "interagir com emocoes a
+    # tudo, gesto, conversa", "uma exclamacao ou uma interrogacao"): o "!"
+    # do gesto, o "?" da pergunta esperando resposta, e a cara pedida.
+    "gesto.detectado",
+    "voice.falando",
+    "voice.command_received",
+    "voice.session_ended",
+    "display.expressao",
     "diagnostic.error",
     "system.ready",
     # O QUADRO (2026-08-07). E por aqui que o robo escreve na tela para

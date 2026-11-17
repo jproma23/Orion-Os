@@ -46,6 +46,30 @@ SONOLENTO = "sonolento"
 #: Um olho maior que o outro e o olhar para cima: "hmm, o que sera isso?"
 #: Vem do HUMOR (orion/mission/humor.py), nao de evento solto.
 CURIOSO = "curioso"
+#: Pedido do dono (17/11): "quando mandar ele ficar bravo ou feliz ele deve
+#: expressar". Palpebras caindo para DENTRO (o contrario do triste).
+BRAVO = "bravo"
+
+#: As caras que se pode PEDIR ("fica bravo", "faz cara de triste") - ver
+#: `display.expressao` e a acao falada `fazer_cara`.
+EXPRESSOES_PEDIDAS = frozenset(
+    {NEUTRO, FELIZ, TRISTE, BRAVO, SUSTO, SONOLENTO, CURIOSO, PENSANDO}
+)
+#: Quanto dura uma cara pedida, se quem pediu nao disser (s).
+DURACAO_PEDIDA_S = 6.0
+
+#: O SINAL NO CANTO (17/11, dono: "uma exclamacao ou uma interrogacao",
+#: "algo pequeno no canto superior", "do tamanho dos olhos"):
+#:   "!" por um instante quando algo chama a atencao (gesto, susto, chegada);
+#:   "?" enquanto ele espera a resposta de uma pergunta, ou esta curioso.
+EXCLAMACAO = "!"
+INTERROGACAO = "?"
+#: "Z z z" com cara de sono (17/11, dono: "antes dele hibernar aparecer uns
+#: zzzzz na cabeca"): o sono vem antes de a tela apagar.
+SONO = "z"
+DURACAO_EXCLAMACAO_S = 1.5
+#: Depois de perguntar, quanto tempo o "?" fica esperando a resposta.
+ESPERA_RESPOSTA_S = 20.0
 
 #: As expressoes que o humor pode pedir como fundo (`display.humor`).
 EXPRESSOES_DE_HUMOR = frozenset({NEUTRO, OUVINDO, FELIZ, TRISTE, SONOLENTO, CURIOSO})
@@ -88,6 +112,8 @@ class Rosto:
     olhar_y: float
     #: 0 = boca fechada (traco), 1 = toda aberta.
     abertura_boca: float
+    #: "!" / "?" no canto de cima, ou "" (ver EXCLAMACAO).
+    simbolo: str = ""
 
 
 class EstadoRosto:
@@ -100,7 +126,11 @@ class EstadoRosto:
         self._expressao_humor = NEUTRO
         #: o ultimo humor recebido, para o susto so vir na ENTRADA do alerta
         self._humor = ""
-        self._passageira: tuple[str, float] | None = None  # (expressao, ate)
+        #: (expressao, ate, forte). Forte = PEDIDA: aparece mesmo com ele falando
+        #: ("fica bravo" e respondido falando bravo, nao com a cara de fala).
+        self._passageira: tuple[str, float, bool] | None = None
+        self._exclamacao_ate = float("-inf")
+        self._pergunta_ate = float("-inf")
         self._ultimo_evento = agora
         self._proxima_piscada = agora + self._intervalo_piscar()
         self._piscando_desde: float | None = None
@@ -131,8 +161,35 @@ class EstadoRosto:
             self._envelope_passo = float(dados.get("passo_s") or 0.04)
             self._envelope_inicio = agora
         elif topico in ("voice.saudacao", "vision.person_recognized"):
-            self._passageira = (FELIZ, agora + DURACAO_FELIZ_S)
+            if not self._pedida_ativa(agora):
+                self._passageira = (FELIZ, agora + DURACAO_FELIZ_S, False)
+            if topico == "voice.saudacao":
+                # alguem CHEGOU (o reconhecimento sai a cada quadro; a chegada, uma vez)
+                self._exclamacao_ate = agora + DURACAO_EXCLAMACAO_S
             self._olhar_para(dados, agora)
+        elif topico == "gesto.detectado":
+            # viu o gesto: "!" e os olhos vao para a mao; joinha e tchau alegram
+            self._exclamacao_ate = agora + DURACAO_EXCLAMACAO_S
+            self._olhar_para(dados, agora)
+            if dados.get("tipo") in ("sim", "tchau") and not self._pedida_ativa(agora):
+                self._passageira = (FELIZ, agora + DURACAO_FELIZ_S, False)
+        elif topico == "voice.falando":
+            # Toda fala dele passa por aqui (voice_core._falar_com_protecao).
+            # Terminou em pergunta = espera a resposta com o "?" no canto.
+            texto = str(dados.get("texto") or "").rstrip()
+            self._pergunta_ate = agora + ESPERA_RESPOSTA_S if texto.endswith("?") else 0.0
+        elif topico in ("voice.command_received", "voice.session_ended"):
+            self._pergunta_ate = 0.0  # responderam (ou a conversa acabou)
+        elif topico == "display.expressao":
+            pedida = str(dados.get("expressao") or "")
+            if pedida in EXPRESSOES_PEDIDAS:
+                try:
+                    duracao = float(dados.get("duracao_s") or DURACAO_PEDIDA_S)
+                except (TypeError, ValueError):
+                    duracao = DURACAO_PEDIDA_S
+                self._passageira = (pedida, agora + max(0.5, min(30.0, duracao)), True)
+                if pedida == SUSTO:
+                    self._exclamacao_ate = agora + DURACAO_EXCLAMACAO_S
         elif topico == "vision.person_detected":
             self._olhar_para(dados, agora)
         elif topico == "display.humor":
@@ -145,10 +202,15 @@ class EstadoRosto:
             # impulso de protecao -> humor "alerta". So a ENTRADA assusta.
             humor = str(dados.get("humor") or "")
             if humor == HUMOR_ALERTA and self._humor != HUMOR_ALERTA:
-                self._passageira = (SUSTO, agora + DURACAO_SUSTO_S)
+                self._passageira = (SUSTO, agora + DURACAO_SUSTO_S, False)
+                self._exclamacao_ate = agora + DURACAO_EXCLAMACAO_S
             self._humor = humor
             pedida = str(dados.get("expressao") or NEUTRO)
             self._expressao_humor = pedida if pedida in EXPRESSOES_DE_HUMOR else NEUTRO
+
+    def _pedida_ativa(self, agora: float) -> bool:
+        """Uma cara PEDIDA ainda vale - nada de passageiro a atropela."""
+        return self._passageira is not None and self._passageira[2] and agora < self._passageira[1]
 
     def _olhar_para(self, dados: dict, agora: float) -> None:
         caixa = dados.get("caixa")
@@ -174,12 +236,22 @@ class EstadoRosto:
             olhar_x=self._suavizar_olhar(0, alvo_x, dt),
             olhar_y=self._suavizar_olhar(1, alvo_y, dt),
             abertura_boca=self._abertura_boca(expressao, agora, dt),
+            simbolo=self._simbolo(expressao, agora),
         )
+
+    def _simbolo(self, expressao: str, agora: float) -> str:
+        if agora < self._exclamacao_ate:
+            return EXCLAMACAO
+        if agora < self._pergunta_ate or expressao == CURIOSO:
+            return INTERROGACAO
+        if expressao == SONOLENTO:
+            return SONO
+        return ""
 
     def _expressao(self, agora: float) -> str:
         if self._passageira is not None:
-            expressao, ate = self._passageira
-            if agora < ate and self._expressao_voz != FALANDO:
+            expressao, ate, forte = self._passageira
+            if agora < ate and (forte or self._expressao_voz != FALANDO):
                 return expressao
             if agora >= ate:
                 self._passageira = None
@@ -224,7 +296,7 @@ class EstadoRosto:
 
     def _abertura_boca(self, expressao: str, agora: float, dt: float) -> float:
         alvo = 0.0
-        if expressao == FALANDO and self._envelope:
+        if (expressao == FALANDO or self._expressao_voz == FALANDO) and self._envelope:
             indice = int((agora - self._envelope_inicio) / self._envelope_passo)
             if 0 <= indice < len(self._envelope):
                 alvo = self._envelope[indice]

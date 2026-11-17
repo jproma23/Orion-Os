@@ -147,6 +147,13 @@ GATILHOS: dict[str, tuple[str, ...]] = {
 #: das outras porque a forma e outra - ali a frase inteira e o comando, aqui
 #: o comando e o comeco e o resto e conteudo.
 GATILHOS_COM_ASSUNTO: dict[str, tuple[str, ...]] = {
+    # A CARA (2026-11-17, dono: "quando mandar ele ficar bravo ou feliz").
+    # "Fica bravo" vai pela IA: "fica" sozinho e generico demais ("fica
+    # quieto", "fica ai") para virar comando sem modelo.
+    "fazer_cara": (
+        "faz cara de", "faca cara de", "faz uma cara de", "faca uma cara de",
+        "mostra cara de", "mostra uma cara de", "fica com cara de",
+    ),
     "buscar": (
         "busca sobre", "buscar sobre", "pesquisa sobre", "pesquisar sobre",
         "procura sobre", "procurar sobre", "busca na internet sobre",

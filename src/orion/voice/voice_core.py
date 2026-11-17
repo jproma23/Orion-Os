@@ -164,6 +164,12 @@ class VoiceCore:
         self._ultima_fala = ""
 
     @property
+    def ultima_fala(self) -> str:
+        """A ultima coisa que ele disse (2026-11-17): o gesto so responde a uma
+        PERGUNTA dele - ver orion/mission/resposta_gesto.py."""
+        return self._ultima_fala
+
+    @property
     def estado(self) -> EstadoVoz:
         return self._estado
 
@@ -231,6 +237,10 @@ class VoiceCore:
         # unico por onde TODAS as falas passam - resposta, saudacao, recado -,
         # entao uma linha so cobre todas.
         logger.info("falando: %.100s", texto)
+        # O ROSTO SABE O QUE ELE DISSE (2026-11-17): terminou em "?" e o "?"
+        # aparece no canto ate a resposta. Aqui e o ponto unico de toda fala
+        # (resposta, saudacao, recado, iniciativa) - um evento so cobre todas.
+        await self._event_bus.publish("voice.falando", {"texto": texto})
         # Guardado ANTES de falar: se a sintese falhar no meio, parte do audio
         # pode ter saido mesmo assim, e o eco desse pedaco tem que ser
         # reconhecido do mesmo jeito.

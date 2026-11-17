@@ -66,6 +66,7 @@ from orion.mission.diario import DiarioObservacoes  # noqa: E402
 from orion.mission.humor import SEM_HUMOR, Humor  # noqa: E402
 from orion.mission.humor import acompanhar as acompanhar_humor  # noqa: E402
 from orion.mission.internet import ConsultaInternet  # noqa: E402
+from orion.mission.resposta_gesto import RespostaPorGesto  # noqa: E402
 from orion.mission.memory_client import MemoryClient  # noqa: E402
 from orion.mission.sentidos import LeitorEstadoPi, PainelSentidos
 from orion.mission.mission_planner import MissionPlanner  # noqa: E402
@@ -652,6 +653,9 @@ async def principal() -> None:
     # direto, sem uma segunda chamada ao modelo para reescreve-lo.
     conf_internet = secao_ia.get("internet") or {}
     secao_sistema = config.secao("system")
+    async def _mostrar_expressao(expressao: str) -> None:
+        await bus.publish("display.expressao", {"expressao": expressao})
+
     consulta_internet = ConsultaInternet(
         # "pt-BR" -> "pt": o subdominio da Wikipedia e o idioma dos nomes de cidade
         idioma=str(secao_sistema.get("language") or "pt").split("-")[0],
@@ -693,6 +697,8 @@ async def principal() -> None:
         autoconhecimento=Autoconhecimento(caminho_padrao(_RAIZ_PROJETO)),
         ementas=responder_ementa,
         consultar_internet=consulta_internet.consultar,
+        # "fica bravo" -> o rosto mostra (2026-11-17)
+        mostrar_expressao=_mostrar_expressao,
         enviar_comando_hardware=enviar_comando_hardware,
         memory_client=MemoryClient(comm),
         diario=diario,
@@ -816,6 +822,18 @@ async def principal() -> None:
         gravar_audio=gravar_audio,
         continuar_audio=getattr(ouvidos_esp32, "continuar", None),
         identificador_locutor=identificador_locutor,
+    )
+
+    # O GESTO VIRA RESPOSTA (2026-11-17, dono: "reconhecimento de gestos",
+    # "tchau, um, nao"). Joinha depois de uma PERGUNTA dele = "sim", e entra
+    # pelo mesmo caminho da fala; tchau ganha um tchau de volta. Ver
+    # orion/mission/resposta_gesto.py.
+    RespostaPorGesto(
+        bus,
+        responder=processar_comando,
+        falar=voz.falar,
+        ultima_fala=lambda: (voz.ultima_fala, sintetizador.fim_ultima_fala),
+        abrir_sessao=getattr(voz, "abrir_sessao", None),
     )
 
     # CHAT POR TEXTO (2026-08-03), pedido do dono: "vai q estou em outro lugar

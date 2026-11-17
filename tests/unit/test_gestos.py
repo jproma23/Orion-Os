@@ -1,9 +1,9 @@
 """Testes do DetectorGestos (Cap 8, gestos do Kamal) - mãos sintéticas,
 sem câmera nem mediapipe: só os 21 pontos normalizados.
 
-Vocabulário desde 2026-07-28: joinha = SIM, mão aberta balançando = VEM CÁ.
-O "não" (dedo indicador balançando) foi substituído pelo chamado a pedido
-do dono.
+Vocabulário desde 2026-11-17: joinha = SIM, indicador balançando = NÃO, mão
+aberta balançando de lado = TCHAU, de cima a baixo = VEM CÁ, 1 a 3 dedos
+parados = NÚMERO.
 """
 
 from orion.vision.gestos import DetectorGestos, eh_joinha, mao_aberta
@@ -85,17 +85,18 @@ def test_mao_aberta_parada_nao_chama():
         assert detector.alimentar(_mao_neutra(), agora=10.0 + i * 0.2) is None
 
 
-def test_mao_balancando_na_horizontal_vira_vem():
+def test_mao_balancando_de_lado_vira_tchau():
+    """MUDOU EM 17/11 (dono: "tchau"). Ate aqui os dois eixos davam "vem", e
+    o tchau do Kamal chamava o robo. De lado e tchau; chamar e de cima a baixo."""
     detector = DetectorGestos()
     resultado = None
     for i, x in enumerate((0.40, 0.50, 0.40, 0.50, 0.40, 0.50)):
         resultado = detector.alimentar(_mao_chamando(x=x), agora=10.0 + i * 0.2) or resultado
-    assert resultado == "vem"
+    assert resultado == "tchau"
 
 
 def test_mao_balancando_na_vertical_vira_vem():
-    """Chamar com a mão é vertical para muita gente - exigir só o eixo
-    horizontal deixaria essas pessoas sem o gesto."""
+    """Chamar com a mão: os dedos sobem e descem."""
     detector = DetectorGestos()
     resultado = None
     for i, y in enumerate((0.30, 0.40, 0.30, 0.40, 0.30, 0.40)):
@@ -123,4 +124,69 @@ def test_cooldown_segura_repeticao():
     resultado = None
     for i in range(4):
         resultado = detector.alimentar(_joinha(), agora=15.0 + i * 0.2) or resultado
+    assert resultado == "sim"
+
+
+# ---------- 17/11: tchau, nao e numero ----------
+
+
+def _dedos(n: int, x: float = 0.5) -> list[tuple[float, float]]:
+    """`n` dedos esticados (do indicador para o mindinho), os outros dobrados;
+    polegar dobrado (nao e joinha). `x` move a mao inteira de lado."""
+    pontos = [(x, 0.5)] * 21
+    for i, (ponta, pip) in enumerate(((8, 6), (12, 10), (16, 14), (20, 18))):
+        pontos[pip] = (x, 0.45)
+        pontos[ponta] = (x, 0.35 if i < n else 0.60)
+    pontos[2] = (x - 0.05, 0.55)
+    pontos[3] = (x - 0.05, 0.57)
+    pontos[4] = (x - 0.05, 0.60)
+    return pontos
+
+
+def test_indicador_balancando_e_nao():
+    detector = DetectorGestos()
+    resultado = None
+    for i, x in enumerate((0.40, 0.50, 0.40, 0.50, 0.40, 0.50)):
+        resultado = detector.alimentar(_dedos(1, x=x), agora=10.0 + i * 0.2) or resultado
+    assert resultado == "nao"
+
+
+def test_indicador_parado_e_o_numero_um():
+    """O "um" e o "nao" tem a mesma pose: o que separa e estar PARADO."""
+    detector = DetectorGestos()
+    resultado = None
+    for i in range(3):
+        resultado = detector.alimentar(_dedos(1), agora=10.0 + i * 0.6) or resultado
+    assert resultado == "numero"
+    assert detector.ultimo_valor == 1
+
+
+def test_dois_e_tres_dedos():
+    for n in (2, 3):
+        detector = DetectorGestos()
+        resultado = None
+        for i in range(3):
+            resultado = detector.alimentar(_dedos(n), agora=10.0 + i * 0.6) or resultado
+        assert (resultado, detector.ultimo_valor) == ("numero", n)
+
+
+def test_quatro_dedos_parados_nao_viram_numero():
+    """4 e 5 sao uma mao levantada: disparariam sem ninguem querer."""
+    detector = DetectorGestos()
+    for i in range(6):
+        assert detector.alimentar(_dedos(4), agora=10.0 + i * 0.6) is None
+
+
+def test_numero_precisa_de_tres_quadros_iguais():
+    detector = DetectorGestos()
+    assert detector.alimentar(_dedos(2), agora=10.0) is None
+    assert detector.alimentar(_dedos(1), agora=10.6) is None
+    assert detector.alimentar(_dedos(2), agora=11.2) is None
+
+
+def test_joinha_ganha_do_numero():
+    detector = DetectorGestos(frames_joinha=2)
+    resultado = None
+    for i in range(3):
+        resultado = detector.alimentar(_joinha(), agora=10.0 + i * 0.6) or resultado
     assert resultado == "sim"
