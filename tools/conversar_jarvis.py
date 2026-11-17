@@ -799,6 +799,7 @@ async def principal() -> None:
             conf_ident.get("limiar_cosseno", 0.5),
         )
 
+    conf_fim_de_frase = secao_voz.get("fim_de_frase") or {}
     voz = VoiceCore(
         event_bus=bus,
         indice_microfone=-1,  # callback do ESP32 e a unica entrada permitida
@@ -816,6 +817,15 @@ async def principal() -> None:
         gravar_audio=gravar_audio,
         continuar_audio=getattr(ouvidos_esp32, "continuar", None),
         identificador_locutor=identificador_locutor,
+        # Ate o fim da frase, e nao janela fixa (2026-11-17) - ver
+        # voice.fim_de_frase no orion.yaml.
+        gravar_frase=(
+            getattr(ouvidos_esp32, "gravar_frase", None)
+            if conf_fim_de_frase.get("habilitado", False)
+            else None
+        ),
+        silencio_fim_frase_s=float(conf_fim_de_frase.get("silencio_s", 0.7)),
+        maximo_frase_s=float(conf_fim_de_frase.get("maximo_s", 12.0)),
     )
 
     # CHAT POR TEXTO (2026-08-03), pedido do dono: "vai q estou em outro lugar

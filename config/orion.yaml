@@ -815,6 +815,21 @@ voice:
     # novo? MECA antes de mexer aqui: o piso fixo nao acompanha a montagem.
     rms_minimo: 0.012
     janelas_de_historico: 30
+  # GRAVAR ATE O FIM DA FRASE (2026-11-17, dono: "responder mais rapido").
+  # Antes o pedido era gravado em janelas FIXAS de 5 s: "que horas sao?"
+  # (1,5 s) esperava 3,5 s de silencio antes do Whisper comecar, e a frase na
+  # virada de duas janelas saia cortada. Agora a gravacao acaba `silencio_s`
+  # depois de a pessoa parar (o VAD acima decide o que e som). So com os
+  # ouvidos do ESP32 e o VAD ligados; `habilitado: false` volta as janelas.
+  # O log diz por resposta: "tempo da resposta: transcrever X s, 1o som Y s".
+  fim_de_frase:
+    habilitado: true
+    # Silencio que fecha a frase. Curto demais corta quem pausa para pensar
+    # ("me leva ate a... cozinha"); longo demais e a espera de volta. Pausa
+    # entre palavras costuma ficar abaixo de 0,5 s.
+    silencio_s: 0.7
+    # Teto de uma frase (TV ou falatorio nao seguram a gravacao para sempre).
+    maximo_s: 12.0
   # IDENTIFICACAO DE LOCUTOR POR VOZ (2026-08-19, trazida do Notebook em
   # 2026-10-25): saber QUEM falou so pela voz, no nivel do reconhecimento
   # facial. O modelo (SpeechBrain ECAPA) roda no Notebook e compara a fala

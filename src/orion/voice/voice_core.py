@@ -14,9 +14,9 @@ import logging
 import math
 import time
 import unicodedata
+from collections.abc import Awaitable, Callable
 from enum import Enum
 from typing import Any
-from collections.abc import Awaitable, Callable
 
 from orion.kernel.event_bus import EventBus, Prioridade
 from orion.voice.captura_audio import ErroAudio, gravar_trecho
@@ -24,6 +24,10 @@ from orion.voice.sintese import Sintetizador
 from orion.voice.transcricao import Transcritor
 from orion.voice.vad import DetectorAtividadeSonora
 from orion.voice.wake_word import DetectorPalavraAtivacao
+
+#: Taxa do audio que chega ao Whisper (amostras/s). E a do ESP32 e a que o
+#: Whisper espera; serve para saber a DURACAO de uma gravacao de tamanho livre.
+TAXA_AUDIO = 16000
 
 logger = logging.getLogger("orion.voice.voice_core")
 
@@ -75,8 +79,16 @@ class VoiceCore:
         identificador_locutor=None,
         exigir_palavra_ativacao: bool = True,
         comandos_aceitos_apos_convite: tuple[str, ...] = (),
+        gravar_frase=None,
+        silencio_fim_frase_s: float = 0.7,
+        maximo_frase_s: float = 12.0,
     ) -> None:
         self._event_bus = event_bus
+        #: GRAVAR ATE O FIM DA FRASE (2026-11-17) - ver `_gravar_fala`. None =
+        #: janelas de tempo fixo, como antes (o microfone local nao tem isto).
+        self._gravar_frase = gravar_frase
+        self._silencio_fim_frase_s = silencio_fim_frase_s
+        self._maximo_frase_s = maximo_frase_s
         #: Ver `_resgatar_comando_do_convite`.
         self._comandos_apos_convite = {_normalizar(c) for c in comandos_aceitos_apos_convite}
         self._indice_microfone = indice_microfone
@@ -162,6 +174,11 @@ class VoiceCore:
         #: A ultima coisa que ELE disse, para reconhecer a propria voz quando
         #: ela volta pelo microfone - ver `_eh_eco_da_propria_fala`.
         self._ultima_fala = ""
+        #: Quando a ultima gravacao de fala ACABOU (monotonic), e se ela foi ate
+        #: o fim da frase ou uma janela fixa - para medir o tempo da resposta
+        #: (`_registrar_tempo_da_resposta`).
+        self._fim_gravacao: float | None = None
+        self._gravou_ate_o_fim_da_frase = False
 
     @property
     def estado(self) -> EstadoVoz:
@@ -290,7 +307,53 @@ class VoiceCore:
                 return texto
         return ""
 
-    async def _gravar_sem_eco(self, duracao_s: float):
+    async def _gravar_fala(self, espera_s: float, continuar: bool = False):
+        """Grava a fala de quem conversa: ATE O FIM DA FRASE, quando da.
+
+        RESPONDER MAIS RAPIDO (2026-11-17, dono). A janela fixa de 5 s fazia
+        "que horas sao?" (1,5 s) esperar 3,5 s de silencio antes de o Whisper
+        comecar, e cortava em duas a frase que caia na virada de duas janelas.
+        Com a fonte que sabe (`OuvidosESP32.gravar_frase`) e o VAD ligado, a
+        gravacao acaba `silencio_fim_frase_s` depois de a pessoa parar.
+
+        `espera_s` e o tempo da janela antiga, e vira quanto se espera alguem
+        COMECAR a falar: sem fala nesse tempo o resultado e silencio, e a
+        sessao conta um silencio exatamente como antes. Sem fonte ou sem VAD,
+        tudo continua em janela fixa.
+        """
+        if self._gravar_frase is None or self._detector_atividade is None:
+            if continuar:
+                audio = await self._continuar_audio(espera_s)
+                self._fim_gravacao = time.monotonic()
+                self._gravou_ate_o_fim_da_frase = False
+                return audio
+            return await self._gravar_sem_eco(espera_s)
+
+        # O eco da propria voz (ainda chegando pelo WiFi) nao abre a frase.
+        fim_fala = getattr(self._sintetizador, "fim_ultima_fala", None)
+        ignorar_ate = (
+            fim_fala + self._rastro_eco_s if isinstance(fim_fala, (int, float)) else 0.0
+        )
+
+        async def _gravar():
+            return await self._gravar_frase(
+                maximo_s=self._maximo_frase_s,
+                e_fala=self._detector_atividade.e_fala,
+                silencio_fim_s=self._silencio_fim_frase_s,
+                esperar_inicio_s=espera_s,
+                continuar=continuar,
+                ignorar_ate=ignorar_ate,
+            )
+
+        if continuar:
+            # mesmo caminho de antes: logo depois da ativacao, sem fala dele no meio
+            audio = await _gravar()
+            self._fim_gravacao = time.monotonic()
+            self._gravou_ate_o_fim_da_frase = True
+            return audio
+        return await self._gravar_sem_eco(espera_s, gravar=_gravar)
+
+    async def _gravar_sem_eco(self, duracao_s: float, gravar=None):
         """Grava, e devolve SILENCIO se ele falou durante a janela (2026-11-01).
 
         O portao de eco por TEXTO (`_eh_eco_da_propria_fala`) falha quando o
@@ -306,7 +369,14 @@ class VoiceCore:
         VAD ve silencio, e sem VAD o Whisper devolve vazio.
         """
         inicio = time.monotonic()
-        audio = await self._gravar_audio(duracao_s)
+        if gravar is None:
+            audio = await self._gravar_audio(duracao_s)
+        else:
+            audio = await gravar()
+            # gravacao ate o fim da frase: o tamanho e o que veio, nao o pedido
+            duracao_s = len(audio) / TAXA_AUDIO
+        self._fim_gravacao = time.monotonic()
+        self._gravou_ate_o_fim_da_frase = gravar is not None
         falou_desde = getattr(self._sintetizador, "falou_desde", None)
         if falou_desde is None or not falou_desde(inicio, self._rastro_eco_s):
             return audio
@@ -392,7 +462,9 @@ class VoiceCore:
                 # ouve o que chegou em seguida. So se vier silencio e que ele diz
                 # "pode falar" e espera, como antes.
                 try:
-                    audio_seguinte = await self._continuar_audio(self._duracao_janela_escuta_s)
+                    audio_seguinte = await self._gravar_fala(
+                        self._duracao_janela_escuta_s, continuar=True
+                    )
                 except ErroAudio as erro:
                     await self._publicar_erro_audio(erro)
                     return False
@@ -409,7 +481,7 @@ class VoiceCore:
 
                 await self._definir_estado(EstadoVoz.TRANSCRIBING)
                 try:
-                    audio_comando = await self._gravar_sem_eco(self._duracao_comando_s)
+                    audio_comando = await self._gravar_fala(self._duracao_comando_s)
                 except ErroAudio as erro:
                     await self._publicar_erro_audio(erro)
                     return False
@@ -463,6 +535,7 @@ class VoiceCore:
         """Pensa e fala. Extraido de `ciclo_uma_vez` para a sessao poder
         repetir isto sem repetir a deteccao da palavra de ativacao."""
         await self._definir_estado(EstadoVoz.THINKING)
+        self._pedido_pronto = time.monotonic()
         if self._processar_comando_em_frases is not None:
             await self._responder_falando_por_frases(texto_comando)
             return
@@ -475,7 +548,43 @@ class VoiceCore:
         await self._definir_estado(EstadoVoz.SPEAKING)
         await self._event_bus.publish("voice.response_started", {"texto": resposta})
         await self._falar_com_protecao(resposta)
+        self._registrar_tempo_da_resposta()
         await self._event_bus.publish("voice.response_finished", {"texto": resposta})
+
+    def _registrar_tempo_da_resposta(self) -> None:
+        """Uma linha por resposta: quanto custou cada etapa (2026-11-17).
+
+        Dono: "responder mais rapido". Sem isto so dava para chutar onde o
+        tempo ia - e o chute de 31/10 (trocar o Whisper) quase custou o acerto
+        da transcricao. As etapas, a partir do fim da gravacao:
+
+            transcrever  fim da gravacao -> pedido em texto (Whisper + portoes)
+            1o som       pedido em texto -> primeiro som no alto-falante
+                         (IA ate a 1a frase + Piper sintetizando)
+
+        `fim de frase` e o silencio que a gravacao espera para saber que a
+        pessoa acabou - ele tambem e sentido por quem fala, e e um numero de
+        config, nao medido. Na janela fixa essa espera e desconhecida (ate a
+        janela inteira), e o log diz isso.
+        """
+        fim = self._fim_gravacao
+        pronto = getattr(self, "_pedido_pronto", None)
+        som = getattr(self._sintetizador, "inicio_ultimo_som", None)
+        self._fim_gravacao = None
+        if fim is None or pronto is None or not isinstance(som, (int, float)) or som < pronto:
+            return
+        espera = (
+            f"fim de frase {self._silencio_fim_frase_s:.1f} s"
+            if self._gravou_ate_o_fim_da_frase
+            else "janela fixa (espera desconhecida)"
+        )
+        logger.info(
+            "tempo da resposta: transcrever %.1f s, 1o som %.1f s, total %.1f s (+ %s)",
+            pronto - fim,
+            som - pronto,
+            som - fim,
+            espera,
+        )
 
     async def _identificar_falante(self, audio) -> None:
         """Publica `voice.person_recognized` se o audio pertencer a uma voz
@@ -529,7 +638,7 @@ class VoiceCore:
         while silencios < self._silencios_para_fechar_sessao:
             await self._definir_estado(EstadoVoz.LISTENING)
             try:
-                audio = await self._gravar_sem_eco(self._duracao_comando_s)
+                audio = await self._gravar_fala(self._duracao_comando_s)
             except ErroAudio as erro:
                 await self._publicar_erro_audio(erro)
                 return
@@ -764,6 +873,8 @@ class VoiceCore:
                     primeira = False
                 partes.append(frase)
                 await self._falar_com_protecao(frase)
+                if len(partes) == 1:
+                    self._registrar_tempo_da_resposta()
         except Exception:
             logger.exception("Falha ao processar comando de voz (em frases)")
             if not partes:
