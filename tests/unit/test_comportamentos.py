@@ -472,96 +472,61 @@ async def test_vigilia_investiga_e_libera_e_perde_para_atender():
     await tarefa_bus
 
 
-@pytest.mark.asyncio
-async def test_gesto_vem_liga_os_motores():
-    """O teste que faltava.
-
-    A primeira versao deste comportamento mandava FOLLOW, e FOLLOW so GIRA
-    para centralizar quem o robo RECONHECE - nunca anda ate a pessoa. Relato
-    do usuario, com o robo na bancada: "chamei com a mao e ele nao ligou os
-    motores". Este teste falha na versao antiga e passa na nova.
-    """
+async def _gesto_vem(monkeypatch, chega: bool):
+    """Um "vem" com o maestro de verdade; `chega` = a navegacao avisa o fim."""
+    monkeypatch.setattr(AtenderGesto, "ESPERA_CHEGAR_S", 0.3)
     bus = EventBus()
     tarefa_bus = asyncio.create_task(bus.iniciar())
     comandos = []
-    bus.subscribe("navigation.comando", lambda e: comandos.append(e.dados))
+
+    async def navegacao(evento):
+        comandos.append(dict(evento.dados))
+        if chega and evento.dados.get("acao") == "CHEGAR_PERTO":
+            await bus.publish(
+                "navigation.chegou_perto", {"resultado": "chegou", "origem": "gesto"}
+            )
+
+    bus.subscribe("navigation.comando", navegacao)
     maestro = BehaviorCore(bus)
     maestro.registrar(Repouso(bus))
     maestro.registrar(AtenderGesto(bus, duracao_s=0.05))
     laco = asyncio.create_task(maestro.executar())
 
-    # chamado vindo da DIREITA do quadro (centro_x > 0.5)
     await bus.publish("gesto.detectado", {"tipo": "vem", "centro_x": 0.9})
     await asyncio.sleep(0.05)
     await _passo(maestro)
-    await asyncio.sleep(1.2)
+    await asyncio.sleep(0.6)
     await bus.aguardar_fila_vazia()
-
-    enviados = [c.get("comando") for c in comandos if c.get("acao") == "MANUAL"]
-    assert "TURN_RIGHT" in enviados, f"nao girou para a pessoa: {comandos}"
-    assert "MOVE_FORWARD" in enviados, f"nao andou ate a pessoa: {comandos}"
 
     maestro.parar()
     await laco
     bus.parar()
     await tarefa_bus
+    return [c for c in comandos if c.get("acao") != "HOLD" or c.get("origem") == "gesto"]
 
 
 @pytest.mark.asyncio
-async def test_gesto_vem_da_esquerda_gira_para_a_esquerda():
-    """O sentido do giro segue a mesma convencao do vision.person_recognized
-    (0..1 no quadro, 0.5 no centro) - se os dois caminhos discordassem, o
-    robo viraria para o lado errado num deles."""
-    bus = EventBus()
-    tarefa_bus = asyncio.create_task(bus.iniciar())
-    comandos = []
-    bus.subscribe("navigation.comando", lambda e: comandos.append(e.dados))
-    maestro = BehaviorCore(bus)
-    maestro.registrar(Repouso(bus))
-    maestro.registrar(AtenderGesto(bus, duracao_s=0.05))
-    laco = asyncio.create_task(maestro.executar())
-
-    await bus.publish("gesto.detectado", {"tipo": "vem", "centro_x": 0.1})
-    await asyncio.sleep(0.05)
-    await _passo(maestro)
-    await asyncio.sleep(1.2)
-    await bus.aguardar_fila_vazia()
-
-    enviados = [c.get("comando") for c in comandos if c.get("acao") == "MANUAL"]
-    assert "TURN_LEFT" in enviados, f"girou para o lado errado: {comandos}"
-
-    maestro.parar()
-    await laco
-    bus.parar()
-    await tarefa_bus
+async def test_gesto_vem_vai_ate_a_pessoa_e_para_perto(monkeypatch):
+    """MUDOU EM 17/11 (dono: "chegar perto das pessoas"). Ate aqui o "vem"
+    girava para o lado do gesto e mandava MOVE_FORWARD por 8 s, as cegas, sem
+    parar perto de quem chamou (os testes de julho cobravam esse giro e esse
+    avanco). Agora pede o CHEGAR_PERTO: a mira e os freios do "me siga", com
+    fim a ~1 m. Quem chamou nao precisa de giro em malha aberta: a camera mira.
+    """
+    comandos = await _gesto_vem(monkeypatch, chega=True)
+    assert {"acao": "CHEGAR_PERTO", "origem": "gesto"} in comandos
+    as_cegas = ("MOVE_FORWARD", "TURN_LEFT", "TURN_RIGHT")
+    assert not any(c.get("comando") in as_cegas for c in comandos)
+    # chegou: a navegacao ja parou sozinha, nao ha HOLD a mandar
+    assert {"acao": "HOLD", "origem": "gesto"} not in comandos
 
 
 @pytest.mark.asyncio
-async def test_gesto_vem_centralizado_nao_gira_a_toa():
-    """Quem ja esta a frente nao precisa de giro - so de avanco."""
-    bus = EventBus()
-    tarefa_bus = asyncio.create_task(bus.iniciar())
-    comandos = []
-    bus.subscribe("navigation.comando", lambda e: comandos.append(e.dados))
-    maestro = BehaviorCore(bus)
-    maestro.registrar(Repouso(bus))
-    maestro.registrar(AtenderGesto(bus, duracao_s=0.05))
-    laco = asyncio.create_task(maestro.executar())
-
-    await bus.publish("gesto.detectado", {"tipo": "vem", "centro_x": 0.5})
-    await asyncio.sleep(0.05)
-    await _passo(maestro)
-    await asyncio.sleep(0.4)
-    await bus.aguardar_fila_vazia()
-
-    enviados = [c.get("comando") for c in comandos if c.get("acao") == "MANUAL"]
-    assert "MOVE_FORWARD" in enviados
-    assert "TURN_RIGHT" not in enviados and "TURN_LEFT" not in enviados
-
-    maestro.parar()
-    await laco
-    bus.parar()
-    await tarefa_bus
+async def test_gesto_vem_que_nao_termina_e_parado(monkeypatch):
+    """Sem o aviso de fim no prazo, o gesto para o robo (o C1-05 de 10/11)."""
+    comandos = await _gesto_vem(monkeypatch, chega=False)
+    assert comandos[0] == {"acao": "CHEGAR_PERTO", "origem": "gesto"}
+    assert comandos[-1] == {"acao": "HOLD", "origem": "gesto"}
 
 
 @pytest.mark.asyncio

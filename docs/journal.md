@@ -9655,3 +9655,22 @@ Pedido do dono, com as máquinas carregando: *"o robô está excelente, vamos pr
 **A cabeça (`4eea781`).** Dono: *"o servo ficou mais louco"*, *"a cabeça tem que ser de um dono só"*, *"o outro pode solicitar ao dono que mova para onde ele quiser"*. Às 20:36 o log mostrava visão → repouso → ronda → explorar → vigília em 30 s, e a visão e a conversa mandando `SET_PAN_TILT` direto ao corpo. Agora o Pi é o dono (`motion_core/behavior/dono_cabeca.py`, prioridade + posse); os outros pedem (`motion.pan_tilt`, `motion.cabeca_pedido`); a portaria recusa a cabeça sem a assinatura do dono; o repouso só nivela com a cabeça parada há 15 s. Suíte: Pi 1790, Notebook 1824, nada falhando. Medido depois: o repouso foi recusado 2 vezes e a visão segurou a cabeça sozinha. **O dono confirmou: "sim, cabeça ficou boa".**
 
 **Aberto:** a IA decide várias vezes por minuto (câmera+LiDAR pedem "reconsidere" a cada móvel; seguir pessoa preempta a IA) — cota; respostas mais longas com a personalidade nova = mais tempo surdo; o log ainda diz "Jarvis respondeu"; `carregar_vozes_da_familia` corre antes do enlace no boot.
+
+## 17/11 (robô desligado, depois) — chegar perto das pessoas: ele vai até quem está na sala e para a 1 m
+
+Pedido do dono: *"buscar estar próximo das pessoas e conversar"*, depois *"pode fazer o chegar perto das pessoas no branch"*. Feito no branch **`chegar-perto`** (base `553f6c9`). **Nada no robô.**
+
+**O que se achou antes de escrever:**
+- A **solidão zera com gente à vista** ("tem gente aqui"): ele procurava gente quando estava sozinho, mas com alguém do outro lado da sala ficava parado, olhando.
+- O gesto **"vem cá"** girava para o lado do gesto e mandava **MOVE_FORWARD por 8 s, às cegas**: dependia só da trava para não bater e não parava perto de quem chamou.
+- O "me siga" (08/11) já tinha a parte difícil: direção pela câmera, distância pelo LiDAR, só anda com a pessoa confirmada, freio próprio, não gira com algo encostado.
+
+**O que foi feito:**
+- **`CHEGAR_PERTO` na navegação** (`NavigationCore.iniciar_chegar_perto`): o FOLLOW **com fim**. Para quando está a ~1 m por 1 s seguido (`navigation.chegar_perto_distancia_m`, mais longe que os 80 cm do "me siga": é conversa, não escolta) e avisa `navigation.chegou_perto` {resultado, distância}. **Desiste em silêncio**, sem perguntar à IA para onde procurar: não achou em 6 s, perdeu por 4 s, ou passou de 40 s. Chegou há menos de 5 min: não vai de novo (a IA pede a cada ciclo enquanto ninguém conversa); o gesto ignora esse intervalo. Interrompido por "para", joystick ou outro modo: avisa "interrompido" e devolve ao "me siga" a distância dele. Isso também vale no `parar_tudo`, que muda o modo direto, de propósito.
+- **Vontade de companhia** (`impulsos.py`, família social, objetivo `encontrar_alguem`): gente à vista e ninguém conversando com ele → sobe até o forte em 5 min; conversar zera; de madrugada, zero. A ação é `chegar_perto`, nova no contrato, no modelo do GOAP (o import recusa ação sem pré-condição, e recusou) e em `acoes_permitidas` (sem isso a IA nunca a escolheria).
+- **Gesto "vem cá" = chegar perto**: espera o fim da navegação; o HOLD só sai se ele não terminar. Os três testes de julho que cobravam o giro e o MOVE_FORWARD foram reescritos (mudança de propósito); o de 10/11 ("o que não termina tem que parar") continua valendo.
+- O Pi repassa `navigation.chegou_perto` ao Notebook: juntado ao branch `puxar-conversa`, é ali que ele puxa assunto.
+
+**Testes (Windows):** 7 na navegação (repetidos 3 vezes, porque mexem com tempo), 7 na vontade de companhia e 2 no gesto. Conferidos falhando: nunca parando perto, indo de novo logo depois de chegar, e com o "pare" sem avisar. 792 passam nos 40 arquivos de movimento e comportamento.
+
+**No chão, a conferir:** a 1 m ele para mesmo (o LiDAR mede da carcaça?); a pessoa sentada no sofá (a câmera a 45 cm do chão vê?); e o giro à esquerda que falha (17/11) vai atrapalhar a mira.

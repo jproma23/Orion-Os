@@ -821,6 +821,9 @@ async def principal() -> None:
     # quem mostra e o Notebook - rosto, ritmo da voz e tom da conversa. Sem
     # este repasse seria mais um topico publicado no vazio.
     event_bus.subscribe("behavior.sentindo", _repassar_ao_notebook)
+    # CHEGOU PERTO de alguem (2026-11-17): e la, no Notebook, que ele fala -
+    # chegar e ficar mudo seria so um robo parado na frente da pessoa.
+    event_bus.subscribe("navigation.chegou_perto", _repassar_ao_notebook)
 
     # Pedido de FOTO: nasce aqui (a Vigilia ao assumir um alerta, e a acao
     # `fotografar` do contrato, que a IA estrategica pode escolher) e quem tem

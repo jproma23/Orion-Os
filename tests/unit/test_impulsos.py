@@ -178,3 +178,81 @@ async def test_ia_respondendo_ela_decide_e_recebe_o_que_ele_sente():
 
     assert ia._acao_atual == "parar"  # a abstencao/escolha dela continua dela
     assert "faz tempo que nao vejo ninguem" in comm.pedidos[0]["contexto"]
+
+
+# ---------- vontade de companhia (2026-11-17): gente a vista, ninguem fala ----------
+
+
+def _com_gente(ouvindo=False):
+    r = _retrato(pessoa=True)
+    r.ouvindo = ouvindo
+    return r
+
+
+def test_gente_a_vista_e_ninguem_falando_da_vontade_de_chegar_perto():
+    """Dono, 17/11: "buscar estar proximo das pessoas e conversar". A solidao
+    zera com gente a vista - e ele ficava do outro lado da sala, olhando."""
+    from motion_core.behavior.impulsos import SEGUNDOS_ATE_COMPANHIA
+
+    imp, relogio = _impulsos()
+    r = _com_gente()
+    medidos, estado = _passar(imp, relogio, r, SEGUNDOS_ATE_COMPANHIA)
+    assert medidos["solidao"].urgencia == 0.0
+    assert medidos["vontade_de_companhia"].urgencia == 1.0
+    assert medidos["vontade_de_companhia"].familia == "social"
+    acao, motivo = imp.acao_interna(r, estado, (*ACOES, "chegar_perto"))
+    assert acao == "chegar_perto"
+    assert "ninguem fala comigo ha 5 min" in motivo
+
+
+def test_conversando_nao_tem_vontade_de_chegar_perto():
+    imp, relogio = _impulsos()
+    medidos, _ = _passar(imp, relogio, _com_gente(ouvindo=True), 600)
+    assert medidos["vontade_de_companhia"].urgencia == 0.0
+
+
+def test_conversar_zera_a_vontade_e_ela_volta_a_crescer_devagar():
+    from motion_core.behavior.impulsos import SEGUNDOS_ATE_COMPANHIA
+
+    imp, relogio = _impulsos()
+    _passar(imp, relogio, _com_gente(), SEGUNDOS_ATE_COMPANHIA)
+    _passar(imp, relogio, _com_gente(ouvindo=True), 10)  # alguem falou com ele
+    medidos, _ = _passar(imp, relogio, _com_gente(), 60)
+    assert 0.0 < medidos["vontade_de_companhia"].urgencia < 0.5
+
+
+def test_sem_ninguem_a_vista_nao_ha_de_quem_chegar_perto():
+    imp, relogio = _impulsos()
+    medidos, _ = _passar(imp, relogio, _retrato(pessoa=False), 600)
+    assert medidos["vontade_de_companhia"].urgencia == 0.0
+
+
+def test_de_madrugada_nao_vai_ate_ninguem():
+    imp, relogio = _impulsos(hora=3)
+    medidos, _ = _passar(imp, relogio, _com_gente(), 600)
+    assert medidos["vontade_de_companhia"].urgencia == 0.0
+
+
+def test_chegar_perto_fora_das_acoes_permitidas_nao_e_escolhido():
+    """O orion.yaml manda: sem `chegar_perto` em acoes_permitidas, nada."""
+    from motion_core.behavior.impulsos import SEGUNDOS_ATE_COMPANHIA
+
+    imp, relogio = _impulsos()
+    r = _com_gente()
+    _, estado = _passar(imp, relogio, r, SEGUNDOS_ATE_COMPANHIA)
+    resultado = imp.acao_interna(r, estado, ACOES)
+    assert resultado is None or resultado[0] != "chegar_perto"
+
+
+def test_chegar_perto_esta_no_contrato_e_permitido_no_yaml():
+    """Acao que a IA nao pode escolher seria publicar no vazio."""
+    from pathlib import Path
+
+    import yaml
+
+    from motion_core.behavior.contrato import ACOES as CONTRATO
+
+    assert "chegar_perto" in CONTRATO
+    caminho = Path(__file__).resolve().parents[2] / "config" / "orion.yaml"
+    conf = yaml.safe_load(caminho.read_text(encoding="utf-8"))
+    assert "chegar_perto" in conf["behavior"]["ia_estrategica"]["acoes_permitidas"]

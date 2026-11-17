@@ -680,7 +680,7 @@ async def test_varrer_a_frente_vai_pela_navegacao_e_nao_pelo_firmware():
     assert corpo == []
 
 
-# ---------- gesto "vem": o MOVE_FORWARD sem fim tem que parar ----------
+# ---------- gesto "vem": o que nao termina tem que parar ----------
 
 
 @pytest.mark.asyncio
@@ -692,11 +692,14 @@ async def test_gesto_vem_manda_parar_no_fim(preemptar):
     tarefa_bus = asyncio.create_task(bus.iniciar())
     comandos = []
     bus.subscribe("navigation.comando", lambda e: comandos.append(dict(e.dados)))
-    gesto = AtenderGesto(bus, duracao_s=0.05 if not preemptar else 5.0)
+    gesto = AtenderGesto(bus, duracao_s=0.05)
+    # 17/11: o "vem" virou CHEGAR_PERTO e espera o fim da navegacao; sem
+    # aviso no prazo (ou preemptado), o HOLD tem que sair do mesmo jeito.
+    gesto.ESPERA_CHEGAR_S = 0.1 if not preemptar else 5.0
     gesto._gesto = "vem"
     gesto._centro_x = 0.5
     tarefa = asyncio.create_task(gesto.executar())
-    await asyncio.sleep(0.2 if not preemptar else 0.1)
+    await asyncio.sleep(0.3 if not preemptar else 0.1)
     if preemptar:
         tarefa.cancel()
     try:
@@ -704,7 +707,7 @@ async def test_gesto_vem_manda_parar_no_fim(preemptar):
     except asyncio.CancelledError:
         pass
     await bus.aguardar_fila_vazia()
-    assert {"acao": "MANUAL", "comando": "MOVE_FORWARD"} in comandos
+    assert {"acao": "CHEGAR_PERTO", "origem": "gesto"} in comandos
     assert comandos[-1] == {"acao": "HOLD", "origem": "gesto"}
     bus.parar()
     tarefa_bus.cancel()
