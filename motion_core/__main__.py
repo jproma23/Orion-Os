@@ -51,6 +51,9 @@ from motion_core.memory.database import DatabaseManager
 from motion_core.behavior.impulsos import Impulsos
 from motion_core.memory.experiencias import RegistradorExperiencias, bloco_experiencias
 from motion_core.memory.manutencao import TarefaManutencao
+from orion.autocura.servico import TOPICO_AVISO as TOPICO_AVISO_SISTEMA
+from orion.autocura.servico import TOPICO_INVENTARIO as TOPICO_INVENTARIO_SISTEMA
+from orion.autocura.servico import ServicoAutocura
 from motion_core.memory.replica_pendente import (
     FilaReplicaPendente,
     ReplicadorAutoRegenerativo,
@@ -821,6 +824,34 @@ async def principal() -> None:
     # quem mostra e o Notebook - rosto, ritmo da voz e tom da conversa. Sem
     # este repasse seria mais um topico publicado no vazio.
     event_bus.subscribe("behavior.sentindo", _repassar_ao_notebook)
+
+    # AUTOCURA (2026-11-17, dono: "vamos fazer auto cura", "quero lhe dar
+    # poderes sobre seus sistemas", "um modulo tipo MPU6050 ele reconhecer e
+    # configurar sozinho"). Mora aqui porque aqui estao o codigo de verdade,
+    # o I2C, o ESP32 e o LiDAR. Os avisos vao ao Notebook, que fala; os
+    # pedidos (inventario, consertar, aplicar) vem de la. O conserto e escrito
+    # pela IA do Notebook - ver orion/autocura/ e EDR-0039.
+    async def _pedir_conserto_a_ia(prompt_sistema: str, texto: str) -> str:
+        resposta = await comm.request(
+            "mission_core",
+            {"comando": "autocura.escrever_conserto", "prompt_sistema": prompt_sistema,
+             "texto": texto},
+            timeout_s=120.0,
+        )
+        return str((resposta.payload or {}).get("texto") or "")
+
+    raiz_projeto = Path(__file__).resolve().parent.parent
+    autocura = ServicoAutocura(
+        event_bus,
+        raiz=raiz_projeto,
+        servico_systemd="orion-motion",
+        arquivo_log=raiz_projeto / "data" / "logs" / "motion_core.log",
+        pedir_ia=_pedir_conserto_a_ia,
+        servicos_vigiados=("orion-motion",),
+    )
+    event_bus.subscribe(TOPICO_AVISO_SISTEMA, _repassar_ao_notebook)
+    event_bus.subscribe(TOPICO_INVENTARIO_SISTEMA, _repassar_ao_notebook)
+    tarefa_autocura = asyncio.create_task(autocura.vigiar())  # noqa: F841 - vive o processo
 
     # Pedido de FOTO: nasce aqui (a Vigilia ao assumir um alerta, e a acao
     # `fotografar` do contrato, que a IA estrategica pode escolher) e quem tem

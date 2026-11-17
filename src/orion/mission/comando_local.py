@@ -55,6 +55,22 @@ logger = logging.getLogger("orion.mission.comando_local")
 #: luz", quem esta explicando fala "voce pode desligar a lanterna". Uma
 #: forma so daria um robo que obedece a quem acerta a senha.
 GATILHOS: dict[str, tuple[str, ...]] = {
+    # AUTOCURA (2026-11-17). Funcionam sem IA: e justamente quando a IA cai
+    # que mais se quer saber como ele esta por dentro.
+    "ver_meus_sistemas": (
+        "como voce esta por dentro", "como estao seus sistemas", "como estao os seus sistemas",
+        "olha seus sistemas", "verifica seus sistemas", "faz um inventario",
+    ),
+    "tentar_se_consertar": (
+        "tenta se consertar", "tente se consertar", "conserta seus erros",
+        "conserte seus erros", "se conserta", "faz uma autocura", "faca uma autocura",
+    ),
+    "aplicar_conserto": (
+        "pode aplicar o conserto", "aplica o conserto", "aplique o conserto",
+    ),
+    "descartar_conserto": (
+        "descarta o conserto", "joga fora o conserto", "nao aplica o conserto",
+    ),
     "me_siga": (
         "me siga", "me segue", "segue eu", "siga me", "segue me", "vem comigo",
         "venha comigo", "me acompanha", "me acompanhe", "vem atras de mim",

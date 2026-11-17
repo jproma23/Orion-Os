@@ -367,6 +367,36 @@ class AiManager:
         )
         return resposta.choices[0].message.content
 
+    async def completar(
+        self, prompt_sistema: str, texto: str, max_tokens: int = 3000, temperatura: float = 0.1
+    ) -> str:
+        """Um TRABALHO para o modelo, e nao conversa (2026-11-17, autocura).
+
+        Sem a persona, sem o historico e sem o teto de `resposta_max_tokens`
+        (100, feito para fala curta): um conserto de codigo e um diff, e um
+        diff cortado no meio nao se aplica. Temperatura baixa: aqui se quer o
+        mesmo conserto toda vez, nao criatividade. Levanta se a IA falhar -
+        quem pediu decide o que fazer.
+        """
+        if not self._openai_api_key:
+            raise RuntimeError("sem chave de IA configurada")
+        mensagens = [
+            {"role": "system", "content": prompt_sistema},
+            {"role": "user", "content": texto},
+        ]
+
+        def _chamar() -> str:
+            self._garantir_cliente()
+            resposta = self._cliente_openai.chat.completions.create(
+                model=self._openai_model,
+                messages=mensagens,
+                temperature=temperatura,
+                max_tokens=max_tokens,
+            )
+            return resposta.choices[0].message.content or ""
+
+        return await asyncio.to_thread(_chamar)
+
     async def decidir(self, estado: dict, acoes_validas: list[str]) -> str | None:
         """Pede uma decisao de acao ao maestro a partir de um vocabulario
         FECHADO (EDR-0022) - a IA nunca aciona hardware direto, so escolhe

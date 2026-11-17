@@ -85,7 +85,7 @@ SEPARADOR_ARGUMENTO = "|"
 #: entrega escrita errada ("cabeça", com cedilha) cairia em nenhum despachante
 #: e a acao nao faria nada, sem erro nenhum - a falha silenciosa de sempre.
 ENTREGAS = frozenset(
-    {"hardware", "cabeca", "recado", "conhecimento", "internet", "navegacao"}
+    {"hardware", "cabeca", "recado", "conhecimento", "internet", "navegacao", "sistema"}
 )
 
 #: Limites dos servos da cabeca. Os MESMOS numeros do webui/server.py e do
@@ -129,6 +129,10 @@ class AcaoFalada:
     #: (2026-11-10). Antes o despachante mandava FOLLOW para toda acao de
     #: navegacao - so existia uma -, e a segunda acao viraria "me siga".
     acao_navegacao: str = ""
+    #: O que pedir ao `ControleSistema` (orion/mission/sistema.py), quando
+    #: `entrega == "sistema"` (2026-11-17, autocura): inventario, consertar,
+    #: aplicar, descartar.
+    acao_sistema: str = ""
     #: Posicao da cabeca, quando `entrega == "cabeca"`.
     pan: float | None = None
     tilt: float | None = None
@@ -218,6 +222,47 @@ _CATALOGO: tuple[AcaoFalada, ...] = (
         # Uma parte so: o assunto. Nao ha rotulo a separar.
         argumento_em_duas_partes=False,
         resposta="Nao encontrei nada sobre isso.",
+    ),
+    # ---- OS MEUS SISTEMAS: autocura (2026-11-17) ------------------------
+    # Dono: "vamos fazer auto cura", "ele precisa entender todos os sistemas
+    # internos dele", "quero lhe dar poderes sobre seus sistemas". Quem faz e
+    # orion/autocura/ (no Pi); a aprovacao e conferida em mission/sistema.py.
+    AcaoFalada(
+        nome="ver_meus_sistemas",
+        descricao=(
+            "olhar os seus sistemas por dentro e dizer como estao (codigo, "
+            "servicos, o que esta plugado no USB e no I2C, temperatura, memoria)"
+        ),
+        entrega="sistema",
+        acao_sistema="inventario",
+        resposta="Vou olhar meus sistemas por dentro.",
+    ),
+    AcaoFalada(
+        nome="tentar_se_consertar",
+        descricao=(
+            "ler os erros do seu proprio log e tentar escrever um conserto, que "
+            "voce testa e so aplica com a ordem do seu criador. Use so quando PEDIREM"
+        ),
+        entrega="sistema",
+        acao_sistema="consertar",
+        resposta="Vou ler os meus erros e tentar me consertar.",
+    ),
+    AcaoFalada(
+        nome="aplicar_conserto",
+        descricao=(
+            "aplicar o conserto que voce preparou e testou - SO quando o seu "
+            "criador mandar aplicar"
+        ),
+        entrega="sistema",
+        acao_sistema="aplicar",
+        resposta="Vou aplicar o conserto.",
+    ),
+    AcaoFalada(
+        nome="descartar_conserto",
+        descricao="jogar fora o conserto que voce preparou, sem aplicar",
+        entrega="sistema",
+        acao_sistema="descartar",
+        resposta="Vou jogar fora o conserto.",
     ),
     # ---- A CABECA (2026-08-03) ------------------------------------------
     # Nenhuma destas existia. Era o buraco que o dono apontou: "ele tem que
@@ -454,6 +499,8 @@ def _conferir_catalogo() -> None:
             # Sem `acao_navegacao` o despachante nao tem o que pedir ao Pi; com
             # ela fora da navegacao, ninguem a leria.
             raise RuntimeError(f"acao {acao.nome!r}: acao_navegacao so (e sempre) na navegacao")
+        if (acao.entrega == "sistema") != bool(acao.acao_sistema):
+            raise RuntimeError(f"acao {acao.nome!r}: acao_sistema so (e sempre) no sistema")
         if acao.entrega == "cabeca":
             if acao.pan is None or acao.tilt is None:
                 # Meia posicao nao existe: mandar so o pan deixaria o tilt

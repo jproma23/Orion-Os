@@ -9655,3 +9655,24 @@ Pedido do dono, com as máquinas carregando: *"o robô está excelente, vamos pr
 **A cabeça (`4eea781`).** Dono: *"o servo ficou mais louco"*, *"a cabeça tem que ser de um dono só"*, *"o outro pode solicitar ao dono que mova para onde ele quiser"*. Às 20:36 o log mostrava visão → repouso → ronda → explorar → vigília em 30 s, e a visão e a conversa mandando `SET_PAN_TILT` direto ao corpo. Agora o Pi é o dono (`motion_core/behavior/dono_cabeca.py`, prioridade + posse); os outros pedem (`motion.pan_tilt`, `motion.cabeca_pedido`); a portaria recusa a cabeça sem a assinatura do dono; o repouso só nivela com a cabeça parada há 15 s. Suíte: Pi 1790, Notebook 1824, nada falhando. Medido depois: o repouso foi recusado 2 vezes e a visão segurou a cabeça sozinha. **O dono confirmou: "sim, cabeça ficou boa".**
 
 **Aberto:** a IA decide várias vezes por minuto (câmera+LiDAR pedem "reconsidere" a cada móvel; seguir pessoa preempta a IA) — cota; respostas mais longas com a personalidade nova = mais tempo surdo; o log ainda diz "Jarvis respondeu"; `carregar_vozes_da_familia` corre antes do enlace no boot.
+
+## 17/11 (robô desligado, depois) — autocura: ele se conhece, reconhece o que plugam e se conserta, sempre com volta
+
+Pedidos do dono: *"vamos fazer auto cura, ele mesmo poderá mexer em seus códigos para atualizar seus sistemas; para isso ele precisa entender todos os sistemas internos dele"*, *"quero colocar um módulo nele tipo um MPU6050 e pedir para ele reconhecer e configurar e ele sozinho fazer"*, *"ou um dispositivo USB"*, *"quero lhe dar poderes sobre seus sistemas"*, e depois *"pode começar pelo degrau 1 e 2 e 3"*. Feito no branch **`autocura`** (base `553f6c9`). **Nada no robô.** A decisão e as travas estão na **EDR-0039**.
+
+- **Degrau 1, se conhecer** (`orion/autocura/inventario.py`): uma foto tirada do próprio Linux, e não de documento (o README mentiu por meses): branch, commit, o que está sem commit, serviços, USB lido do `/sys`, I2C, seriais, câmeras, temperatura, memória e disco. A cada 5 min, e quando pedem ("como você está por dentro?", também sem IA).
+- **Degrau 2, reconhecer módulos** (`dispositivos.py`): varre I2C e USB a cada 10 s. Identifica pelo **registro de identidade** do chip: no 0x68 moram o MPU6050 (WHO_AM_I = 0x68) e o relógio DS3231, e só o endereço não separa os dois. Sem identidade conferida, ele diz "provavelmente". **Liga sozinho só o que é só leitura, tem driver e teve a identidade conferida** (hoje: MPU6050, que passa a publicar `sensor.imu`); o resto ele só avisa. O que já estava plugado quando ele nasceu não é anunciado, nem depois de reiniciar.
+- **Degrau 3, se consertar** (`medico.py`, `oficina.py`, `guarda.py`, `tools/guarda_autocura.py`):
+  - o médico tira do log os tracebacks do código **dele** e pede um diff à IA do Notebook (`AiManager.completar`: sem persona e sem o teto de 100 tokens da conversa). Cada erro ganha **uma** tentativa;
+  - a oficina confere o diff (só `.py`, até 4 arquivos e 120 linhas, nada protegido, **nenhuma linha de teste apagada**), aplica numa **cópia** (`git worktree`) e roda os testes que falam do que mudou. **Sem teste que cubra, não fica pronto**;
+  - **aplicar** só com o **criador visto pela câmera** no último minuto ("pode aplicar o conserto"). O Kamal também fala. E só se o código não mudou desde o teste;
+  - o **guarda** roda antes de cada partida (`ExecStartPre=-`), só com biblioteca padrão: 3 partidas sem confirmar = volta. **Subiu mas apareceu traceback novo em 5 min = volta e reinicia.** Volta com `git reset --keep` (o trabalho do dono sem commit fica) e, se alguém mexeu no código depois, **não volta nada**;
+  - avisos falados pelo Notebook (`sistema.aviso`), nunca de madrugada.
+
+**Testes:** 37 em `test_autocura.py`. A oficina e o guarda rodam com um **repositório git de verdade** numa pasta temporária: um módulo com defeito, o teste que o pega, e o conserto passando por cópia, testes, aplicação, observação e volta. Conferidos falhando: sem a lista de protegidos, com volta por `--hard` (**o primeiro teste deixava passar**: ele usava um arquivo não rastreado, que o `--hard` também não apaga; trocado por um rastreado e modificado), aplicando sem o criador e anunciando o que já estava. 875 passam nos 45 arquivos afetados.
+
+**Erros meus no caminho:** um nome digitado errado (`testes_que_cubrem`) que só os testes da oficina pegaram; o primeiro teste do `--keep` não provava o que dizia.
+
+**Fica de fora, por enquanto:** consertar o código do **Notebook**, ligar sozinho módulos que mexem no mundo, o I2C do ESP32 (o firmware não varre), e a qualidade do conserto escrito pelo flash-lite (a trava é a oficina).
+
+**Para instalar no Pi:** `pip install smbus2`, ligar o I2C (`raspi-config`), e o drop-in do guarda no `orion-motion` (EDR-0039).

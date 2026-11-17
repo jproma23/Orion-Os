@@ -467,7 +467,11 @@ class MissionPlanner:
         autoconhecimento=None,
         ementas=None,
         estado_corpo: CallbackEstadoCorpo | None = None,
+        pedir_ao_sistema=None,
     ) -> None:
+        #: Autocura (2026-11-17): `pedir_ao_sistema(acao)` devolve o que ele
+        #: FALA - ver orion/mission/sistema.py (ControleSistema.executar).
+        self._pedir_ao_sistema = pedir_ao_sistema
         #: O corpo agora (LiDAR, bussola, ultimo movimento conferido) - entra
         #: no prompt junto do catalogo de acoes. Sem isto o modelo decidia
         #: "anda para frente" sem saber se havia uma parede a 20 cm.
@@ -1228,6 +1232,12 @@ class MissionPlanner:
                     logger.warning("acao %r recusada: camera cega (%s)", acao.nome, cego)
                     return f"Nao consigo fazer isso agora: {cego}."
                 await self._comandar_navegacao({"acao": acao.acao_navegacao})
+            elif acao.entrega == "sistema":
+                # A resposta e o que de fato foi pedido ao Pi (ou por que nao:
+                # aplicar sem o criador a vista), e nao a frase do modelo.
+                if self._pedir_ao_sistema is None:
+                    raise _SemCaminho("sem acesso aos meus sistemas")
+                return await self._pedir_ao_sistema(acao.acao_sistema)
             elif acao.entrega == "internet":
                 # SAI AQUI, e a saida antecipada e o ponto: nas outras acoes
                 # a fala do modelo vence (`falado or acao.resposta`), porque
