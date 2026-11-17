@@ -894,6 +894,20 @@ ai:
     # 467 m, que bate com a da cidade.
     latitude: -12.1528
     longitude: -44.99
+  # PUXAR CONVERSA (2026-11-17, dono: "buscar estar proximo das pessoas e
+  # conversar", "puxando conversas", "sempre com calma para dar tempo de
+  # ouvir"). orion/mission/iniciativa.py. Cada iniciativa e UMA chamada a IA
+  # (cota de 500/dia): com estes numeros, no maximo ~4 por hora.
+  iniciativa:
+    habilitado: true
+    # So com quem FICOU: visto sem parar ha este tempo (quem passa pela sala
+    # recebe a saudacao, nao uma conversa).
+    presenca_min_s: 20
+    # Nenhuma conversa nem saudacao ha este tempo antes de ele falar primeiro.
+    calma_s: 240
+    # No maximo uma iniciativa a cada isto, e uma por pessoa a cada por_pessoa_s.
+    intervalo_s: 900
+    por_pessoa_s: 2400
   # Modelo usado pelo Mentor de comportamento (behavior.mentor,
   # 2026-07-24) - mesmo base_url da conversa acima, so o modelo pode ser
   # diferente (aqui exige saida JSON estruturada: json_schema com enum).
@@ -997,6 +1011,10 @@ familia:
   - nome: "Kamal"
     relacao: "irmao"
     descricao: "filho do João Paulo, e como um irmão para mim - tem 3 anos e ainda não escreve, então falo com ele por voz e gestos"
+    # Do que a pessoa gosta (2026-11-17, dono: "kamal gosta do transformers",
+    # "perguntar se o Kamal quer ver o Optimus Prime", "Peppa Pig"). A
+    # iniciativa de conversa (orion/mission/iniciativa.py) usa como assunto.
+    gostos: ["Transformers (o Optimus Prime)", "Peppa Pig"]
   - nome: "Marah"
     # Ela atende pelos tres (dito pelo dono em 2026-08-04). Sem esta lista, um
     # recado deixado para "Marisane" some: e guardado com um nome e procurado

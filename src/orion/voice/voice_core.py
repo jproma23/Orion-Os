@@ -162,6 +162,8 @@ class VoiceCore:
         #: A ultima coisa que ELE disse, para reconhecer a propria voz quando
         #: ela volta pelo microfone - ver `_eh_eco_da_propria_fala`.
         self._ultima_fala = ""
+        #: Pedido de sessao SEM palavra de ativacao - ver `abrir_sessao`.
+        self._sessao_pedida = False
 
     @property
     def estado(self) -> EstadoVoz:
@@ -330,6 +332,20 @@ class VoiceCore:
         logger.info("janela descartada: ele estava falando enquanto ela era gravada")
         return audio * 0
 
+    def abrir_sessao(self) -> None:
+        """Na proxima volta do ciclo, ESCUTA sem esperar o nome (2026-11-17).
+
+        Quem chama e quem acabou de falar COM alguem por iniciativa propria
+        (`mission/iniciativa.py`, "puxar conversa"): a pergunta dele termina
+        com a vez da pessoa, e exigir "Atom" antes da resposta seria pedir a
+        alguem que acabou de ser perguntado para chamar quem perguntou. A
+        sessao e a mesma de sempre: fecha sozinha no silencio.
+
+        So marca: a gravacao em curso (a vigilia do nome) termina e e
+        descartada como eco da propria fala, e a volta seguinte abre a sessao.
+        """
+        self._sessao_pedida = True
+
     async def ciclo_uma_vez(self) -> bool:
         """Um ciclo: escuta uma janela curta, verifica a palavra de
         ativacao e, se detectada, processa um comando completo ate falar a
@@ -339,6 +355,17 @@ class VoiceCore:
         Sem palavra de ativacao (`exigir_palavra_ativacao=False`), o ciclo e
         a propria sessao: escuta e responde ate o silencio, e o `executar()`
         abre outra em seguida. Retorna False, porque nao ha ativacao a contar."""
+        if self._sessao_pedida:
+            self._sessao_pedida = False
+            logger.info("sessao aberta por iniciativa propria - escutando sem o nome")
+            try:
+                await self._conversar_ate_o_silencio()
+                await self._definir_estado(EstadoVoz.IDLE)
+            finally:
+                # o mesmo fim de sempre: Atender, saudacao e iniciativa soltam
+                await self._event_bus.publish("voice.session_ended", {})
+            return False
+
         if not self._exigir_palavra_ativacao:
             await self._conversar_ate_o_silencio()
             await self._definir_estado(EstadoVoz.IDLE)

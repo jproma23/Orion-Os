@@ -9655,3 +9655,21 @@ Pedido do dono, com as máquinas carregando: *"o robô está excelente, vamos pr
 **A cabeça (`4eea781`).** Dono: *"o servo ficou mais louco"*, *"a cabeça tem que ser de um dono só"*, *"o outro pode solicitar ao dono que mova para onde ele quiser"*. Às 20:36 o log mostrava visão → repouso → ronda → explorar → vigília em 30 s, e a visão e a conversa mandando `SET_PAN_TILT` direto ao corpo. Agora o Pi é o dono (`motion_core/behavior/dono_cabeca.py`, prioridade + posse); os outros pedem (`motion.pan_tilt`, `motion.cabeca_pedido`); a portaria recusa a cabeça sem a assinatura do dono; o repouso só nivela com a cabeça parada há 15 s. Suíte: Pi 1790, Notebook 1824, nada falhando. Medido depois: o repouso foi recusado 2 vezes e a visão segurou a cabeça sozinha. **O dono confirmou: "sim, cabeça ficou boa".**
 
 **Aberto:** a IA decide várias vezes por minuto (câmera+LiDAR pedem "reconsidere" a cada móvel; seguir pessoa preempta a IA) — cota; respostas mais longas com a personalidade nova = mais tempo surdo; o log ainda diz "Jarvis respondeu"; `carregar_vozes_da_familia` corre antes do enlace no boot.
+
+## 17/11 (robô desligado, depois) — ele puxa conversa: com calma, com motivo, e escuta a resposta
+
+Pedidos do dono, um atrás do outro: *"o robo tem q buscar alegria, tem q ser emotivo e empatia, tem buscar estar proximo das pessoas e conversar"*, *"puxando conversas"*, *"mais sempre com calma para dar tempo ouvir"*, *"precisa acessar a internet"*, *"ele tem usar tudo q pode para entreter"*, *"ele deve perguntar se a pessoa deseja ouvir uma musica ou algo do tipo"*, *"kamal gosta do transformers"*, *"perguntar se o Kamal quer ver o Optimus Prime"*, *"Peppa Pig"*. Feito no branch **`puxar-conversa`** (base `553f6c9`). **Nada no robô.**
+
+**O que faltava:** a saudação fala quando alguém CHEGA, e os impulsos fazem ele procurar gente. Mas com a pessoa ali, em silêncio, ele ficava calado esperando ser chamado.
+
+**`orion/mission/iniciativa.py` (`PuxarConversa`):**
+- **Quando:** a pessoa foi vista sem parar há 20 s (quem passa recebe só a saudação); ninguém conversou nem foi cumprimentado há 4 min; no máximo 1 iniciativa a cada 15 min, e 1 por pessoa a cada 40 min; nunca no `horario_silencio` (22–7, o mesmo dos impulsos); nunca com a voz ocupada.
+- **Sobre o quê, sempre com motivo de verdade:** adulto = clima e manchete pela internet (a fonte vai junto, "Segundo o Open-Meteo..."), o que ele registrou hoje no diário, ou uma oferta do que ele já faz (curiosidade pela busca, aula no quadro). Criança (relação `irmao`) = historinha e brincadeira de adivinhar bicho, sem internet. Os **gostos** da pessoa (novo `familia[].gostos`; o Kamal: Transformers/Optimus Prime e Peppa Pig) vão para a IA como assunto possível. O assunto varia com a mesma pessoa.
+- **Promessa vazia barrada:** "quer ouvir uma música?" e "quer ver um desenho?" existem, mas só entram com `pode_tocar_musica` / `pode_mostrar_video`, que ficam **desligados** até a capacidade de YouTube existir. Desenho para criança será só de uma lista aprovada pelo dono.
+- **Como fala:** a IA escreve no máximo duas frases curtas e UMA pergunta no fim, com o humor do momento colorindo o tom; sem narrar o que faz. IA fora = frase de reserva. O marcador `#acao:` não chega ao alto-falante.
+- **Depois ele escuta:** `VoiceCore.abrir_sessao()` faz a volta seguinte da voz ir direto para a conversa, sem o "Atom", e ela fecha sozinha no silêncio (com `voice.session_ended`, como as outras). A pergunta entra no histórico da conversa para o "sim" fazer sentido.
+- Config: `ai.iniciativa` (habilitado, presenca_min_s, calma_s, intervalo_s, por_pessoa_s). Custo: 1 chamada de IA por iniciativa, no máximo ~4 por hora.
+
+**Testes (Windows):** 13 novos (`test_iniciativa.py`), conferidos falhando sem a escuta depois da pergunta, sem a trava da música e sem a calma depois de conversa. 563 passam nos 39 arquivos que encostam na voz, na config e na saudação. Falta o Notebook.
+
+**Não feito (fila do dono, 17/11):** chegar perto da pessoa (o "chegar" ainda é só ela vir até ele); YouTube (abrir, música, desenho de lista aprovada, pular anúncio); reconhecimento de gestos (tchau, "um", não, balançar a cabeça); consultar a internet para completar o que vai contar; ajustar o "me siga"; o giro de 90° à esquerda que vira < 30°.
