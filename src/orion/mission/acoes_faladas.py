@@ -85,7 +85,7 @@ SEPARADOR_ARGUMENTO = "|"
 #: entrega escrita errada ("cabeça", com cedilha) cairia em nenhum despachante
 #: e a acao nao faria nada, sem erro nenhum - a falha silenciosa de sempre.
 ENTREGAS = frozenset(
-    {"hardware", "cabeca", "recado", "conhecimento", "internet", "navegacao"}
+    {"hardware", "cabeca", "recado", "conhecimento", "internet", "navegacao", "midia"}
 )
 
 #: Limites dos servos da cabeca. Os MESMOS numeros do webui/server.py e do
@@ -129,6 +129,10 @@ class AcaoFalada:
     #: (2026-11-10). Antes o despachante mandava FOLLOW para toda acao de
     #: navegacao - so existia uma -, e a segunda acao viraria "me siga".
     acao_navegacao: str = ""
+    #: O que pedir ao `ControleMidia` (orion/mission/midia.py), quando
+    #: `entrega == "midia"` (2026-11-17): tocar_musica, mostrar_desenho,
+    #: pular, parar.
+    acao_midia: str = ""
     #: Posicao da cabeca, quando `entrega == "cabeca"`.
     pan: float | None = None
     tilt: float | None = None
@@ -218,6 +222,50 @@ _CATALOGO: tuple[AcaoFalada, ...] = (
         # Uma parte so: o assunto. Nao ha rotulo a separar.
         argumento_em_duas_partes=False,
         resposta="Nao encontrei nada sobre isso.",
+    ),
+    # ---- MUSICA E DESENHO (2026-11-17) -----------------------------------
+    # Dono: "abrir o youtube", "colocar uma musica", "pular o anuncio", "bota
+    # um video desenho para o kamal". Quem decide o que toca e quem pode pedir
+    # e orion/mission/midia.py (desenho so da lista que o dono aprovou).
+    AcaoFalada(
+        nome="tocar_musica",
+        descricao=(
+            "tocar uma musica do YouTube no seu alto-falante. Escreva depois do "
+            "nome o que tocar (a musica, o cantor ou o estilo, como a pessoa "
+            "disse); sem nada, voce toca musicas animadas"
+        ),
+        entrega="midia",
+        acao_midia="tocar_musica",
+        # sem argumento tambem vale ("toca uma musica"): midia.py escolhe
+        argumento_em_duas_partes=False,
+        resposta="Vou tocar uma musica.",
+    ),
+    AcaoFalada(
+        nome="mostrar_desenho",
+        descricao=(
+            "mostrar um desenho animado na sua tela, so dos que o Joao Paulo "
+            "liberou (para o Kamal, por exemplo). Escreva depois do nome qual "
+            "desenho pediram; voce mesmo diz se ele nao esta liberado"
+        ),
+        entrega="midia",
+        acao_midia="mostrar_desenho",
+        # sem argumento tambem vale ("toca uma musica"): midia.py escolhe
+        argumento_em_duas_partes=False,
+        resposta="Vamos ver um desenho!",
+    ),
+    AcaoFalada(
+        nome="pular_midia",
+        descricao="pular para a proxima musica ou o proximo video que esta tocando",
+        entrega="midia",
+        acao_midia="pular",
+        resposta="Pulando.",
+    ),
+    AcaoFalada(
+        nome="parar_midia",
+        descricao="parar a musica ou o video que esta tocando",
+        entrega="midia",
+        acao_midia="parar",
+        resposta="Pronto, parei.",
     ),
     # ---- A CABECA (2026-08-03) ------------------------------------------
     # Nenhuma destas existia. Era o buraco que o dono apontou: "ele tem que
@@ -454,6 +502,8 @@ def _conferir_catalogo() -> None:
             # Sem `acao_navegacao` o despachante nao tem o que pedir ao Pi; com
             # ela fora da navegacao, ninguem a leria.
             raise RuntimeError(f"acao {acao.nome!r}: acao_navegacao so (e sempre) na navegacao")
+        if (acao.entrega == "midia") != bool(acao.acao_midia):
+            raise RuntimeError(f"acao {acao.nome!r}: acao_midia so (e sempre) na midia")
         if acao.entrega == "cabeca":
             if acao.pan is None or acao.tilt is None:
                 # Meia posicao nao existe: mandar so o pan deixaria o tilt

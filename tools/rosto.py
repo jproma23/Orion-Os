@@ -37,6 +37,7 @@ import pygame  # noqa: E402
 
 from orion.display.rosto_desenho import desenhar  # noqa: E402
 from orion.display.rosto_estado import EstadoRosto  # noqa: E402
+from orion.display.tocador import TocadorMidia  # noqa: E402
 
 logger = logging.getLogger("orion.rosto")
 
@@ -245,6 +246,9 @@ def main() -> int:
     inicio = time.monotonic()
     estado = EstadoRosto(inicio)
     navegador = None if args.sem_quadro else NavegadorDaAula()
+    # Musica e desenho (2026-11-17): o rosto e dono da tela, entao e ele que
+    # abre o video por cima de si - ver orion/display/tocador.py.
+    tocador = None if args.demo else TocadorMidia()
     ultima_chave = None
     ultima_restauracao = 0.0
     try:
@@ -266,6 +270,11 @@ def main() -> int:
                 estado.ao_evento(topico, dados, agora)
                 if navegador is not None:
                     navegador.ao_evento(topico, dados, agora)
+                if tocador is not None:
+                    if topico == TOPICO_RECONECTOU:
+                        # avatar novo nao sabe o que estava tocando: para tudo
+                        tocador.parar()
+                    tocador.ao_evento(topico, dados)
             if navegador is not None:
                 estava_aberto = navegador.aberto
                 navegador.tique(agora)
@@ -276,7 +285,15 @@ def main() -> int:
             # de janelas, um clique na barra). `get_active()` e False com a
             # janela iconificada; refazer o modo a mapeia de novo. No maximo a
             # cada INTERVALO_RESTAURAR_S, para nao brigar com o foco.
-            aula_aberta = navegador is not None and navegador.aberto
+            if tocador is not None:
+                video_antes = tocador.video_na_tela
+                tocador.tique()
+                if video_antes and not tocador.video_na_tela:
+                    ultima_chave = None  # o video saiu da frente: redesenha
+            # video em tela cheia conta como aula: o rosto nao briga pela tela
+            aula_aberta = (navegador is not None and navegador.aberto) or (
+                tocador is not None and tocador.video_na_tela
+            )
             if (
                 not args.janela
                 and not aula_aberta
@@ -310,6 +327,8 @@ def main() -> int:
         parar.set()
         if navegador is not None:
             navegador.fechar()
+        if tocador is not None:
+            tocador.parar()
         pygame.quit()
 
 
