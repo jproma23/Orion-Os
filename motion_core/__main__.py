@@ -1110,7 +1110,7 @@ async def principal() -> None:
     maestro.registrar(Vigilia(event_bus, config.secao("behavior")["vigilia"]["duracao_alerta_s"]))
     maestro.registrar(AtenderGesto(event_bus))
     maestro.registrar(ControleManual(event_bus))
-    maestro.registrar(VigilanciaObstaculo(event_bus))
+    maestro.registrar(VigilanciaObstaculo(event_bus, ler_retrato=mundo.retrato))
 
     conf_ia_estrategica = config.secao("behavior")["ia_estrategica"]
     tarefa_ia_estrategica = None

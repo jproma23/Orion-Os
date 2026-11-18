@@ -1,6 +1,7 @@
 """Testes dos comportamentos concretos plugados no maestro (EDR-0020)."""
 import asyncio
 import logging
+from types import SimpleNamespace
 
 import pytest
 
@@ -19,6 +20,28 @@ from motion_core.behavior.comportamentos import (
 from orion.kernel.event_bus import EventBus
 
 
+#: A frente "medida pelo LiDAR" de cada barramento de teste (id do bus -> cm).
+_FRENTE_POR_BUS: dict[int, dict] = {}
+
+
+def _vigilancia(bus, **kwargs):
+    """VigilanciaObstaculo lendo uma frente falsa, que `_obstaculo` muda."""
+    frente = _FRENTE_POR_BUS[id(bus)] = {"cm": None}
+    return VigilanciaObstaculo(
+        bus, ler_retrato=lambda: SimpleNamespace(obstaculo_frente_cm=frente["cm"]), **kwargs
+    )
+
+
+async def _obstaculo(bus, cm: float | None = 20.0):
+    """Uma varredura do LiDAR com a frente a `cm` (o EstadoDoMundo ja leu)."""
+    _FRENTE_POR_BUS[id(bus)]["cm"] = cm
+    await bus.publish("lidar.scan", {})
+    # Com o bus rodando, espera a entrega: a frente falsa e lida na ENTREGA,
+    # e dois `_obstaculo` seguidos sem esperar leriam os dois o ultimo valor.
+    if getattr(bus, "_executando", False):
+        await bus.aguardar_fila_vazia()
+
+
 async def _passo(maestro):
     maestro.pedir_reavaliacao()
     await asyncio.sleep(0.05)
@@ -30,7 +53,7 @@ async def test_repouso_assume_quando_ninguem_mais_quer():
     tarefa_bus = asyncio.create_task(bus.iniciar())
     maestro = BehaviorCore(bus)
     maestro.registrar(Repouso(bus))
-    maestro.registrar(VigilanciaObstaculo(bus))
+    maestro.registrar(_vigilancia(bus))
     laco = asyncio.create_task(maestro.executar())
 
     await _passo(maestro)
@@ -157,14 +180,14 @@ async def test_obstaculo_nao_tira_o_controle_de_quem_decide():
     maestro.registrar(Repouso(bus))
     ia_estrategica = IaEstrategica(bus, _ComunicacaoFalsa(acao="observar_ambiente"))
     maestro.registrar(ia_estrategica)
-    maestro.registrar(VigilanciaObstaculo(bus))
+    maestro.registrar(_vigilancia(bus))
     laco = asyncio.create_task(maestro.executar())
 
     await ia_estrategica._consultar()
     await asyncio.sleep(0.05)
     assert maestro.ativo_nome == "ia_estrategica"
 
-    await bus.publish("motion.status", {"estado": "OBSTACLE_DETECTED"})
+    await _obstaculo(bus)
     await asyncio.sleep(0.05)
     assert maestro.ativo_nome == "ia_estrategica", (
         "a vigilancia tomou o controle de quem devia decidir a manobra"
@@ -190,19 +213,19 @@ async def test_obstaculo_nao_preempta_ninguem():
     bus.subscribe(comportamentos.TOPICO_RECONSIDERAR, lambda e: pedidos.append(e.dados))
     maestro = BehaviorCore(bus)
     maestro.registrar(Repouso(bus))
-    maestro.registrar(VigilanciaObstaculo(bus))
+    maestro.registrar(_vigilancia(bus))
     laco = asyncio.create_task(maestro.executar())
 
     await _passo(maestro)
     assert maestro.ativo_nome == "repouso"
 
-    await bus.publish("motion.status", {"estado": "OBSTACLE_DETECTED"})
+    await _obstaculo(bus)
     await asyncio.sleep(0.05)
     await bus.aguardar_fila_vazia()
     assert maestro.ativo_nome == "repouso"
     assert pedidos, "o obstaculo nao virou informacao para ninguem"
 
-    await bus.publish("motion.status", {"estado": "IDLE"})
+    await _obstaculo(bus, 200.0)
     await asyncio.sleep(0.05)
     assert maestro.ativo_nome == "repouso"
 
@@ -352,7 +375,7 @@ async def test_obstaculo_nao_arranca_o_joystick_da_mao_do_operador():
     maestro = BehaviorCore(bus)
     maestro.registrar(Repouso(bus))
     maestro.registrar(ControleManual(bus))
-    maestro.registrar(VigilanciaObstaculo(bus))
+    maestro.registrar(_vigilancia(bus))
     laco = asyncio.create_task(maestro.executar())
     await maestro.definir_modo_controle(MODO_MANUAL)
 
@@ -360,7 +383,7 @@ async def test_obstaculo_nao_arranca_o_joystick_da_mao_do_operador():
     await asyncio.sleep(0.05)
     assert maestro.ativo_nome == "controle_manual"
 
-    await bus.publish("motion.status", {"estado": "OBSTACLE_DETECTED"})
+    await _obstaculo(bus)
     await asyncio.sleep(0.05)
     assert maestro.ativo_nome == "controle_manual"
 
@@ -412,14 +435,14 @@ async def test_obstaculo_nao_interrompe_o_atendimento():
     maestro = BehaviorCore(bus)
     maestro.registrar(Repouso(bus))
     maestro.registrar(Atender(bus))
-    maestro.registrar(VigilanciaObstaculo(bus))
+    maestro.registrar(_vigilancia(bus))
     laco = asyncio.create_task(maestro.executar())
 
     await bus.publish("voice.wake_detected", {})
     await asyncio.sleep(0.05)
     assert maestro.ativo_nome == "atender"
 
-    await bus.publish("motion.status", {"estado": "OBSTACLE_DETECTED"})
+    await _obstaculo(bus)
     await asyncio.sleep(0.05)
     assert maestro.ativo_nome == "atender"
 
@@ -596,7 +619,7 @@ async def test_gesto_sim_nao_move_o_robo():
 
 async def _rodar_vigilancia(bus, maestro, segundos: float):
     """Coloca um obstaculo e deixa o maestro trabalhar por um tempo."""
-    await bus.publish("motion.status", {"estado": "OBSTACLE_DETECTED"})
+    await _obstaculo(bus)
     await asyncio.sleep(0.05)
     await _passo(maestro)
     await asyncio.sleep(segundos)
@@ -623,7 +646,7 @@ async def test_vigilancia_informa_e_nao_comanda():
     bus.subscribe(comportamentos.TOPICO_RECONSIDERAR, lambda e: pedidos.append(e.dados))
     maestro = BehaviorCore(bus)
     maestro.registrar(Repouso(bus))
-    maestro.registrar(VigilanciaObstaculo(bus))
+    maestro.registrar(_vigilancia(bus))
     laco = asyncio.create_task(maestro.executar())
 
     await _rodar_vigilancia(bus, maestro, 0.2)
@@ -662,7 +685,7 @@ async def test_vigilancia_nao_atropela_a_decisao_da_ia():
     bus.subscribe("navigation.comando", lambda e: comandos.append(e.dados))
     maestro = BehaviorCore(bus)
     maestro.registrar(Repouso(bus))
-    maestro.registrar(VigilanciaObstaculo(bus))
+    maestro.registrar(_vigilancia(bus))
     laco = asyncio.create_task(maestro.executar())
 
     # a IA decidiu explorar e deixou o comando na vaga
@@ -723,9 +746,9 @@ async def test_vigilancia_nunca_assume_o_controle():
     controle a esta classe, `executar` falha alto em vez de voltar a decidir
     manobra em dois lugares ao mesmo tempo."""
     bus = EventBus()
-    vigilancia = VigilanciaObstaculo(bus)
+    vigilancia = _vigilancia(bus)
 
-    await bus.publish("motion.status", {"estado": "OBSTACLE_DETECTED"})
+    await _obstaculo(bus)
     assert vigilancia.quer_rodar() is False
 
     with pytest.raises(RuntimeError, match="NAO assume o controle"):
@@ -1456,3 +1479,120 @@ async def test_consulta_normal_cancela_a_redecisao_pendente(monkeypatch):
     ia._cancelar_redecisao()  # o que o laco faz antes de cada consulta
     await asyncio.sleep(0.2)
     assert not ia._reconsiderar.is_set()
+
+
+# ---------- a vigilancia le o LiDAR (revisao de 15/11) ----------
+
+
+async def _bus_rodando():
+    bus = EventBus()
+    tarefa = asyncio.create_task(bus.iniciar())
+    await asyncio.sleep(0)
+    return bus, tarefa
+
+
+async def _parar(bus, tarefa):
+    bus.parar()
+    await tarefa
+
+
+async def _pedidos_de_pressa(bus):
+    pedidos = []
+    bus.subscribe(comportamentos.TOPICO_RECONSIDERAR, lambda e: pedidos.append(e.dados))
+    return pedidos
+
+
+@pytest.mark.asyncio
+async def test_vigilancia_ve_o_obstaculo_pelo_lidar_com_folga_na_saida():
+    """O motion.status/OBSTACLE_DETECTED morreu com o corpo WebSocket (20/09):
+    no log do Pi o ultimo aviso da vigilancia e de 14/08."""
+    bus, tarefa = await _bus_rodando()
+    pedidos = await _pedidos_de_pressa(bus)
+    vigilancia = _vigilancia(bus)
+    limite = comportamentos.goap.FRENTE_LIVRE_CM
+
+    await _obstaculo(bus, limite + 5)
+    assert pedidos == [] and not vigilancia._obstaculo
+    await _obstaculo(bus, limite - 5)
+    assert len(pedidos) == 1 and vigilancia._obstaculo
+    assert "obstaculo_frontal" in pedidos[0]["motivo"]
+    # oscilando logo acima do limite continua obstaculo (a folga da saida)
+    await _obstaculo(bus, limite + 5)
+    assert vigilancia._obstaculo and len(pedidos) == 1
+    await _obstaculo(bus, limite + comportamentos.FOLGA_SAIDA_OBSTACULO_CM + 1)
+    assert not vigilancia._obstaculo
+    await _parar(bus, tarefa)
+
+
+@pytest.mark.asyncio
+async def test_vigilancia_sem_medida_nao_decide_nada():
+    bus, tarefa = await _bus_rodando()
+    pedidos = await _pedidos_de_pressa(bus)
+    vigilancia = _vigilancia(bus)
+    await _obstaculo(bus, 20.0)
+    await _obstaculo(bus, None)  # LiDAR sem varredura valida: nao e "livre"
+    assert vigilancia._obstaculo and len(pedidos) == 1
+    await _parar(bus, tarefa)
+
+
+@pytest.mark.asyncio
+async def test_vigilancia_pede_pressa_no_maximo_a_cada_20_s():
+    """Andando perto de moveis ele entra e sai do limite varias vezes por
+    minuto; cada pressa e uma chamada a IA."""
+    bus, tarefa = await _bus_rodando()
+    pedidos = await _pedidos_de_pressa(bus)
+    relogio = [1000.0]
+    _vigilancia(bus, relogio=lambda: relogio[0])
+
+    await _obstaculo(bus, 20.0)
+    await _obstaculo(bus, 200.0)
+    relogio[0] += 5
+    await _obstaculo(bus, 20.0)
+    assert len(pedidos) == 1
+    await _obstaculo(bus, 200.0)
+    relogio[0] += comportamentos.PRESSA_MINIMA_OBSTACULO_S
+    await _obstaculo(bus, 20.0)
+    assert len(pedidos) == 2
+    await _parar(bus, tarefa)
+
+
+@pytest.mark.asyncio
+async def test_motion_status_nao_e_mais_a_fonte_do_obstaculo():
+    bus, tarefa = await _bus_rodando()
+    pedidos = await _pedidos_de_pressa(bus)
+    _vigilancia(bus)
+    await bus.publish("motion.status", {"estado": "OBSTACLE_DETECTED"})
+    await bus.aguardar_fila_vazia()
+    assert pedidos == []
+    await _parar(bus, tarefa)
+
+
+@pytest.mark.asyncio
+async def test_vigilancia_com_o_estado_do_mundo_de_verdade():
+    """A ligacao real: varredura -> EstadoDoMundo -> retrato -> vigilancia.
+
+    A vigilancia nasce ANTES do mundo de proposito: assinando como BAIXA ela
+    le a varredura de agora mesmo assim, e nao a anterior.
+    """
+    from motion_core.behavior.estado_do_mundo import EstadoDoMundo
+
+    bus, tarefa = await _bus_rodando()
+    pedidos = await _pedidos_de_pressa(bus)
+    mundo_ref = {}
+    vigilancia = VigilanciaObstaculo(bus, ler_retrato=lambda: mundo_ref["m"].retrato())
+    mundo_ref["m"] = EstadoDoMundo(bus)
+
+    def _frente(cm):
+        return {
+            "valido": True,
+            "setores": [{"inicio_graus": 75.0, "fim_graus": 105.0, "distancia_cm": cm}],
+        }
+
+    await bus.publish("lidar.scan", _frente(30.0))
+    await bus.aguardar_fila_vazia()
+    assert vigilancia._obstaculo and len(pedidos) == 1, "a varredura de AGORA nao foi lida"
+
+    await bus.publish("lidar.scan", _frente(300.0))
+    await bus.aguardar_fila_vazia()
+    assert not vigilancia._obstaculo
+    await _parar(bus, tarefa)
