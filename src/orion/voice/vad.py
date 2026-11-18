@@ -59,12 +59,27 @@ class DetectorAtividadeSonora:
             return 0.0
         return float(np.percentile(list(self._historico_rms), self._percentil))
 
+    def limiar(self) -> float:
+        """RMS acima do qual um trecho conta como som (o mesmo de `tem_som`)."""
+        return max(self.piso_de_ruido() * self._fator, self._rms_minimo)
+
+    def e_fala(self, trecho: np.ndarray) -> bool:
+        """Este PEDACO curto (~100 ms) tem som? Usado para achar o FIM da frase.
+
+        Diferente de `tem_som`, nao entra no historico: o piso de ruido e
+        medido por janela inteira, e dez pedacos de fala por segundo dentro
+        de um historico de 30 o encheriam de fala - o piso subiria e a
+        proxima frase falada baixo seria tomada por silencio.
+        """
+        rms = float(np.sqrt(np.mean(np.square(np.asarray(trecho, dtype="float64")))))
+        return rms > self.limiar()
+
     def tem_som(self, audio: np.ndarray) -> bool:
         """True se a janela tem som acima do ruido de fundo (vale a pena
         transcrever); False se e silencio/ruido (pular o Whisper)."""
         rms = float(np.sqrt(np.mean(np.square(np.asarray(audio, dtype="float64")))))
         piso = self.piso_de_ruido()
-        limiar = max(piso * self._fator, self._rms_minimo)
+        limiar = self.limiar()
         # O RMS entra no historico ANTES da decisao nao fazer diferenca para
         # esta janela (o percentil baixo ignora picos), e garante que o piso
         # exista ja na primeira janela.

@@ -129,6 +129,8 @@ class Sintetizador:
         #: porque TODA fala passa por `falar` - resposta, saudacao, recado.
         self.falando = False
         self.fim_ultima_fala = float("-inf")
+        #: Quando o som da ultima fala comecou a tocar (monotonic) - ver `falar`.
+        self.inicio_ultimo_som = float("-inf")
         #: Chamado (DA THREAD de audio) logo antes de tocar, com o envelope da
         #: fala e o passo (2026-11-12): e o que faz a boca do rosto abrir no
         #: ritmo real da voz. Quem liga decide como levar ao barramento.
@@ -230,6 +232,10 @@ class Sintetizador:
             with _trava_sd:
                 if cancelada.is_set():
                     return  # cancelaram durante a sintese: nem comeca a tocar
+                # Quando o SOM comeca (2026-11-17): a voz mede "fim da fala da
+                # pessoa -> primeiro som" com isto, e a sintese do Piper fica
+                # dentro da conta - que e o que quem fala com ele sente.
+                self.inicio_ultimo_som = time.monotonic()
                 sd.play(audio, samplerate=taxa, device=self._indice_dispositivo_saida)
             sd.wait()
 
