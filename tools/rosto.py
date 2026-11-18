@@ -37,7 +37,7 @@ import pygame  # noqa: E402
 
 from orion.display.rosto_desenho import desenhar  # noqa: E402
 from orion.display.rosto_estado import EstadoRosto  # noqa: E402
-from orion.display.tocador import TocadorMidia  # noqa: E402
+from orion.display.tocador import TocadorMidia, urls_aprovadas_da_config  # noqa: E402
 
 logger = logging.getLogger("orion.rosto")
 
@@ -248,7 +248,7 @@ def main() -> int:
     navegador = None if args.sem_quadro else NavegadorDaAula()
     # Musica e desenho (2026-11-17): o rosto e dono da tela, entao e ele que
     # abre o video por cima de si - ver orion/display/tocador.py.
-    tocador = None if args.demo else TocadorMidia()
+    tocador = None if args.demo else TocadorMidia(videos_aprovados=urls_aprovadas_da_config())
     ultima_chave = None
     ultima_restauracao = 0.0
     try:

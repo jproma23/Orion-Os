@@ -138,7 +138,10 @@ class _Processo:
         self.vivo = False
 
 
-def _tocador():
+APROVADOS = frozenset({"https://youtu.be/abc", "https://youtu.be/a"})
+
+
+def _tocador(aprovados=APROVADOS):
     lancados: list[_Processo] = []
     ipc: list[list] = []
 
@@ -146,7 +149,8 @@ def _tocador():
         lancados.append(_Processo(comando))
         return lancados[-1]
 
-    return TocadorMidia(lancar=lancar, enviar_ipc=ipc.append), lancados, ipc
+    tocador = TocadorMidia(lancar=lancar, enviar_ipc=ipc.append, videos_aprovados=aprovados)
+    return tocador, lancados, ipc
 
 
 def test_video_em_tela_cheia_e_musica_so_som():
@@ -199,7 +203,7 @@ def test_mpv_ausente_nao_derruba_o_rosto():
     def lancar(comando):
         raise FileNotFoundError("mpv")
 
-    tocador = TocadorMidia(lancar=lancar, enviar_ipc=lambda c: None)
+    tocador = TocadorMidia(lancar=lancar, enviar_ipc=lambda c: None, videos_aprovados=APROVADOS)
     tocador.ao_evento(TOPICO, {"acao": "tocar", "tipo": "video", "alvo": "https://youtu.be/a"})
     assert not tocador.tocando
 
@@ -302,3 +306,54 @@ async def test_toca_uma_musica_funciona_com_a_ia_fora():
     fala = await planner.processar("toca uma musica do Roberto Carlos")
     assert midia.feitos == [("tocar_musica", "roberto carlos")]
     assert fala == "feito: tocar_musica"
+
+
+# ---------------------------------------------------------------- revisao 17/11
+
+
+def test_video_fora_da_lista_e_recusado_no_proprio_tocador():
+    """Y1: a regra do Kamal valia so no midia.py; o tocador aceitava video de
+    busca livre de quem mandasse o evento."""
+    tocador, lancados, _ = _tocador()
+    for alvo in ("ytdl://ytsearch5:qualquer coisa", "https://www.youtube.com/watch?v=outro"):
+        tocador.ao_evento(TOPICO, {"acao": "tocar", "tipo": "video", "alvo": alvo})
+    assert lancados == []
+    # musica (so som) continua por busca
+    tocador.ao_evento(TOPICO, {"acao": "tocar", "tipo": "musica", "alvo": "ytdl://ytsearch5:samba"})
+    assert len(lancados) == 1
+
+
+def test_sem_lista_nenhum_video():
+    tocador, lancados, _ = _tocador(aprovados=frozenset())
+    tocador.ao_evento(TOPICO, {"acao": "tocar", "tipo": "video", "alvo": "https://youtu.be/abc"})
+    assert lancados == []
+
+
+@pytest.mark.parametrize(
+    "alvo",
+    [
+        "https://www.youtube.com/redirect?q=https://site.ruim",
+        "https://youtube.com.site-ruim.com/watch?v=x",
+        "http://www.youtube.com/watch?v=x",
+        "https://youtube.com@site-ruim.com/x",
+    ],
+)
+def test_endereco_conferido_pelo_site_e_nao_pelo_comeco_do_texto(alvo):
+    """Y2: o prefixo de texto deixava passar o redirecionador do YouTube."""
+    assert comando_mpv({"tipo": "musica", "alvo": alvo}) is None
+
+
+def test_lista_de_desenhos_lida_da_config(tmp_path):
+    from orion.display.tocador import urls_aprovadas_da_config
+
+    config = tmp_path / "orion.yaml"
+    linhas = [
+        "midia:",
+        "  desenhos:",
+        "    - nome: Peppa",
+        "      url: https://youtu.be/abc",
+        "    - nome: sem link",
+    ]
+    config.write_text("\n".join(linhas) + "\n", encoding="utf-8")
+    assert urls_aprovadas_da_config(config) == frozenset({"https://youtu.be/abc"})
+    assert urls_aprovadas_da_config(tmp_path / "nao-existe.yaml") == frozenset()

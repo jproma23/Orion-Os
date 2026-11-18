@@ -27,20 +27,53 @@ import json
 import logging
 import socket
 import subprocess
+from pathlib import Path
+from urllib.parse import urlparse
 
 logger = logging.getLogger("orion.display.tocador")
 
 TOPICO = "display.midia"
 #: Por onde se fala com o mpv que esta tocando (pausar volume, pular).
 SOCKET_IPC = "/tmp/orion-mpv.sock"
-#: So isto pode ser tocado: o que vem do SSE nao escolhe programa nem arquivo.
-PREFIXOS_PERMITIDOS = (
-    "ytdl://ytsearch",
-    "https://www.youtube.com/",
-    "https://youtube.com/",
-    "https://m.youtube.com/",
-    "https://youtu.be/",
-)
+#: Sites de onde ele toca. Conferido pelo HOST da URL, e nao pelo comeco do
+#: texto (revisao 17/11, Y2): "https://www.youtube.com/redirect?..." passava
+#: no prefixo e levava a qualquer lugar.
+HOSTS_PERMITIDOS = frozenset({"www.youtube.com", "youtube.com", "m.youtube.com", "youtu.be"})
+#: Caminhos do YouTube que nao sao video nem lista (redirecionam para fora).
+_CAMINHOS_PROIBIDOS = ("/redirect", "/attribution_link")
+
+
+def endereco_permitido(alvo: str) -> bool:
+    """Busca do yt-dlp (`ytdl://ytsearchN:...`) ou uma URL https do YouTube."""
+    if alvo.startswith("ytdl://ytsearch"):
+        return True
+    partes = urlparse(alvo)
+    return (
+        partes.scheme == "https"
+        and partes.hostname in HOSTS_PERMITIDOS
+        and not partes.path.startswith(_CAMINHOS_PROIBIDOS)
+    )
+
+
+def urls_aprovadas_da_config(caminho: str | Path = "config/orion.yaml") -> frozenset[str]:
+    """Os links de desenho que o dono aprovou (`midia.desenhos[].url`).
+
+    O rosto le daqui, e nao do evento: a regra "desenho so da lista" valia so
+    no Notebook (`midia.py`), e o tocador aceitava video de busca livre de
+    quem mandasse o evento (revisao 17/11, Y1). Arquivo ausente ou ilegivel =
+    nenhum video aprovado (o mais seguro para uma crianca de 3 anos).
+    """
+    try:
+        import yaml
+
+        dados = yaml.safe_load(Path(caminho).read_text(encoding="utf-8")) or {}
+    except Exception:  # noqa: BLE001
+        logger.warning("tocador: nao li a lista de desenhos em %s - nenhum video aprovado", caminho)
+        return frozenset()
+    desenhos = ((dados.get("midia") or {}).get("desenhos")) or []
+    return frozenset(str(d.get("url")) for d in desenhos if isinstance(d, dict) and d.get("url"))
+
+
 #: 480p: a tela do robo e pequena, e o Wi-Fi da casa ja carrega a camera e o audio.
 FORMATO_VIDEO = "best[height<=480]/bestvideo[height<=480]+bestaudio/best"
 FORMATO_MUSICA = "bestaudio/best"
@@ -49,7 +82,7 @@ FORMATO_MUSICA = "bestaudio/best"
 def comando_mpv(dados: dict, socket_ipc: str = SOCKET_IPC) -> list[str] | None:
     """A linha de comando do mpv para um `tocar`, ou None se o pedido nao vale."""
     alvo = str(dados.get("alvo") or "")
-    if not alvo.startswith(PREFIXOS_PERMITIDOS):
+    if not endereco_permitido(alvo):
         logger.warning("midia recusada: endereco fora do YouTube (%r)", alvo[:80])
         return None
     volume = int(max(0, min(100, float(dados.get("volume") or 70))))
@@ -72,7 +105,16 @@ def comando_mpv(dados: dict, socket_ipc: str = SOCKET_IPC) -> list[str] | None:
 class TocadorMidia:
     """Abre, controla e fecha o mpv. `lancar` e `enviar_ipc` sao injetaveis."""
 
-    def __init__(self, lancar=None, enviar_ipc=None, socket_ipc: str = SOCKET_IPC) -> None:
+    def __init__(
+        self,
+        lancar=None,
+        enviar_ipc=None,
+        socket_ipc: str = SOCKET_IPC,
+        videos_aprovados: frozenset[str] = frozenset(),
+    ) -> None:
+        #: VIDEO so destes links (a lista do dono) - ver urls_aprovadas_da_config.
+        #: Musica (so som) continua por busca.
+        self._videos_aprovados = frozenset(videos_aprovados)
         self._lancar = lancar or (lambda comando: subprocess.Popen(comando))
         self._enviar_ipc = enviar_ipc or self._ipc_unix
         self._socket_ipc = socket_ipc
@@ -113,6 +155,12 @@ class TocadorMidia:
             self._tipo = ""
 
     def _tocar(self, dados: dict) -> None:
+        aprovado = str(dados.get("alvo") or "") in self._videos_aprovados
+        if dados.get("tipo") == "video" and not aprovado:
+            # A REGRA DO KAMAL MORA AQUI TAMBEM (revisao 17/11, Y1): o video vai
+            # para a tela de uma crianca de 3 anos, e quem decide e o dono.
+            logger.warning("midia recusada: video fora da lista do dono (%r)", dados.get("alvo"))
+            return
         comando = comando_mpv(dados, self._socket_ipc)
         if comando is None:
             return
