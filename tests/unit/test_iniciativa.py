@@ -272,3 +272,69 @@ async def test_voz_abre_a_sessao_sem_o_nome():
     assert voz._sessao_pedida is False
     bus.parar()
     await tarefa
+
+
+# ---------- revisao 17/11 ----------
+
+
+@pytest.mark.asyncio
+async def test_chegou_perto_e_fala_na_hora(monkeypatch):
+    """C1: o Pi avisa "cheguei perto" e ninguem escutava - ele chegava mudo.
+    Agora ele fala na hora, sem a espera de calma (foi la para conversar)."""
+    from orion.kernel import tarefas
+
+    disparadas = []
+    monkeypatch.setattr(tarefas, "disparar", lambda coro, nome: disparadas.append(coro))
+    cena = _Cena()
+    await cena.conversaram()  # conversa agora mesmo: a calma barraria
+    await cena.ver("Kamal", 2)
+    assert cena.iniciativa.candidato() is None
+
+    # PELO BARRAMENTO, e nao chamando a funcao: o defeito era ninguem ESCUTAR
+    tarefa_bus = asyncio.create_task(cena.bus.iniciar())
+    await cena.bus.publish("navigation.chegou_perto", {"resultado": "chegou"})
+    await cena.bus.aguardar_fila_vazia()
+    cena.bus.parar()
+    await tarefa_bus
+    assert len(disparadas) == 1
+    assert await disparadas[0] == "Kamal"
+    assert cena.falas and cena.sessoes == 1
+    # uma vez so: a janela fecha depois de falar
+    assert cena.iniciativa.candidato() is None
+
+
+@pytest.mark.asyncio
+async def test_chegada_que_nao_deu_certo_nao_fala(monkeypatch):
+    from orion.kernel import tarefas
+
+    disparadas = []
+    monkeypatch.setattr(tarefas, "disparar", lambda coro, nome: disparadas.append(coro))
+    cena = _Cena()
+    for resultado in ("desistiu", "interrompido", "recente", "ocupado"):
+        await cena.iniciativa._ao_chegar_perto(
+            Evento("navigation.chegou_perto", {"resultado": resultado})
+        )
+    assert disparadas == []
+
+
+@pytest.mark.asyncio
+async def test_chegou_de_madrugada_continua_quieto(monkeypatch):
+    from orion.kernel import tarefas
+
+    monkeypatch.setattr(tarefas, "disparar", lambda coro, nome: coro.close())
+    cena = _Cena(hora=23, horario_silencio=(22, 7))
+    await cena.ver("Kamal", 2)
+    chegou = Evento("navigation.chegou_perto", {"resultado": "chegou"})
+    await cena.iniciativa._ao_chegar_perto(chegou)
+    assert cena.iniciativa.candidato() is None
+
+
+def test_pedido_da_iniciativa_nao_entra_no_historico_da_conversa():
+    """P1: o pedido interno entrava no historico como fala de alguem."""
+    from pathlib import Path
+
+    fonte = (Path(__file__).resolve().parents[2] / "tools" / "conversar_jarvis.py").read_text(
+        encoding="utf-8"
+    )
+    trecho = fonte[fonte.index("async def _compor_iniciativa"):][:600]
+    assert "usar_historico=False" in trecho

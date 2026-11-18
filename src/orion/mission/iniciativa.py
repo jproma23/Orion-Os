@@ -42,6 +42,7 @@ import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
+from orion.kernel import tarefas
 from orion.kernel.event_bus import EventBus, Evento
 from orion.mission.acoes_faladas import sem_marcador
 
@@ -49,6 +50,9 @@ logger = logging.getLogger("orion.mission.iniciativa")
 
 #: Visto ha menos que isto = ainda esta aqui.
 VISTO_HA_S = 3.0
+#: Depois de chegar perto de alguem, por quanto tempo ele puxa assunto sem a
+#: espera de calma (s): a camera pode levar alguns quadros para reconhecer.
+CHEGOU_VALE_S = 30.0
 #: Sumiu do quadro por mais que isto = a presenca recomeca a contar.
 PERDIDO_S = 15.0
 
@@ -197,6 +201,9 @@ class PuxarConversa:
         self._voz_ocupada = False
 
         event_bus.subscribe("vision.person_recognized", self._ao_ver)
+        event_bus.subscribe("navigation.chegou_perto", self._ao_chegar_perto)
+        #: Ate quando "acabou de chegar perto de alguem" vale - ver `candidato`.
+        self._chegou_ate = float("-inf")
         event_bus.subscribe("voice.status", self._ao_mudar_voz)
         for topico in TOPICOS_DE_CONVERSA:
             event_bus.subscribe(topico, self._ao_conversar)
@@ -212,6 +219,20 @@ class PuxarConversa:
         if agora - ultimo > PERDIDO_S:
             desde = agora  # saiu e voltou: a presenca recomeca
         self._presenca[nome] = (desde, agora)
+
+    async def _ao_chegar_perto(self, evento: Evento) -> None:
+        """Ele FOI ate a pessoa (2026-11-17): e a hora de falar.
+
+        Revisao independente de 17/11 (C1): o Pi repassava `navigation.chegou_perto`
+        e ninguem aqui escutava - ele chegava e ficava mudo na frente da pessoa,
+        o "publicar no vazio" de sempre. A calma de 4 min nao vale aqui: ele foi
+        ate la justamente para conversar. Fora do despacho do bus: a IA leva
+        segundos.
+        """
+        if (evento.dados or {}).get("resultado") != "chegou":
+            return
+        self._chegou_ate = self._agora() + CHEGOU_VALE_S
+        tarefas.disparar(self.tentar(), "iniciativa_chegou")
 
     async def _ao_mudar_voz(self, evento: Evento) -> None:
         self._voz_ocupada = str((evento.dados or {}).get("estado") or "") in VOZ_OCUPADA
@@ -233,6 +254,13 @@ class PuxarConversa:
         agora = self._agora()
         if self._voz_ocupada or self._em_silencio_da_casa():
             return None
+        if agora < self._chegou_ate:
+            # chegou perto de alguem agora: fala com quem esta a vista, sem a
+            # espera de calma, e uma vez so (tentar() zera a janela)
+            vistos = [(ultimo, nome) for nome, (_, ultimo) in self._presenca.items()
+                      if agora - ultimo < VISTO_HA_S]
+            if vistos:
+                return max(vistos)[1]
         if agora - self._ultima_conversa < self._calma_s:
             return None
         if agora - self._ultima_iniciativa < self._intervalo_s:
@@ -359,6 +387,7 @@ class PuxarConversa:
         agora = self._agora()
         self._ultima_iniciativa = agora
         self._por_pessoa[nome] = agora
+        self._chegou_ate = float("-inf")
         motivo = await self._escolher_motivo(nome)
         frase = await self._escrever(nome, motivo)
         if self._voz_ocupada:

@@ -974,7 +974,10 @@ async def principal() -> None:
         )
 
         async def _compor_iniciativa(pedido: str) -> str:
-            return await ia.responder(pedido)
+            # SEM historico (revisao 17/11, P1): o pedido interno ("voce vai
+            # puxar conversa com...") entrava como fala de alguem, e a fala
+            # dele era registrada de novo logo depois (`registrar_no_historico`).
+            return await ia.responder(pedido, usar_historico=False)
 
         iniciativa = PuxarConversa(
             bus,
