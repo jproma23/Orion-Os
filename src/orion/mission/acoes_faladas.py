@@ -87,7 +87,7 @@ SEPARADOR_ARGUMENTO = "|"
 #: e a acao nao faria nada, sem erro nenhum - a falha silenciosa de sempre.
 ENTREGAS = frozenset(
     {"hardware", "cabeca", "recado", "conhecimento", "internet", "navegacao", "midia",
-     "expressao"}
+     "expressao", "sistema"}
 )
 
 #: O que se diz -> a cara que o rosto desenha (rosto_estado.EXPRESSOES_PEDIDAS).
@@ -163,6 +163,10 @@ class AcaoFalada:
     #: `entrega == "midia"` (2026-11-17): tocar_musica, mostrar_desenho,
     #: pular, parar.
     acao_midia: str = ""
+    #: O que pedir ao `ControleSistema` (orion/mission/sistema.py), quando
+    #: `entrega == "sistema"` (2026-11-17, autocura): inventario, capacidades,
+    #: consertar, melhorar.
+    acao_sistema: str = ""
     #: Posicao da cabeca, quando `entrega == "cabeca"`.
     pan: float | None = None
     tilt: float | None = None
@@ -313,6 +317,56 @@ _CATALOGO: tuple[AcaoFalada, ...] = (
         precisa_argumento=True,
         argumento_em_duas_partes=False,
         resposta="Olha so a minha cara!",
+    ),
+    # ---- OS MEUS SISTEMAS: autocura (2026-11-17) ------------------------
+    # Dono: "vamos fazer auto cura", "ele precisa entender todos os sistemas
+    # internos dele", "quero lhe dar poderes sobre seus sistemas". Quem faz e
+    # orion/autocura/ (no Pi).
+    #
+    # NAO HA "aplicar" nem "descartar" aqui (revisao 17/11, A6): pela conversa
+    # o Kamal, o chat da webui, a propria IA e um joinha aprovavam mudanca de
+    # codigo. Bug pequeno ele aplica sozinho; o resto e `tools/autocura.py`, no
+    # Pi, por SSH.
+    AcaoFalada(
+        nome="ver_meus_sistemas",
+        descricao=(
+            "olhar os seus sistemas por dentro e dizer como estao (codigo, "
+            "servicos, o que esta plugado no USB e no I2C, temperatura, memoria)"
+        ),
+        entrega="sistema",
+        acao_sistema="inventario",
+        resposta="Vou olhar meus sistemas por dentro.",
+    ),
+    AcaoFalada(
+        nome="contar_o_que_sei_fazer",
+        descricao=(
+            "dizer tudo o que voce sabe fazer (o que se pode pedir a voce, o que "
+            "voce faz sozinho e os seus comportamentos), lido do seu proprio codigo"
+        ),
+        entrega="sistema",
+        acao_sistema="capacidades",
+        resposta="Vou olhar tudo o que eu sei fazer.",
+    ),
+    AcaoFalada(
+        nome="tentar_se_consertar",
+        descricao=(
+            "ler os erros do seu proprio log e tentar escrever um conserto, que "
+            "voce testa numa copia; bug pequeno voce aplica sozinho, o resto o "
+            "seu criador aprova no Pi. Use so quando PEDIREM"
+        ),
+        entrega="sistema",
+        acao_sistema="consertar",
+        resposta="Vou ler os meus erros e tentar me consertar.",
+    ),
+    AcaoFalada(
+        nome="tentar_se_melhorar",
+        descricao=(
+            "olhar o que voce tenta e falha muitas vezes e propor uma melhoria "
+            "no seu proprio codigo, que o seu criador aprova no Pi. Use so quando PEDIREM"
+        ),
+        entrega="sistema",
+        acao_sistema="melhorar",
+        resposta="Vou ver no que eu mais erro e pensar numa melhoria.",
     ),
     # ---- A CABECA (2026-08-03) ------------------------------------------
     # Nenhuma destas existia. Era o buraco que o dono apontou: "ele tem que
@@ -551,6 +605,8 @@ def _conferir_catalogo() -> None:
             raise RuntimeError(f"acao {acao.nome!r}: acao_navegacao so (e sempre) na navegacao")
         if (acao.entrega == "midia") != bool(acao.acao_midia):
             raise RuntimeError(f"acao {acao.nome!r}: acao_midia so (e sempre) na midia")
+        if (acao.entrega == "sistema") != bool(acao.acao_sistema):
+            raise RuntimeError(f"acao {acao.nome!r}: acao_sistema so (e sempre) no sistema")
         if acao.entrega == "cabeca":
             if acao.pan is None or acao.tilt is None:
                 # Meia posicao nao existe: mandar so o pan deixaria o tilt

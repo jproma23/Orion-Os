@@ -69,6 +69,7 @@ from orion.mission.humor import acompanhar as acompanhar_humor  # noqa: E402
 from orion.mission.internet import ConsultaInternet  # noqa: E402
 from orion.mission.midia import ControleMidia  # noqa: E402
 from orion.mission.resposta_gesto import RespostaPorGesto  # noqa: E402
+from orion.mission.sistema import ControleSistema, PonteConserto  # noqa: E402
 from orion.mission.memory_client import MemoryClient  # noqa: E402
 from orion.mission.sentidos import LeitorEstadoPi, PainelSentidos
 from orion.mission.mission_planner import MissionPlanner  # noqa: E402
@@ -676,6 +677,14 @@ async def principal() -> None:
     )
     async def _mostrar_expressao(expressao: str) -> None:
         await bus.publish("display.expressao", {"expressao": expressao})
+    #: O ControleSistema (autocura) precisa da voz para falar, e a voz nasce
+    #: depois do planner: o planner chama por aqui, preenchido adiante.
+    sistema = {"controle": None}
+
+    async def _pedir_ao_sistema(acao: str) -> str:
+        if sistema["controle"] is None:
+            return "Ainda estou ligando - pergunte de novo daqui a pouco."
+        return await sistema["controle"].executar(acao)
 
     consulta_internet = ConsultaInternet(
         # "pt-BR" -> "pt": o subdominio da Wikipedia e o idioma dos nomes de cidade
@@ -721,6 +730,8 @@ async def principal() -> None:
         controlar_midia=controle_midia,
         # "fica bravo" -> o rosto mostra (2026-11-17)
         mostrar_expressao=_mostrar_expressao,
+        # autocura (2026-11-17): o controle nasce depois da voz - ver abaixo
+        pedir_ao_sistema=_pedir_ao_sistema,
         enviar_comando_hardware=enviar_comando_hardware,
         memory_client=MemoryClient(comm),
         diario=diario,
@@ -866,6 +877,23 @@ async def principal() -> None:
         falar=voz.falar,
         ultima_fala=lambda: (voz.ultima_fala, sintetizador.fim_ultima_fala),
         abrir_sessao=getattr(voz, "abrir_sessao", None),
+    )
+
+    # AUTOCURA (2026-11-17, dono: "quero lhe dar poderes sobre seus
+    # sistemas"). O Pi pede o conserto a IA daqui, e daqui ele fala os avisos
+    # e confere quem aprova (o criador, visto pela camera). Ver
+    # orion/mission/sistema.py e orion/autocura/.
+    PonteConserto(ia.completar, comm).registrar(bus)
+
+    async def _pedir_ao_pi(topico: str, dados: dict) -> None:
+        await comm.publish(topico, dados, local=False)
+
+    silencio_da_casa = config.secao("behavior").get("ia_estrategica", {}).get("horario_silencio")
+    sistema["controle"] = ControleSistema(
+        bus,
+        pedir_ao_pi=_pedir_ao_pi,
+        falar=voz.falar,
+        horario_silencio=tuple(silencio_da_casa) if silencio_da_casa else None,
     )
 
     # CHAT POR TEXTO (2026-08-03), pedido do dono: "vai q estou em outro lugar

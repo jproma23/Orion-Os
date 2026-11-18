@@ -16,6 +16,9 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0", "ruff>=0.4", "pytest-asyncio>=0.23"]
+# Autocura (EDR-0039, 2026-11-17): varrer e ler o I2C do Pi. Opcional de
+# proposito - sem ele o robo sobe igual, so nao enxerga modulos I2C.
+autocura = ["smbus2>=0.4"]
 # Voz + IA. `ollama` e `openwakeword` sairam em 2026-11-10: declarados e
 # nunca importados (grep no repo inteiro) - a IA e remota (EDR-0021) e nao ha
 # palavra de ativacao.

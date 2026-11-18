@@ -74,6 +74,24 @@ GATILHOS: dict[str, tuple[str, ...]] = {
         "para a musica", "desliga a musica", "tira a musica", "chega de musica",
         "para o video", "desliga o video", "para o desenho", "desliga o desenho",
     ),
+    # AUTOCURA (2026-11-17). Funcionam sem IA: e justamente quando a IA cai
+    # que mais se quer saber como ele esta por dentro.
+    "ver_meus_sistemas": (
+        "como voce esta por dentro", "como estao seus sistemas", "como estao os seus sistemas",
+        "olha seus sistemas", "verifica seus sistemas", "faz um inventario",
+    ),
+    "tentar_se_consertar": (
+        "tenta se consertar", "tente se consertar", "conserta seus erros",
+        "conserte seus erros", "se conserta", "faz uma autocura", "faca uma autocura",
+    ),
+    "contar_o_que_sei_fazer": (
+        "o que voce sabe fazer", "o que voce consegue fazer", "o que voce faz",
+        "quais sao suas habilidades", "do que voce e capaz",
+    ),
+    "tentar_se_melhorar": (
+        "tenta se melhorar", "tente se melhorar", "se melhora", "melhora a si mesmo",
+        "melhore a si mesmo",
+    ),
     "me_siga": (
         "me siga", "me segue", "segue eu", "siga me", "segue me", "vem comigo",
         "venha comigo", "me acompanha", "me acompanhe", "vem atras de mim",
