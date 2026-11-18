@@ -137,7 +137,13 @@ CHEGAR_FICAR_S = 1.0                # perto por isto seguido = chegou (nao um qu
 CHEGAR_ACHAR_S = 6.0                # nao viu a pessoa em 6 s: desiste
 CHEGAR_PERDER_S = 4.0               # viu e perdeu por 4 s: desiste
 CHEGAR_PRAZO_S = 40.0               # nunca mais que isto andando atras de alguem
-CHEGAR_INTERVALO_S = 300.0          # chegou ha pouco: nao vai de novo (a IA pede a cada ciclo)
+# DEPOIS DE QUALQUER FIM ele espera antes de ir de novo (revisao 17/11, C2):
+# antes so o "chegou" contava, e depois de um "para" ou de desistir a IA o
+# mandava de novo no ciclo seguinte - o Kamal no tapete recebia o robo de novo
+# 3 min depois de o pai dizer "para".
+CHEGAR_INTERVALO_S = 300.0          # chegou: a IA pede a cada ciclo enquanto ninguem conversa
+CHEGAR_ESPERA_DESISTIU_S = 120.0    # nao achou / perdeu: tenta de novo so depois disto
+CHEGAR_ESPERA_PARADO_S = 600.0      # gente mandou parar: respeita por 10 min
 FOLLOW_FREIO_CM = 50.0              # freio proprio, em QUALQUER modo (no MANUAL a trava e 15)
 FOLLOW_FOLGA_FREIO_CM = 10.0
 FOLLOW_GIRO_LIVRE_CM = 30.0         # cantos do corpo passam a ~21-29 cm do LiDAR no giro
@@ -271,7 +277,8 @@ class NavigationCore:
         )
         #: Chegar perto em curso: {"inicio", "perto_desde", "origem"} ou None.
         self._chegar: dict | None = None
-        self._ultimo_chegou = float("-inf")
+        #: Ate quando ele nao vai de novo (monotonic) - ver CHEGAR_INTERVALO_S.
+        self._chegar_espera_ate = float("-inf")
         #: Origem do "chegar perto" que um PARAR cortou, para avisar - ver
         #: `_segurar_tudo` (sincrono) e `_anunciar_e_parar` (que publica).
         self._chegar_interrompido: str | None = None
@@ -1062,6 +1069,7 @@ class NavigationCore:
             # "vem") nao fica pendurado ate o prazo.
             origem = self._chegar.get("origem", "")
             self._chegar = None
+            self._chegar_espera_ate = time.monotonic() + CHEGAR_ESPERA_PARADO_S
             self._follow_distancia_cm = self._follow_distancia_padrao_cm
             await self._event_bus.publish(
                 "navigation.chegou_perto",
@@ -1124,6 +1132,7 @@ class NavigationCore:
             # o "chegar perto" acaba aqui tambem; o aviso sai em _anunciar_e_parar
             self._chegar_interrompido = self._chegar.get("origem", "")
             self._chegar = None
+            self._chegar_espera_ate = time.monotonic() + CHEGAR_ESPERA_PARADO_S
             self._follow_distancia_cm = self._follow_distancia_padrao_cm
         anterior = self._modo
         # O modo muda ANTES do envio: o estado interno da navegacao nao pode
@@ -1531,6 +1540,17 @@ class NavigationCore:
         (08/11): "me siga".
         """
         await self._mudar_modo(ModoNavegacao.FOLLOW)
+        if self._chegar is not None:
+            # um "me siga" (ou outro "chegar perto") tomou o lugar: quem
+            # esperava o fim deste (o gesto "vem") nao fica preso ate o prazo
+            await self._event_bus.publish(
+                "navigation.chegou_perto",
+                {
+                    "resultado": "substituido",
+                    "motivo": "outro pedido de seguir",
+                    "origem": self._chegar.get("origem", ""),
+                },
+            )
         self._follow_distancia_cm = self._follow_distancia_padrao_cm
         self._chegar = None
         self._ultima_deteccao_follow_s = time.monotonic()
@@ -1567,15 +1587,26 @@ class NavigationCore:
         ca" (`AtenderGesto`), que ate aqui andava 8 s as cegas para frente.
         """
         agora = time.monotonic()
-        if origem != "gesto" and agora - self._ultimo_chegou < CHEGAR_INTERVALO_S:
+        de_gente = origem == "gesto"
+        if not de_gente and self._modo == ModoNavegacao.FOLLOW and self._chegar is None:
+            # UM "ME SIGA" PEDIDO POR GENTE NAO E ATROPELADO pela IA (revisao
+            # 17/11, C3): virar "chegar perto" o faria parar a 1 m e ir a HOLD.
+            logger.info("chegar perto: estou seguindo alguem (me siga) - nao troco")
+            await self._event_bus.publish(
+                "navigation.chegou_perto",
+                {"resultado": "ocupado", "motivo": "estou seguindo alguem", "origem": origem},
+            )
+            return
+        if not de_gente and agora < self._chegar_espera_ate:
             # A IA decide a cada ciclo e a vontade continua alta ate alguem
             # conversar: sem isto ele iria de novo a cada decisao.
             logger.info(
-                "chegar perto: cheguei ha %.0f s - fico onde estou", agora - self._ultimo_chegou
+                "chegar perto: espero mais %.0f s antes de ir de novo",
+                self._chegar_espera_ate - agora,
             )
             await self._event_bus.publish(
                 "navigation.chegou_perto",
-                {"resultado": "recente", "motivo": "acabei de chegar perto", "origem": origem},
+                {"resultado": "recente", "motivo": "fui ha pouco", "origem": origem},
             )
             return
         await self.iniciar_follow()
@@ -1617,8 +1648,9 @@ class NavigationCore:
         alvo = self._direcao_follow()
         self._chegar = None
         self._follow_distancia_cm = self._follow_distancia_padrao_cm
-        if resultado == "chegou":
-            self._ultimo_chegou = time.monotonic()
+        self._chegar_espera_ate = time.monotonic() + (
+            CHEGAR_INTERVALO_S if resultado == "chegou" else CHEGAR_ESPERA_DESISTIU_S
+        )
         logger.info("chegar perto: %s (%s)", resultado, motivo)
         try:
             await self._comm.send(DESTINO_HARDWARE, {"comando": "STOP"})

@@ -1240,7 +1240,7 @@ async def test_chegar_perto_perdendo_a_pessoa_desiste(cenario, _chegar_rapido):
 async def test_chegou_ha_pouco_nao_vai_de_novo_mas_o_gesto_vai(cenario, _chegar_rapido):
     """A IA pede a cada ciclo enquanto ninguem conversa: sem o intervalo ele
     iria ate a pessoa de novo a cada decisao. Quem acenou "vem", vai."""
-    cenario.nav._ultimo_chegou = time.monotonic()
+    cenario.nav._chegar_espera_ate = time.monotonic() + 300
     await cenario.nav.iniciar_chegar_perto(origem="ia")
     await cenario.bus.aguardar_fila_vazia()
     assert _chegadas(cenario)[-1]["resultado"] == "recente"
@@ -1276,3 +1276,58 @@ async def test_chegar_perto_pelo_comando_de_navegacao(cenario, _chegar_rapido):
     await asyncio.sleep(0.05)
     assert cenario.nav.modo is ModoNavegacao.FOLLOW
     assert cenario.nav._chegar is not None
+
+
+@pytest.mark.asyncio
+async def test_depois_de_desistir_ou_de_um_para_ele_tambem_espera(cenario, _chegar_rapido):
+    """Revisao 17/11 (C2): so o "chegou" segurava a volta. Depois de um "para"
+    a IA o mandava de novo no ciclo seguinte (o Kamal no tapete)."""
+    await _lidar_a(cenario, 250.0)
+    await cenario.nav.iniciar_chegar_perto(origem="ia")
+    await asyncio.sleep(0.8)  # ninguem a vista: desiste
+    await cenario.bus.aguardar_fila_vazia()
+    assert _chegadas(cenario)[-1]["resultado"] == "desistiu"
+    await cenario.nav.iniciar_chegar_perto(origem="ia")
+    await cenario.bus.aguardar_fila_vazia()
+    assert _chegadas(cenario)[-1]["resultado"] == "recente"
+
+    cenario.nav._chegar_espera_ate = float("-inf")
+    await cenario.nav.iniciar_chegar_perto(origem="ia")
+    await cenario.nav.executar_manual("STOP")  # gente mandou parar
+    await cenario.bus.aguardar_fila_vazia()
+    assert cenario.nav._chegar_espera_ate - time.monotonic() > nc_.CHEGAR_INTERVALO_S
+
+
+@pytest.mark.asyncio
+async def test_ia_nao_atropela_um_me_siga(cenario, _chegar_rapido):
+    """Revisao 17/11 (C3): o "chegar perto" da IA virava o "me siga" do dono
+    num chegar-e-parar a 1 m."""
+    await cenario.nav.iniciar_follow()
+    await cenario.nav.iniciar_chegar_perto(origem="ia")
+    await cenario.bus.aguardar_fila_vazia()
+    assert _chegadas(cenario)[-1]["resultado"] == "ocupado"
+    assert cenario.nav._chegar is None  # continua no "me siga"
+    assert cenario.nav.modo is ModoNavegacao.FOLLOW
+
+
+@pytest.mark.asyncio
+async def test_me_siga_no_meio_de_um_vem_avisa_quem_esperava(cenario, _chegar_rapido):
+    """Revisao 17/11 (C3): sem o aviso, o gesto esperava 45 s e mandava HOLD,
+    matando o "me siga" que tinha acabado de comecar."""
+    await cenario.nav.iniciar_chegar_perto(origem="gesto")
+    await cenario.nav.iniciar_follow()
+    await cenario.bus.aguardar_fila_vazia()
+    assert _chegadas(cenario)[-1] == {
+        "resultado": "substituido", "motivo": "outro pedido de seguir", "origem": "gesto",
+    }
+
+
+@pytest.mark.asyncio
+async def test_procurando_a_pessoa_ele_nao_gira_sozinho(cenario, _chegar_rapido):
+    """Revisao 17/11 (C4): sem a pessoa, o "chegar perto" nao pergunta a IA nem
+    gira procurando - espera parado e desiste."""
+    await _lidar_a(cenario, 250.0)
+    await cenario.nav.iniciar_chegar_perto(origem="ia")
+    await asyncio.sleep(0.8)
+    await cenario.bus.aguardar_fila_vazia()
+    assert all(w == 0 for _, w in _cmd_vel(cenario))
