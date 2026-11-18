@@ -338,3 +338,17 @@ def test_pedido_da_iniciativa_nao_entra_no_historico_da_conversa():
     )
     trecho = fonte[fonte.index("async def _compor_iniciativa"):][:600]
     assert "usar_historico=False" in trecho
+
+
+@pytest.mark.asyncio
+async def test_com_musica_ou_desenho_tocando_ele_fica_quieto():
+    # Consolidacao 17/11: falar por cima do desenho do Kamal (e abrir o
+    # microfone com a musica alta) era o que a segunda revisao apontou.
+    tocando = {"agora": True}
+    cena = _Cena(som_ocupado=lambda: tocando["agora"])
+    cena.t += 300
+    await cena.ver("João Paulo", 25)
+    assert await cena.iniciativa.tentar() is None
+    assert cena.falas == []
+    tocando["agora"] = False
+    assert await cena.iniciativa.tentar() == "João Paulo"

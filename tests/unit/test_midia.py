@@ -11,7 +11,7 @@ from orion.display.tocador import TOPICO, TocadorMidia, comando_mpv
 from orion.kernel.event_bus import EventBus, Evento
 from orion.mission import mission_planner as mp
 from orion.mission.comando_local import casar
-from orion.mission.midia import ControleMidia
+from orion.mission.midia import SOM_OCUPADO_MAX_S, ControleMidia
 
 DESENHOS = [
     {
@@ -116,6 +116,24 @@ async def test_parar_e_pular_dizem_a_verdade():
     await _fim(bus, tarefa)
     assert [p["acao"] for p in publicados] == ["parar", "tocar", "pular", "parar"]
 
+
+
+@pytest.mark.asyncio
+async def test_som_ocupado_enquanto_toca_e_nao_para_sempre():
+    # A iniciativa fica quieta enquanto toca; mas o rosto nao avisa quando a
+    # musica acaba sozinha, entao "ocupado" tem prazo.
+    t = {"agora": 0.0}
+    bus, tarefa, controle, _ = await _controle(agora=lambda: t["agora"])
+    assert not controle.ocupando_o_som
+    await controle.executar("tocar_musica", "samba")
+    assert controle.ocupando_o_som
+    t["agora"] = SOM_OCUPADO_MAX_S + 1
+    assert not controle.ocupando_o_som
+    await controle.executar("tocar_musica", "forro")
+    assert controle.ocupando_o_som
+    await controle.executar("parar")
+    assert not controle.ocupando_o_som
+    await _fim(bus, tarefa)
 
 # ---------------------------------------------------------------- tocador.py
 

@@ -21,13 +21,20 @@ from __future__ import annotations
 
 import logging
 import random
+import time
 import unicodedata
+from collections.abc import Callable
 
 from orion.kernel.event_bus import EventBus, Evento
 
 logger = logging.getLogger("orion.mission.midia")
 
 TOPICO = "display.midia"
+
+#: Depois disto, "tocando" deixa de calar a iniciativa. O rosto nao avisa
+#: quando a musica acaba sozinha (5 musicas ~ 20 min; um episodio ~ 10 min):
+#: sem limite, uma musica esquecida deixaria o robo calado para sempre.
+SOM_OCUPADO_MAX_S = 40 * 60
 
 
 def _normalizar(texto: str) -> str:
@@ -49,8 +56,11 @@ class ControleMidia:
         volume: int = 70,
         volume_ouvindo: int = 15,
         sorteio: random.Random | None = None,
+        agora: Callable[[], float] = time.monotonic,
     ) -> None:
         self._bus = event_bus
+        self._agora = agora
+        self._tocando_desde = float("-inf")
         #: [{nome, apelidos, url}] - so entra o que tem nome E url do YouTube
         self._desenhos = [
             d for d in desenhos or [] if str(d.get("nome") or "").strip() and d.get("url")
@@ -65,6 +75,13 @@ class ControleMidia:
         self.tocando = ""
         event_bus.subscribe("voice.wake_detected", self._ao_chamarem)
         event_bus.subscribe("voice.session_ended", self._ao_fim_da_conversa)
+
+    @property
+    def ocupando_o_som(self) -> bool:
+        """Tem musica ou desenho tocando (ate SOM_OCUPADO_MAX_S). Quem puxa
+        conversa pergunta isto antes: falar por cima do desenho do Kamal e
+        abrir o microfone com a musica alta e pior que ficar quieto."""
+        return bool(self.tocando) and self._agora() - self._tocando_desde < SOM_OCUPADO_MAX_S
 
     @property
     def pode_tocar_musica(self) -> bool:
@@ -112,6 +129,7 @@ class ControleMidia:
             },
         )
         self.tocando = f"musica: {busca}"
+        self._tocando_desde = self._agora()
         logger.info("midia: musica pedida - %r", busca)
         return f"Vou tocar {busca}, do YouTube."
 
@@ -152,6 +170,7 @@ class ControleMidia:
             },
         )
         self.tocando = f"desenho: {desenho['nome']}"
+        self._tocando_desde = self._agora()
         logger.info("midia: desenho %r", desenho["nome"])
         return f"Vamos ver {desenho['nome']}!"
 

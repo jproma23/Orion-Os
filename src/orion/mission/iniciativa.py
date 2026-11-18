@@ -153,6 +153,7 @@ class PuxarConversa:
         registrar_no_historico: Callable[[str, str], None] | None = None,
         pode_tocar_musica: bool = False,
         pode_mostrar_video: bool = False,
+        som_ocupado: Callable[[], bool] | None = None,
         presenca_min_s: float = 20.0,
         calma_s: float = 240.0,
         intervalo_s: float = 900.0,
@@ -181,6 +182,8 @@ class PuxarConversa:
         self._registrar_no_historico = registrar_no_historico
         self._pode_tocar_musica = pode_tocar_musica
         self._pode_mostrar_video = pode_mostrar_video
+        #: musica ou desenho tocando (ControleMidia.ocupando_o_som): fica quieto
+        self._som_ocupado = som_ocupado
         self._presenca_min_s = presenca_min_s
         self._calma_s = calma_s
         self._intervalo_s = intervalo_s
@@ -253,6 +256,8 @@ class PuxarConversa:
         """Com quem puxar conversa AGORA, ou None. Nao fala nada."""
         agora = self._agora()
         if self._voz_ocupada or self._em_silencio_da_casa():
+            return None
+        if self._som_ocupado is not None and self._som_ocupado():
             return None
         if agora < self._chegou_ate:
             # chegou perto de alguem agora: fala com quem esta a vista, sem a

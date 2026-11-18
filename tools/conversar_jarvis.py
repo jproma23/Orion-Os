@@ -1066,6 +1066,11 @@ async def principal() -> None:
             observacoes=diario.observacoes_de_hoje,
             ler_humor=lambda: humor_agora["estado"],
             registrar_no_historico=ia.historico.registrar,
+            # So oferece o que ele CONSEGUE cumprir (revisao 17/11, P2), e nao
+            # fala por cima da musica ou do desenho que esta tocando.
+            pode_tocar_musica=bool(controle_midia and controle_midia.pode_tocar_musica),
+            pode_mostrar_video=bool(controle_midia and controle_midia.pode_mostrar_video),
+            som_ocupado=(lambda: controle_midia.ocupando_o_som) if controle_midia else None,
             presenca_min_s=float(conf_iniciativa.get("presenca_min_s", 20.0)),
             calma_s=float(conf_iniciativa.get("calma_s", 240.0)),
             intervalo_s=float(conf_iniciativa.get("intervalo_s", 900.0)),
