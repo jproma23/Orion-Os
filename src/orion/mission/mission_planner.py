@@ -39,6 +39,7 @@ from orion.mission.acoes_faladas import partir_argumento as _partir_argumento
 from orion.kernel.tarefas import disparar
 from orion.mission.ai_manager import SEM_IA, AiManager
 from orion.mission.recados import destinatario_conhecido
+from orion.mission.acoes_faladas import expressao_pedida as _expressao_pedida
 from orion.mission.comando_local import casar as _casar_comando_local
 from orion.mission.comando_local import combina_com_acao as _combina_com_acao
 from orion.mission.comando_local import pediu_de_fato as _pediu_de_fato
@@ -468,11 +469,15 @@ class MissionPlanner:
         ementas=None,
         estado_corpo: CallbackEstadoCorpo | None = None,
         controlar_midia=None,
+        mostrar_expressao=None,
     ) -> None:
         #: Musica e desenho (2026-11-17): um `ControleMidia` (orion/mission/
         #: midia.py). `executar(acao, argumento)` faz e devolve o que ele FALA;
         #: `parar()` e o que o "para" de emergencia usa tambem.
         self._controlar_midia = controlar_midia
+        #: A cara pedida (2026-11-17): `mostrar_expressao(expressao)` publica
+        #: `display.expressao` - o rosto mostra por alguns segundos.
+        self._mostrar_expressao = mostrar_expressao
         #: O corpo agora (LiDAR, bussola, ultimo movimento conferido) - entra
         #: no prompt junto do catalogo de acoes. Sem isto o modelo decidia
         #: "anda para frente" sem saber se havia uma parede a 20 cm.
@@ -1249,6 +1254,16 @@ class MissionPlanner:
                 if self._controlar_midia is None:
                     raise _SemCaminho("sem controle de midia")
                 return await self._controlar_midia.executar(acao.acao_midia, argumento)
+            elif acao.entrega == "expressao":
+                if self._mostrar_expressao is None:
+                    raise _SemCaminho("sem rosto para mostrar a cara")
+                if (expressao := _expressao_pedida(argumento)) is None:
+                    return "Essa cara eu ainda nao sei fazer."
+                await self._mostrar_expressao(expressao)
+                # A fala da IA E a emocao ("Grrr! Estou furioso!"): sai como
+                # veio, mesmo sem vocabulario de "pedido" - o filtro de
+                # narracao a trocaria pela frase pronta.
+                return falado or acao.resposta
             elif acao.entrega == "internet":
                 # SAI AQUI, e a saida antecipada e o ponto: nas outras acoes
                 # a fala do modelo vence (`falado or acao.resposta`), porque

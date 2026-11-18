@@ -10,16 +10,21 @@ Burro de proposito: nao decide nada, so pinta o que o estado mandou.
 """
 from __future__ import annotations
 
+import itertools
 import math
 
 import pygame
 
 from orion.display.rosto_estado import (
+    BRAVO,
     CURIOSO,
+    EXCLAMACAO,
     FALANDO,
     FELIZ,
+    INTERROGACAO,
     OUVINDO,
     PENSANDO,
+    SONO,
     SONOLENTO,
     SUSTO,
     TRISTE,
@@ -117,6 +122,19 @@ def _olho(tela: pygame.Surface, rosto: Rosto, cx: float, cy: float, lado: int) -
                 (fora, rect.top + int(altura * 0.5)),
             ],
         )
+    elif rosto.expressao == BRAVO:
+        # O ESPELHO DO TRISTE (17/11): a palpebra cai para DENTRO, as duas
+        # apontando para o nariz - a cara de bravo de desenho animado.
+        fora = rect.left - margem if lado < 0 else rect.right + margem
+        dentro = rect.right + margem if lado < 0 else rect.left - margem
+        topo = rect.top - margem
+        pygame.draw.polygon(
+            tela, FUNDO,
+            [
+                (dentro, topo), (fora, topo), (fora, rect.top - 2),
+                (dentro, rect.top + int(altura * 0.5)),
+            ],
+        )
     elif rosto.expressao == PENSANDO:
         # uma sobrancelha levantada, so do lado para onde ele olha
         if lado > 0:
@@ -143,6 +161,12 @@ def _boca(tela: pygame.Surface, rosto: Rosto) -> None:
                        math.radians(20), math.radians(160))
         _traco(tela, pontos, max(3, int(espessura * 0.6)))
         return
+    if rosto.expressao == BRAVO and rosto.abertura_boca < 0.05:
+        # boca torta para baixo, mais curta e mais reta que a do triste
+        pontos = _arco(cx, cy + altura_tela * 0.04, largura * 0.30, altura_tela * 0.03,
+                       math.radians(25), math.radians(155))
+        _traco(tela, pontos, max(3, int(espessura * 0.7)))
+        return
     if rosto.expressao == SUSTO:
         raio = int(altura_tela * 0.05)
         pygame.draw.circle(tela, COR, (cx, cy), raio, espessura)
@@ -165,3 +189,46 @@ def desenhar(tela: pygame.Surface, rosto: Rosto) -> None:
     _olho(tela, rosto, largura / 2 - largura * 0.15, cy, -1)
     _olho(tela, rosto, largura / 2 + largura * 0.15, cy, +1)
     _boca(tela, rosto)
+    if rosto.simbolo:
+        _simbolo(tela, rosto.simbolo)
+
+
+def _ze(x: float, y: float, lado: float) -> list[tuple[float, float]]:
+    """Os pontos de um Z de `lado` com o canto de cima-esquerda em (x, y)."""
+    cantos = ((x, y), (x + lado, y), (x, y + lado), (x + lado, y + lado))
+    pontos: list[tuple[float, float]] = []
+    for (xa, ya), (xb, yb) in itertools.pairwise(cantos):
+        pontos += [(xa + (xb - xa) * i / 10, ya + (yb - ya) * i / 10) for i in range(11)]
+    return pontos
+
+
+def _simbolo(tela: pygame.Surface, simbolo: str) -> None:
+    """O "!" ou "?" pequeno no canto de cima (17/11, dono: "nada muito grande,
+    algo pequeno no canto superior, do tamanho dos olhos"). Desenhado com o
+    mesmo traco dos olhos, e nao com fonte: o rosto nao inicia o modulo de
+    fonte do pygame, e uma letra de fonte destoaria do resto."""
+    largura_tela, altura_tela = tela.get_size()
+    h = altura_tela * 0.20  # menor que o olho (0,36), do tamanho da largura dele
+    cx = largura_tela * 0.88
+    topo = altura_tela * 0.05
+    raio = max(3, int(h * 0.08))
+    if simbolo == EXCLAMACAO:
+        haste = [(cx, topo + h * 0.70 * i / 20) for i in range(21)]
+        _traco(tela, haste, raio)
+    elif simbolo == SONO:
+        # "Z z z": tres Z cada vez menores, subindo para o canto
+        # cada Z separado do outro: encavalados viravam um borrao (visto 17/11)
+        for i, fracao in enumerate((0.36, 0.27, 0.19)):
+            lado = h * fracao
+            x0 = largura_tela * 0.80 + i * h * 0.42
+            y0 = topo + h * 0.62 - i * h * 0.36
+            _traco(tela, _ze(x0, y0, lado), max(2, int(raio * (0.8 - 0.15 * i))))
+        return
+    elif simbolo == INTERROGACAO:
+        r = h * 0.24
+        gancho = _arco(cx, topo + r, r, r, math.radians(160), math.radians(-90), n=40)
+        descida = [(cx, topo + 2 * r + (h * 0.70 - 2 * r) * i / 8) for i in range(9)]
+        _traco(tela, gancho + descida, raio)
+    else:
+        return
+    pygame.draw.circle(tela, COR, (int(cx), int(topo + h * 0.93)), int(raio * 1.3))

@@ -55,6 +55,7 @@ internet estar de pe. Todo o resto deste catalogo passa pelo modelo remoto;
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import dataclass, field
 
 #: Como o modelo pede uma acao: primeira linha da resposta, e so ela.
@@ -85,8 +86,37 @@ SEPARADOR_ARGUMENTO = "|"
 #: entrega escrita errada ("cabeça", com cedilha) cairia em nenhum despachante
 #: e a acao nao faria nada, sem erro nenhum - a falha silenciosa de sempre.
 ENTREGAS = frozenset(
-    {"hardware", "cabeca", "recado", "conhecimento", "internet", "navegacao", "midia"}
+    {"hardware", "cabeca", "recado", "conhecimento", "internet", "navegacao", "midia",
+     "expressao"}
 )
+
+#: O que se diz -> a cara que o rosto desenha (rosto_estado.EXPRESSOES_PEDIDAS).
+#: 17/11, dono: "quando mandar ele ficar bravo ou feliz ele deve expressar
+#: emotivamente", "triste e etc". Conferido contra o rosto no teste - uma
+#: cara que ele nao sabe desenhar nao pode ser prometida aqui.
+SINONIMOS_EXPRESSAO = {
+    "bravo": "bravo", "brava": "bravo", "zangado": "bravo", "zangada": "bravo",
+    "raiva": "bravo", "irritado": "bravo", "nervoso": "bravo",
+    "feliz": "feliz", "alegre": "feliz", "contente": "feliz", "sorrindo": "feliz",
+    "triste": "triste", "chateado": "triste", "chorando": "triste",
+    "surpreso": "susto", "surpresa": "susto", "assustado": "susto", "susto": "susto",
+    "espantado": "susto", "medo": "susto",
+    "sono": "sonolento", "sonolento": "sonolento", "cansado": "sonolento",
+    "curioso": "curioso", "curiosa": "curioso",
+    "pensativo": "pensando", "pensando": "pensando",
+    "normal": "neutro", "seria": "neutro", "serio": "neutro",
+}
+
+
+def expressao_pedida(texto: str) -> str | None:
+    """'bem bravo' -> 'bravo'; None se nao for uma cara que ele faz."""
+    palavras = re.findall(r"[a-z]+", unicodedata.normalize("NFD", (texto or "").lower())
+                          .encode("ascii", "ignore").decode())
+    for palavra in palavras:
+        if palavra in SINONIMOS_EXPRESSAO:
+            return SINONIMOS_EXPRESSAO[palavra]
+    return None
+
 
 #: Limites dos servos da cabeca. Os MESMOS numeros do webui/server.py e do
 #: joystick - ver a nota la sobre numero repetido: melhor repetido e preso por
@@ -266,6 +296,23 @@ _CATALOGO: tuple[AcaoFalada, ...] = (
         entrega="midia",
         acao_midia="parar",
         resposta="Pronto, parei.",
+    ),
+    # ---- A CARA (2026-11-17) -------------------------------------------------
+    # Dono: "quando mandar ele ficar bravo ou feliz ele deve expressar
+    # emotivamente", "triste e etc". O rosto mostra por alguns segundos, e a
+    # fala dele (escrita pela IA) vem no mesmo tom.
+    AcaoFalada(
+        nome="fazer_cara",
+        descricao=(
+            "mostrar uma emocao no seu rosto quando PEDIREM (fica bravo, faz "
+            "cara de triste, fica feliz, surpreso, com sono, curioso, pensativo). "
+            "Escreva a emocao depois do nome, e responda no mesmo tom, de "
+            "brincadeira"
+        ),
+        entrega="expressao",
+        precisa_argumento=True,
+        argumento_em_duas_partes=False,
+        resposta="Olha so a minha cara!",
     ),
     # ---- A CABECA (2026-08-03) ------------------------------------------
     # Nenhuma destas existia. Era o buraco que o dono apontou: "ele tem que

@@ -316,7 +316,7 @@ def main() -> int:
             # (medido 12/11) para pintar o mesmo quadro.
             chave = (
                 rosto.expressao, round(rosto.abertura_olhos, 2), round(rosto.olhar_x, 2),
-                round(rosto.olhar_y, 2), round(rosto.abertura_boca, 2),
+                round(rosto.olhar_y, 2), round(rosto.abertura_boca, 2), rosto.simbolo,
             )
             if chave != ultima_chave:
                 desenhar(tela, rosto)

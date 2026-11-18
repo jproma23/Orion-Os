@@ -9702,3 +9702,24 @@ Pedidos do dono: *"abrir o youtube"*, *"colocar uma musica"*, *"pular o anuncio"
 **Testes (Windows):** 24 novos (`test_midia.py`), conferidos falhando sem o `--`, com endereço fora do YouTube, com desenho fora da lista e com o "pare" sem parar a música. 991 passam nos 62 arquivos que encostam no planner, no catálogo, nos gatilhos, no rosto, no avatar, na voz e na config. Linter: nenhum aviso novo. **Falta o Notebook**, e lá: `sudo apt install mpv` + `yt-dlp` atualizado na `.venv`.
 
 **Para o dono:** colocar os links aprovados em `midia.desenhos` (Peppa Pig, Transformers/Optimus Prime). Ao juntar com o branch `puxar-conversa`, ligar `pode_tocar_musica`/`pode_mostrar_video` da iniciativa a `controle_midia.pode_tocar_musica`/`pode_mostrar_video`.
+## 17/11 (robô desligado, depois) — gestos que conversam, e emoções no rosto: "!", "?", "zzz" e a cara brava
+
+Pedidos do dono: *"reconhecimento de gestos"*, *"tchau, um, não"*, *"balançar da cabeça"*, *"poem para ele interagir com emoções a tudo, gesto, conversa"*, *"aparecendo na cabeça ali do lado uma exclamação ou uma interrogação"*, *"nada muito grande, algo pequeno no canto superior, do tamanho dos olhos"*, *"quando mandar ele ficar bravo ou feliz ele deve expressar emotivamente, triste e etc"*, *"antes dele hibernar aparecer uns zzzzz na cabeça"*. Feito no branch **`gestos`** (base `553f6c9`). **Nada no robô.**
+
+**Gestos (`orion/vision/gestos.py`).** Já existiam joinha = SIM e mão aberta balançando = VEM CÁ (MediaPipe, desde julho). Agora:
+- **tchau** = mão aberta balançando **de lado**; **vem cá** = **pra cima e pra baixo**. Até aqui os dois eixos davam "vem": um tchau do Kamal chamava o robô. O teste de julho que dizia "horizontal = vem" mudou de propósito;
+- **não** = só o indicador, balançando (tinha saído em 28/07; voltou com pose diferente da do chamado);
+- **número** = 1 a 3 dedos **parados** por 3 quadros. Parado é o que separa o "um" do "não". 4 e 5 ficaram de fora: mão aberta parada é só uma mão levantada;
+- o laço **loga o ritmo** a cada minuto (`gestos: X quadros/s`). Em 28/07 eram ~1,65 q/s.
+
+**Balançar a cabeça: NÃO feito, e o motivo é número.** Um aceno de cabeça dura menos de 1 s; a ~1,65 quadros/s a cabeça vai e volta entre dois quadros. Precisa de ~8 q/s no rosto. Com o log novo dá para medir o ritmo real antes de decidir (rosto do `face_recognition` com os 68 pontos, ou um detector leve só para isso).
+
+**O gesto vira resposta (`orion/mission/resposta_gesto.py`).** Antes, o gesto só ia ao Pi (`AtenderGesto`, que só usa o "vem"), e a conversa nunca o via. Agora, **depois de uma pergunta dele** (a última fala terminou em "?", há menos de 45 s, e ninguém respondeu ainda): joinha = "sim", indicador = "não", dedos = o número, pelo MESMO caminho da fala, então a IA entende com o histórico. Sem pergunta, o gesto é ignorado (um joinha à toa não gasta cota). **Tchau** ganha "Tchau, Kamal!" (sem IA, uma vez por minuto).
+
+**Emoções no rosto.**
+- **O sinal no canto**, do tamanho de um olho e no traço dos olhos: **"!"** por 1,5 s quando vê um gesto, se assusta ou alguém chega; **"?"** quando a fala dele terminou em pergunta (até a resposta, ou 20 s); **"z Z Z"** quando fica sonolento, que é o que vem antes de a tela apagar. A voz agora publica `voice.falando` em TODA fala, para o rosto saber.
+- **Cara de bravo** nova: pálpebras caindo para dentro (o espelho do triste) e boca torta.
+- **Cara pedida**: ação falada `fazer_cara` ("fica bravo", "faz cara de triste"). O rosto mostra por 6 s **mesmo enquanto ele fala** (a resposta a "fica bravo" é falada brava), e a fala da IA sai como veio. Sinônimos conferidos contra as caras que o rosto desenha. Joinha e tchau também alegram o rosto.
+- **Conferido em imagem** (renderizado com pygame no Windows): na 1ª versão os três Z estavam encavalados e o traço do "!" estava fino. Corrigido.
+
+**Testes (Windows):** 6 novos no detector, 10 no gesto como resposta, 22 nas emoções do rosto, todos conferidos falhando sem cada proteção. 1113 passam nos 73 arquivos afetados. As duas falhas que sobram são do Windows e existem no código original (`test_socket_mudo...` trava; `test_referencia_do_codigo_tem_arquivo_e_linha` espera `/` e recebe `\`). **Falta o Notebook.**

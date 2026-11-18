@@ -68,6 +68,7 @@ from orion.mission.iniciativa import PuxarConversa  # noqa: E402
 from orion.mission.humor import acompanhar as acompanhar_humor  # noqa: E402
 from orion.mission.internet import ConsultaInternet  # noqa: E402
 from orion.mission.midia import ControleMidia  # noqa: E402
+from orion.mission.resposta_gesto import RespostaPorGesto  # noqa: E402
 from orion.mission.memory_client import MemoryClient  # noqa: E402
 from orion.mission.sentidos import LeitorEstadoPi, PainelSentidos
 from orion.mission.mission_planner import MissionPlanner  # noqa: E402
@@ -673,6 +674,9 @@ async def principal() -> None:
         if conf_midia.get("habilitado", False)
         else None
     )
+    async def _mostrar_expressao(expressao: str) -> None:
+        await bus.publish("display.expressao", {"expressao": expressao})
+
     consulta_internet = ConsultaInternet(
         # "pt-BR" -> "pt": o subdominio da Wikipedia e o idioma dos nomes de cidade
         idioma=str(secao_sistema.get("language") or "pt").split("-")[0],
@@ -715,6 +719,8 @@ async def principal() -> None:
         ementas=responder_ementa,
         consultar_internet=consulta_internet.consultar,
         controlar_midia=controle_midia,
+        # "fica bravo" -> o rosto mostra (2026-11-17)
+        mostrar_expressao=_mostrar_expressao,
         enviar_comando_hardware=enviar_comando_hardware,
         memory_client=MemoryClient(comm),
         diario=diario,
@@ -848,6 +854,18 @@ async def principal() -> None:
         ),
         silencio_fim_frase_s=float(conf_fim_de_frase.get("silencio_s", 0.7)),
         maximo_frase_s=float(conf_fim_de_frase.get("maximo_s", 12.0)),
+    )
+
+    # O GESTO VIRA RESPOSTA (2026-11-17, dono: "reconhecimento de gestos",
+    # "tchau, um, nao"). Joinha depois de uma PERGUNTA dele = "sim", e entra
+    # pelo mesmo caminho da fala; tchau ganha um tchau de volta. Ver
+    # orion/mission/resposta_gesto.py.
+    RespostaPorGesto(
+        bus,
+        responder=processar_comando,
+        falar=voz.falar,
+        ultima_fala=lambda: (voz.ultima_fala, sintetizador.fim_ultima_fala),
+        abrir_sessao=getattr(voz, "abrir_sessao", None),
     )
 
     # CHAT POR TEXTO (2026-08-03), pedido do dono: "vai q estou em outro lugar
