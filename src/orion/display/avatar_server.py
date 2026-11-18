@@ -51,6 +51,8 @@ TOPICOS_REPASSADOS = (
     # obstaculo chega em `motion.status`, que ja esta acima.
     # O HUMOR (orion/mission/humor.py): a expressao de fundo do rosto.
     "display.humor",
+    # MUSICA E DESENHO (2026-11-17): quem toca e o rosto (display/tocador.py).
+    "display.midia",
     "diagnostic.error",
     "system.ready",
     # O QUADRO (2026-08-07). E por aqui que o robo escreve na tela para

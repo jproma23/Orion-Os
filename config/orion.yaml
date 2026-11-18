@@ -1039,6 +1039,28 @@ familia:
     relacao: "mae"
     descricao: "como uma mãe para mim - cuidadora e zeladora da casa"
 
+# MUSICA E DESENHO (2026-11-17, dono: "abrir o youtube", "colocar uma
+# musica", "pular o anuncio", "bota um video desenho para o kamal").
+# orion/mission/midia.py decide o que toca; o rosto (orion/display/tocador.py)
+# toca com mpv + yt-dlp, sem o site do YouTube - por isso sem anuncio. Precisa
+# no Notebook: `sudo apt install mpv` e `yt-dlp` atualizado (pip, na .venv).
+midia:
+  habilitado: true
+  # Musica por busca no YouTube (5 resultados; "pula" vai para o proximo).
+  musica_busca_livre: true
+  volume: 70
+  # Enquanto alguem fala com ele ("Atom..."), a musica cai para isto.
+  volume_ouvindo: 15
+  # DESENHOS: SO OS QUE O DONO APROVAR. Uma busca solta no YouTube para uma
+  # crianca de 3 anos pode cair em qualquer coisa - quem escolhe e o pai. Cada
+  # item: nome (como o Kamal pede), apelidos, e o LINK de um canal oficial ou
+  # playlist que o dono conferiu. Vazio = o robo diz que ainda nao tem desenho
+  # liberado. Exemplo:
+  #   - nome: "Peppa Pig"
+  #     apelidos: ["Peppa", "Pepa"]
+  #     url: "https://www.youtube.com/playlist?list=..."
+  desenhos: []
+
 # NAO IMPLEMENTADA (auditoria 12/11): NENHUM codigo le esta secao. Ela PARECE
 # proteger (usuarios autorizados, acoes restritas, perfil infantil) e nao
 # protege nada - a webui e sem senha por decisao do dono (12/11). Mantida so

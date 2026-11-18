@@ -9686,3 +9686,19 @@ Pedidos do dono, um atrás do outro: *"o robo tem q buscar alegria, tem q ser em
 **Testes (Windows):** 13 novos (`test_iniciativa.py`), conferidos falhando sem a escuta depois da pergunta, sem a trava da música e sem a calma depois de conversa. 563 passam nos 39 arquivos que encostam na voz, na config e na saudação. Falta o Notebook.
 
 **Não feito (fila do dono, 17/11):** chegar perto da pessoa (o "chegar" ainda é só ela vir até ele); YouTube (abrir, música, desenho de lista aprovada, pular anúncio); reconhecimento de gestos (tchau, "um", não, balançar a cabeça); consultar a internet para completar o que vai contar; ajustar o "me siga"; o giro de 90° à esquerda que vira < 30°.
+## 17/11 (robô desligado, depois) — música e desenho: ele toca, e o desenho do Kamal é o pai que escolhe
+
+Pedidos do dono: *"abrir o youtube"*, *"colocar uma musica"*, *"pular o anuncio"*, *"bota um video desenho para kamal"*. Feito no branch **`youtube`** (base `553f6c9`). **Nada no robô.**
+
+- **Quem toca é o rosto** (`orion/display/tocador.py`). Ele é o dono da tela: abre o vídeo por cima de si, igual faz com o Firefox da aula, e com vídeo na tela **não se traz de volta**. Se outro processo abrisse o vídeo, o rosto o cobriria a cada 2 s.
+- **`mpv` + `yt-dlp`, e não o site do YouTube.** Abre rápido, gasta menos que o Firefox e **não tem anúncio**: o "pular o anúncio" deixa de existir. Isso contraria os termos do YouTube; foi escolha do dono, num robô de casa. O endereço é conferido (só YouTube ou busca do yt-dlp) e vai depois de `--`, então nunca vira opção do mpv.
+- **Quem decide o que toca** é `orion/mission/midia.py` (`ControleMidia`, no Notebook):
+  - **música por busca**, com 5 resultados, pra que "pula" tenha próxima; só o som, e o rosto continua na tela;
+  - **desenho só da lista que o dono aprovar** (`midia.desenhos`: nome, apelidos e o LINK de canal oficial ou playlist). O Kamal tem 3 anos: uma busca solta pode cair em qualquer coisa. Lista vazia = "ainda não tenho desenho liberado, o João Paulo precisa escolher";
+  - **"Atom" abaixa o volume** pra 15 (o microfone precisa ouvir) e o fim da conversa devolve.
+- **Ações faladas novas** (entrega `midia`): `tocar_musica`, `mostrar_desenho`, `pular_midia`, `parar_midia`. A resposta é a **verdade do que aconteceu** (tocou, não está na lista, nada tocando), e não a frase que a IA escreveu antes de saber. Isso vale mesmo sem "pedido" com vocabulário de música: o "sim" a "quer ouvir uma música?" toca. Gatilhos sem IA para quando a cota acabar; os de desenho exigem a palavra "desenho" ("quero ver você dançar" não vira vídeo).
+- **"Pare" também para a mídia**, como já parava a aula. Parar só as rodas seria obedecer pela metade.
+
+**Testes (Windows):** 24 novos (`test_midia.py`), conferidos falhando sem o `--`, com endereço fora do YouTube, com desenho fora da lista e com o "pare" sem parar a música. 991 passam nos 62 arquivos que encostam no planner, no catálogo, nos gatilhos, no rosto, no avatar, na voz e na config. Linter: nenhum aviso novo. **Falta o Notebook**, e lá: `sudo apt install mpv` + `yt-dlp` atualizado na `.venv`.
+
+**Para o dono:** colocar os links aprovados em `midia.desenhos` (Peppa Pig, Transformers/Optimus Prime). Ao juntar com o branch `puxar-conversa`, ligar `pode_tocar_musica`/`pode_mostrar_video` da iniciativa a `controle_midia.pode_tocar_musica`/`pode_mostrar_video`.

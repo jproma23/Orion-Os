@@ -55,6 +55,25 @@ logger = logging.getLogger("orion.mission.comando_local")
 #: luz", quem esta explicando fala "voce pode desligar a lanterna". Uma
 #: forma so daria um robo que obedece a quem acerta a senha.
 GATILHOS: dict[str, tuple[str, ...]] = {
+    # MUSICA E DESENHO (2026-11-17, dono: "colocar uma musica", "pular o
+    # anuncio", "bota um video desenho para o kamal"). Ver orion/mission/midia.py.
+    "tocar_musica": (
+        "toca uma musica", "coloca uma musica", "bota uma musica", "poe uma musica",
+        "quero ouvir uma musica", "quero ouvir musica", "toca um som",
+    ),
+    "mostrar_desenho": (
+        "bota um desenho", "coloca um desenho", "poe um desenho", "mostra um desenho",
+        "quero ver um desenho", "quero ver desenho",
+    ),
+    "pular_midia": (
+        "pula essa", "pula essa musica", "pula a musica", "proxima musica",
+        "outra musica", "pula o anuncio", "pular o anuncio", "pula o video",
+        "proximo video",
+    ),
+    "parar_midia": (
+        "para a musica", "desliga a musica", "tira a musica", "chega de musica",
+        "para o video", "desliga o video", "para o desenho", "desliga o desenho",
+    ),
     "me_siga": (
         "me siga", "me segue", "segue eu", "siga me", "segue me", "vem comigo",
         "venha comigo", "me acompanha", "me acompanhe", "vem atras de mim",
@@ -147,6 +166,20 @@ GATILHOS: dict[str, tuple[str, ...]] = {
 #: das outras porque a forma e outra - ali a frase inteira e o comando, aqui
 #: o comando e o comeco e o resto e conteudo.
 GATILHOS_COM_ASSUNTO: dict[str, tuple[str, ...]] = {
+    # MUSICA E DESENHO (2026-11-17). O desenho so por gatilho que diz
+    # "desenho": "quero ver voce dancar" nao pode virar pedido de video. "Quero
+    # ver o Optimus Prime" vai pela IA, que conhece a acao pelo catalogo.
+    "tocar_musica": (
+        "toca a musica", "toca as musicas", "toca musica de", "toca musica do",
+        "toca musica da", "toca uma musica de", "toca uma musica do",
+        "toca uma musica da", "coloca a musica", "coloca musica de",
+        "bota a musica", "bota musica de", "quero ouvir a musica",
+    ),
+    "mostrar_desenho": (
+        "bota o desenho", "bota o desenho do", "bota o desenho da",
+        "coloca o desenho", "coloca o desenho do", "coloca o desenho da",
+        "mostra o desenho", "quero ver o desenho", "liga o desenho",
+    ),
     "buscar": (
         "busca sobre", "buscar sobre", "pesquisa sobre", "pesquisar sobre",
         "procura sobre", "procurar sobre", "busca na internet sobre",

@@ -67,6 +67,7 @@ from orion.mission.humor import SEM_HUMOR, Humor  # noqa: E402
 from orion.mission.iniciativa import PuxarConversa  # noqa: E402
 from orion.mission.humor import acompanhar as acompanhar_humor  # noqa: E402
 from orion.mission.internet import ConsultaInternet  # noqa: E402
+from orion.mission.midia import ControleMidia  # noqa: E402
 from orion.mission.memory_client import MemoryClient  # noqa: E402
 from orion.mission.sentidos import LeitorEstadoPi, PainelSentidos
 from orion.mission.mission_planner import MissionPlanner  # noqa: E402
@@ -653,6 +654,25 @@ async def principal() -> None:
     # direto, sem uma segunda chamada ao modelo para reescreve-lo.
     conf_internet = secao_ia.get("internet") or {}
     secao_sistema = config.secao("system")
+    # MUSICA E DESENHO (2026-11-17, dono: "abrir o youtube", "colocar uma
+    # musica", "bota um video desenho para o kamal"). Aqui se decide o que
+    # toca; quem toca e o rosto (orion/display/tocador.py). Desenho so da
+    # lista do dono - ver `midia` no orion.yaml.
+    try:
+        conf_midia = config.secao("midia")
+    except Exception:
+        conf_midia = {}
+    controle_midia = (
+        ControleMidia(
+            bus,
+            desenhos=list(conf_midia.get("desenhos") or []),
+            musica_busca_livre=bool(conf_midia.get("musica_busca_livre", True)),
+            volume=int(conf_midia.get("volume", 70)),
+            volume_ouvindo=int(conf_midia.get("volume_ouvindo", 15)),
+        )
+        if conf_midia.get("habilitado", False)
+        else None
+    )
     consulta_internet = ConsultaInternet(
         # "pt-BR" -> "pt": o subdominio da Wikipedia e o idioma dos nomes de cidade
         idioma=str(secao_sistema.get("language") or "pt").split("-")[0],
@@ -694,6 +714,7 @@ async def principal() -> None:
         autoconhecimento=Autoconhecimento(caminho_padrao(_RAIZ_PROJETO)),
         ementas=responder_ementa,
         consultar_internet=consulta_internet.consultar,
+        controlar_midia=controle_midia,
         enviar_comando_hardware=enviar_comando_hardware,
         memory_client=MemoryClient(comm),
         diario=diario,

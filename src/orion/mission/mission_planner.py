@@ -467,7 +467,12 @@ class MissionPlanner:
         autoconhecimento=None,
         ementas=None,
         estado_corpo: CallbackEstadoCorpo | None = None,
+        controlar_midia=None,
     ) -> None:
+        #: Musica e desenho (2026-11-17): um `ControleMidia` (orion/mission/
+        #: midia.py). `executar(acao, argumento)` faz e devolve o que ele FALA;
+        #: `parar()` e o que o "para" de emergencia usa tambem.
+        self._controlar_midia = controlar_midia
         #: O corpo agora (LiDAR, bussola, ultimo movimento conferido) - entra
         #: no prompt junto do catalogo de acoes. Sem isto o modelo decidia
         #: "anda para frente" sem saber se havia uma parede a 20 cm.
@@ -658,6 +663,14 @@ class MissionPlanner:
             resposta = await self._executar_comando("STOP", RESPOSTA_PARAR)
             if self._professor is not None:
                 await self._professor.parar()
+            # e a musica/o desenho, pelo mesmo motivo da aula (2026-11-17):
+            # "pare a musica" cai aqui, e parar so as rodas seria obedecer
+            # pela metade.
+            if (parar_midia := getattr(self._controlar_midia, "parar", None)) is not None:
+                try:
+                    await parar_midia()
+                except Exception:
+                    logger.warning("falha ao parar a midia no 'para'", exc_info=True)
             if self._so_ordem_de_parar(texto_usuario):
                 return resposta, None
             # Parou (AGIR) - e a frase tinha mais que a ordem: segue para a
@@ -1228,6 +1241,14 @@ class MissionPlanner:
                     logger.warning("acao %r recusada: camera cega (%s)", acao.nome, cego)
                     return f"Nao consigo fazer isso agora: {cego}."
                 await self._comandar_navegacao({"acao": acao.acao_navegacao})
+            elif acao.entrega == "midia":
+                # Como a busca, SAI AQUI: o que aconteceu (tocou, nao esta na
+                # lista, nada tocando) e a resposta, e nao a frase que o modelo
+                # escreveu antes de saber. E sai mesmo sem "pedida": o "sim" a
+                # "quer ouvir uma musica?" nao tem vocabulario de musica.
+                if self._controlar_midia is None:
+                    raise _SemCaminho("sem controle de midia")
+                return await self._controlar_midia.executar(acao.acao_midia, argumento)
             elif acao.entrega == "internet":
                 # SAI AQUI, e a saida antecipada e o ponto: nas outras acoes
                 # a fala do modelo vence (`falado or acao.resposta`), porque
