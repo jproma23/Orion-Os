@@ -64,6 +64,7 @@ from orion.mission.conselho_protocolo import (  # noqa: E402
 from orion.mission.decisao_estrategica import PonteDecisao  # noqa: E402
 from orion.mission.diario import DiarioObservacoes  # noqa: E402
 from orion.mission.humor import SEM_HUMOR, Humor  # noqa: E402
+from orion.mission.iniciativa import PuxarConversa  # noqa: E402
 from orion.mission.humor import acompanhar as acompanhar_humor  # noqa: E402
 from orion.mission.internet import ConsultaInternet  # noqa: E402
 from orion.mission.memory_client import MemoryClient  # noqa: E402
@@ -970,6 +971,42 @@ async def principal() -> None:
     tarefa_humor = disparar(  # noqa: F841 - vive o processo inteiro, como as outras
         acompanhar_humor(bus, Humor(), _aplicar_humor, time.monotonic), "humor"
     )
+
+    # PUXAR CONVERSA (2026-11-17, dono: "buscar estar proximo das pessoas e
+    # conversar", "puxando conversas", "sempre com calma para dar tempo de
+    # ouvir"). Quem ficou por perto em silencio ouve uma pergunta com motivo -
+    # internet, o dia, uma oferta do que ele sabe fazer - e ele escuta a
+    # resposta sem pedir o nome. Ver orion/mission/iniciativa.py.
+    conf_iniciativa = secao_ia.get("iniciativa") or {}
+    if conf_iniciativa.get("habilitado", False):
+        silencio_da_casa = (
+            config.secao("behavior").get("ia_estrategica", {}).get("horario_silencio")
+        )
+
+        async def _compor_iniciativa(pedido: str) -> str:
+            # SEM historico (revisao 17/11, P1): o pedido interno ("voce vai
+            # puxar conversa com...") entrava como fala de alguem, e a fala
+            # dele era registrada de novo logo depois (`registrar_no_historico`).
+            return await ia.responder(pedido, usar_historico=False)
+
+        iniciativa = PuxarConversa(
+            bus,
+            falar=voz.falar,
+            abrir_sessao=voz.abrir_sessao,
+            compor=_compor_iniciativa,
+            familia=familia_conf,
+            consultar_internet=consulta_internet.consultar,
+            observacoes=diario.observacoes_de_hoje,
+            ler_humor=lambda: humor_agora["estado"],
+            registrar_no_historico=ia.historico.registrar,
+            presenca_min_s=float(conf_iniciativa.get("presenca_min_s", 20.0)),
+            calma_s=float(conf_iniciativa.get("calma_s", 240.0)),
+            intervalo_s=float(conf_iniciativa.get("intervalo_s", 900.0)),
+            por_pessoa_s=float(conf_iniciativa.get("por_pessoa_s", 2400.0)),
+            horario_silencio=tuple(silencio_da_casa) if silencio_da_casa else None,
+        )
+        tarefa_iniciativa = disparar(iniciativa.vigiar(), "iniciativa")  # noqa: F841
+        logger.info("iniciativa de conversa ligada")
     # Snapshot na API (:8081/camera): ver de fora o que a camera ve, pelo
     # mesmo dono da camera (2026-11-01).
     set_camera(modulo_visao.foto_agora)
