@@ -824,6 +824,9 @@ async def principal() -> None:
     # quem mostra e o Notebook - rosto, ritmo da voz e tom da conversa. Sem
     # este repasse seria mais um topico publicado no vazio.
     event_bus.subscribe("behavior.sentindo", _repassar_ao_notebook)
+    # CHEGOU PERTO de alguem (2026-11-17): e la, no Notebook, que ele fala -
+    # chegar e ficar mudo seria so um robo parado na frente da pessoa.
+    event_bus.subscribe("navigation.chegou_perto", _repassar_ao_notebook)
 
     # AUTOCURA (2026-11-17, dono: "vamos fazer auto cura", "quero lhe dar
     # poderes sobre seus sistemas", "um modulo tipo MPU6050 ele reconhecer e

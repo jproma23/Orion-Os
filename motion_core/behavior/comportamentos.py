@@ -1005,8 +1005,8 @@ class AtenderGesto(Comportamento):
 
     Vocabulario (definido pelo dono):
 
-    - **vem** (mao aberta balancando) -> o robo VAI ate quem chamou, entrando
-      em FOLLOW. E o unico gesto com consequencia motora.
+    - **vem** (mao aberta balancando) -> o robo VAI ate quem chamou e PARA a
+      ~1 m (CHEGAR_PERTO, 2026-11-17). E o unico gesto com consequencia motora.
     - **sim** (joinha) -> confirmacao. Hoje nao ha nada pendente para
       confirmar, entao so registra e avisa: quando existir uma pergunta em
       aberto ("posso ir ate ai?"), e aqui que ela sera respondida.
@@ -1020,20 +1020,22 @@ class AtenderGesto(Comportamento):
     nome = "atender_gesto"
     prioridade = 70
 
-    #: Desvio do centro do quadro a partir do qual vale a pena girar antes
-    #: de andar. Abaixo disso a pessoa ja esta praticamente a frente, e
-    #: girar so faria o robo bambear.
-    LIMIAR_CENTRO = 0.12
-    #: Tempo dado ao giro antes de mandar avancar. O firmware para sozinho
-    #: em 5s (TIMEOUT_COMANDO_MS), entao isto e uma pausa, nao um freio.
-    PAUSA_GIRO_S = 0.8
+    #: Quanto se espera o "chegar perto" terminar (s). Um pouco mais que o
+    #: prazo da navegacao (CHEGAR_PRAZO_S, 40 s), que acaba antes sozinha.
+    ESPERA_CHEGAR_S = 45.0
 
     def __init__(self, event_bus: EventBus, duracao_s: float = 8.0) -> None:
         super().__init__(event_bus)
         self._duracao_s = duracao_s
         self._gesto: str | None = None
         self._centro_x: float = 0.5
+        self._chegou = asyncio.Event()
         event_bus.subscribe("gesto.detectado", self._ao_ver_gesto)
+        event_bus.subscribe("navigation.chegou_perto", self._ao_chegar)
+
+    async def _ao_chegar(self, evento: Evento) -> None:
+        if (evento.dados or {}).get("origem") == "gesto":
+            self._chegou.set()
 
     async def _ao_ver_gesto(self, evento: Evento) -> None:
         tipo = evento.dados.get("tipo")
@@ -1059,31 +1061,29 @@ class AtenderGesto(Comportamento):
         try:
             if gesto == "vem":
                 moveu = True
-                # Chamou: o robo VAI. Nao serve mandar FOLLOW aqui - o modo
-                # FOLLOW so GIRA para centralizar quem ele reconhece
-                # (_ao_reconhecer_pessoa manda TURN_LEFT/TURN_RIGHT e mais
-                # nada) e NUNCA anda em direcao a pessoa. Foi o erro da
-                # primeira versao deste comportamento: o gesto chegava e as
-                # rodas nao ligavam.
+                # Chamou: o robo VAI ATE A PESSOA E PARA PERTO (2026-11-17).
                 #
-                # Entao: gira para quem chamou e avanca. Malha aberta, com a
-                # posicao que veio no proprio gesto - o robo nao tem
-                # realimentacao continua da mao. A camada tatica checa
-                # obstaculo antes de avancar e o freia perto da pessoa.
-                desvio = self._centro_x - 0.5
-                if abs(desvio) >= self.LIMIAR_CENTRO:
-                    await self._event_bus.publish(
-                        "navigation.comando",
-                        {
-                            "acao": "MANUAL",
-                            "comando": "TURN_RIGHT" if desvio > 0 else "TURN_LEFT",
-                        },
-                    )
-                    await asyncio.sleep(self.PAUSA_GIRO_S)
+                # Ate aqui era malha aberta: girava para o lado do gesto e
+                # mandava MOVE_FORWARD por 8 s - o FOLLOW de julho so girava, e
+                # o de 08/11 nao para nunca. Andava as cegas, dependia so da
+                # trava para nao bater e nao parava perto de quem chamou.
+                # Agora e o CHEGAR_PERTO: a mira (camera + LiDAR) e os freios
+                # do "me siga", com fim a ~1 m - ver
+                # NavigationCore.iniciar_chegar_perto. Espera o fim la; o HOLD
+                # do `finally` so sai se ele NAO terminou (prazo).
+                self._chegou.clear()
                 await self._event_bus.publish(
-                    "navigation.comando", {"acao": "MANUAL", "comando": "MOVE_FORWARD"}
+                    "navigation.comando", {"acao": "CHEGAR_PERTO", "origem": "gesto"}
                 )
-            await asyncio.sleep(self._duracao_s)
+                try:
+                    await asyncio.wait_for(self._chegou.wait(), timeout=self.ESPERA_CHEGAR_S)
+                    moveu = False  # a navegacao ja parou e voltou ao HOLD
+                except TimeoutError:
+                    logger.warning(
+                        "maestro: o 'vem' nao terminou em %.0f s - parando", self.ESPERA_CHEGAR_S
+                    )
+            else:
+                await asyncio.sleep(self._duracao_s)
         finally:
             # Solta o controle mesmo se preemptado no meio, senao o gesto
             # ficaria pendurado pedindo a vez para sempre.

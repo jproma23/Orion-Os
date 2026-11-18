@@ -125,6 +125,25 @@ FOLLOW_SO_LIDAR_MAX_S = 6.0         # sem a camera confirmar ha isto, o LiDAR pa
 FOLLOW_W_PROCURA_RAD_S = 0.35       # giro lento procurando quem sumiu
 FOLLOW_PROCURA_MAX_S = 20.0         # antes de achar a primeira vez: ~uma volta devagar
 FOLLOW_CONFIRMAR_DETECCOES = 2      # so anda depois de a camera ver a pessoa 2 vezes
+
+# CHEGAR PERTO (2026-11-17, dono: "buscar estar proximo das pessoas e
+# conversar", "pode fazer o chegar perto das pessoas"). E o mesmo andar do
+# FOLLOW - a mesma mira (camera + LiDAR), os mesmos freios - com um FIM:
+# chegou a ~1 m, para e avisa; nao achou ou perdeu, desiste EM SILENCIO (sem
+# perguntar a IA para onde procurar, como o "me siga" faz).
+CHEGAR_DISTANCIA_CM = 100.0         # mais longe que o "me siga" (80): conversa, nao escolta
+CHEGAR_MARGEM_CM = 15.0             # ate 115 cm conta como "cheguei"
+CHEGAR_FICAR_S = 1.0                # perto por isto seguido = chegou (nao um quadro so)
+CHEGAR_ACHAR_S = 6.0                # nao viu a pessoa em 6 s: desiste
+CHEGAR_PERDER_S = 4.0               # viu e perdeu por 4 s: desiste
+CHEGAR_PRAZO_S = 40.0               # nunca mais que isto andando atras de alguem
+# DEPOIS DE QUALQUER FIM ele espera antes de ir de novo (revisao 17/11, C2):
+# antes so o "chegou" contava, e depois de um "para" ou de desistir a IA o
+# mandava de novo no ciclo seguinte - o Kamal no tapete recebia o robo de novo
+# 3 min depois de o pai dizer "para".
+CHEGAR_INTERVALO_S = 300.0          # chegou: a IA pede a cada ciclo enquanto ninguem conversa
+CHEGAR_ESPERA_DESISTIU_S = 120.0    # nao achou / perdeu: tenta de novo so depois disto
+CHEGAR_ESPERA_PARADO_S = 600.0      # gente mandou parar: respeita por 10 min
 FOLLOW_FREIO_CM = 50.0              # freio proprio, em QUALQUER modo (no MANUAL a trava e 15)
 FOLLOW_FOLGA_FREIO_CM = 10.0
 FOLLOW_GIRO_LIVRE_CM = 30.0         # cantos do corpo passam a ~21-29 cm do LiDAR no giro
@@ -249,6 +268,20 @@ class NavigationCore:
         self._follow_distancia_cm = (
             float(config_navigation.get("follow_distance_m", FOLLOW_DISTANCIA_CM / 100.0)) * 100.0
         )
+        #: A do "me siga" guardada: o "chegar perto" usa outra e o FOLLOW volta
+        #: a esta toda vez que comeca (ver `iniciar_follow`).
+        self._follow_distancia_padrao_cm = self._follow_distancia_cm
+        self._chegar_distancia_cm = (
+            float(config_navigation.get("chegar_perto_distancia_m", CHEGAR_DISTANCIA_CM / 100.0))
+            * 100.0
+        )
+        #: Chegar perto em curso: {"inicio", "perto_desde", "origem"} ou None.
+        self._chegar: dict | None = None
+        #: Ate quando ele nao vai de novo (monotonic) - ver CHEGAR_INTERVALO_S.
+        self._chegar_espera_ate = float("-inf")
+        #: Origem do "chegar perto" que um PARAR cortou, para avisar - ver
+        #: `_segurar_tudo` (sincrono) e `_anunciar_e_parar` (que publica).
+        self._chegar_interrompido: str | None = None
         #: Alvo do FOLLOW: (desvio em graus no robo, + = direita; largura da
         #: caixa em px; instante). Ver `_ao_ver_pessoa_follow`.
         self._alvo_follow: tuple[float, float, float] | None = None
@@ -1008,6 +1041,8 @@ class NavigationCore:
                 await self.executar_patrol(dados["rota"])
             elif acao == "FOLLOW":
                 await self.iniciar_follow()
+            elif acao == "CHEGAR_PERTO":
+                await self.iniciar_chegar_perto(origem=str(dados.get("origem") or ""))
             elif acao == "EXPLORE":
                 await self.executar_explore()
             elif acao == "MAPEAR":
@@ -1028,6 +1063,22 @@ class NavigationCore:
     async def _mudar_modo(self, novo_modo: ModoNavegacao) -> None:
         if novo_modo == self._modo:
             return
+        if self._chegar is not None and novo_modo != ModoNavegacao.FOLLOW:
+            # Alguem interrompeu o "chegar perto" (um "para", o joystick): o
+            # FOLLOW volta a sua distancia e quem esperava o fim (o gesto
+            # "vem") nao fica pendurado ate o prazo.
+            origem = self._chegar.get("origem", "")
+            self._chegar = None
+            self._chegar_espera_ate = time.monotonic() + CHEGAR_ESPERA_PARADO_S
+            self._follow_distancia_cm = self._follow_distancia_padrao_cm
+            await self._event_bus.publish(
+                "navigation.chegou_perto",
+                {
+                    "resultado": "interrompido",
+                    "motivo": f"modo {novo_modo.value}",
+                    "origem": origem,
+                },
+            )
         # Sair de FOLLOW tem que MATAR o vigia de perda de alvo por QUALQUER
         # caminho, nao so pelo HOLD. Ate 2026-07-28 so o definir_modo_hold
         # cancelava, e isso passava despercebido porque nenhum outro modo era
@@ -1077,6 +1128,12 @@ class NavigationCore:
                 tarefa.cancel()
             if tarefa is not atual:
                 setattr(self, nome, None)
+        if self._chegar is not None:
+            # o "chegar perto" acaba aqui tambem; o aviso sai em _anunciar_e_parar
+            self._chegar_interrompido = self._chegar.get("origem", "")
+            self._chegar = None
+            self._chegar_espera_ate = time.monotonic() + CHEGAR_ESPERA_PARADO_S
+            self._follow_distancia_cm = self._follow_distancia_padrao_cm
         anterior = self._modo
         # O modo muda ANTES do envio: o estado interno da navegacao nao pode
         # depender de o corpo estar plugado. Antes, se o send falhasse, o
@@ -1091,6 +1148,16 @@ class NavigationCore:
         """A parte que espera: avisa o bus e manda o STOP ao corpo."""
         humana = origem in ORIGENS_HUMANAS_DE_PARADA
         logger.info("navegacao: PARAR (origem=%s, era %s)", origem, anterior.value)
+        if (quem_pediu := self._chegar_interrompido) is not None:
+            self._chegar_interrompido = None
+            await self._event_bus.publish(
+                "navigation.chegou_perto",
+                {
+                    "resultado": "interrompido",
+                    "motivo": f"parado por {origem}",
+                    "origem": quem_pediu,
+                },
+            )
         if anterior is not ModoNavegacao.HOLD:
             await self._event_bus.publish(
                 "navigation.mode_changed", {"modo": ModoNavegacao.HOLD.value}
@@ -1473,6 +1540,19 @@ class NavigationCore:
         (08/11): "me siga".
         """
         await self._mudar_modo(ModoNavegacao.FOLLOW)
+        if self._chegar is not None:
+            # um "me siga" (ou outro "chegar perto") tomou o lugar: quem
+            # esperava o fim deste (o gesto "vem") nao fica preso ate o prazo
+            await self._event_bus.publish(
+                "navigation.chegou_perto",
+                {
+                    "resultado": "substituido",
+                    "motivo": "outro pedido de seguir",
+                    "origem": self._chegar.get("origem", ""),
+                },
+            )
+        self._follow_distancia_cm = self._follow_distancia_padrao_cm
+        self._chegar = None
         self._ultima_deteccao_follow_s = time.monotonic()
         self._alvo_follow = None
         self._alvo_lidar = None
@@ -1498,6 +1578,96 @@ class NavigationCore:
             "motion.pan_tilt", {"pan": 0.0, "tilt": FOLLOW_TILT_GRAUS, "origem": "navegacao"}
         )
         logger.info("follow: comecando - sigo a pessoa mais perto a %.0f cm", self._follow_distancia_cm)
+
+    async def iniciar_chegar_perto(self, origem: str = "") -> None:
+        """Vai ate a pessoa que esta vendo e para a ~1 m (2026-11-17).
+
+        Pedido do dono: "buscar estar proximo das pessoas e conversar". Quem
+        pede: a IA ou a vontade de companhia (`impulsos.py`), e o gesto "vem
+        ca" (`AtenderGesto`), que ate aqui andava 8 s as cegas para frente.
+        """
+        agora = time.monotonic()
+        de_gente = origem == "gesto"
+        if not de_gente and self._modo == ModoNavegacao.FOLLOW and self._chegar is None:
+            # UM "ME SIGA" PEDIDO POR GENTE NAO E ATROPELADO pela IA (revisao
+            # 17/11, C3): virar "chegar perto" o faria parar a 1 m e ir a HOLD.
+            logger.info("chegar perto: estou seguindo alguem (me siga) - nao troco")
+            await self._event_bus.publish(
+                "navigation.chegou_perto",
+                {"resultado": "ocupado", "motivo": "estou seguindo alguem", "origem": origem},
+            )
+            return
+        if not de_gente and agora < self._chegar_espera_ate:
+            # A IA decide a cada ciclo e a vontade continua alta ate alguem
+            # conversar: sem isto ele iria de novo a cada decisao.
+            logger.info(
+                "chegar perto: espero mais %.0f s antes de ir de novo",
+                self._chegar_espera_ate - agora,
+            )
+            await self._event_bus.publish(
+                "navigation.chegou_perto",
+                {"resultado": "recente", "motivo": "fui ha pouco", "origem": origem},
+            )
+            return
+        await self.iniciar_follow()
+        self._follow_distancia_cm = self._chegar_distancia_cm
+        self._chegar = {"inicio": agora, "perto_desde": None, "origem": origem}
+        logger.info(
+            "chegar perto: indo ate a pessoa (para a %.0f cm; pedido por %s)",
+            self._chegar_distancia_cm, origem or "?",
+        )
+
+    def _avaliar_chegar(self) -> tuple[str, str] | None:
+        """(resultado, motivo) se o "chegar perto" acabou agora; senao None."""
+        chegar = self._chegar
+        if chegar is None:
+            return None
+        agora = time.monotonic()
+        if agora - chegar["inicio"] > CHEGAR_PRAZO_S:
+            return "desistiu", "demorei demais para chegar"
+        if self._camera_viu_em is None:
+            if agora - chegar["inicio"] > CHEGAR_ACHAR_S:
+                return "desistiu", "nao achei a pessoa"
+            return None
+        alvo = self._direcao_follow()
+        if alvo is None:
+            if agora - self._camera_viu_em > CHEGAR_PERDER_S:
+                return "desistiu", "perdi a pessoa de vista"
+            return None
+        distancia = alvo[1]
+        if distancia is not None and distancia <= self._chegar_distancia_cm + CHEGAR_MARGEM_CM:
+            chegar["perto_desde"] = chegar["perto_desde"] or agora
+            if agora - chegar["perto_desde"] >= CHEGAR_FICAR_S:
+                return "chegou", f"estou a {distancia:.0f} cm"
+        else:
+            chegar["perto_desde"] = None
+        return None
+
+    async def _encerrar_chegar(self, resultado: str, motivo: str) -> None:
+        chegar = self._chegar or {}
+        alvo = self._direcao_follow()
+        self._chegar = None
+        self._follow_distancia_cm = self._follow_distancia_padrao_cm
+        self._chegar_espera_ate = time.monotonic() + (
+            CHEGAR_INTERVALO_S if resultado == "chegou" else CHEGAR_ESPERA_DESISTIU_S
+        )
+        logger.info("chegar perto: %s (%s)", resultado, motivo)
+        try:
+            await self._comm.send(DESTINO_HARDWARE, {"comando": "STOP"})
+        except Exception:
+            logger.exception("chegar perto: STOP nao chegou ao corpo - saindo do modo mesmo assim")
+        finally:
+            await self._event_bus.publish(
+                "navigation.chegou_perto",
+                {
+                    "resultado": resultado,
+                    "motivo": motivo,
+                    "origem": chegar.get("origem", ""),
+                    "distancia_cm": None if alvo is None or alvo[1] is None else round(alvo[1]),
+                    "segundos": round(time.monotonic() - chegar.get("inicio", time.monotonic()), 1),
+                },
+            )
+            await self._mudar_modo(ModoNavegacao.HOLD)
 
     async def _ao_mover_cabeca_follow(self, evento: Evento) -> None:
         try:
@@ -1674,6 +1844,9 @@ class NavigationCore:
     async def _laco_follow(self) -> None:
         try:
             while self._modo == ModoNavegacao.FOLLOW:
+                if (fim := self._avaliar_chegar()) is not None:
+                    await self._encerrar_chegar(*fim)
+                    return
                 # Ainda procurando a primeira vez: mais paciencia (uma volta
                 # devagar); depois de achada, o timeout normal de perda.
                 limite = (
@@ -1682,7 +1855,7 @@ class NavigationCore:
                 if time.monotonic() - self._ultima_deteccao_follow_s > limite:
                     await self._perdi_o_alvo_follow()
                     return
-                if self._direcao_follow() is None:
+                if self._direcao_follow() is None and self._chegar is None:
                     agora = time.monotonic()
                     decisao = self._decisao_follow
                     if decisao is not None and decisao[0] == "desistir":
@@ -1728,6 +1901,11 @@ class NavigationCore:
             pass
 
     async def _perdi_o_alvo_follow(self) -> None:
+        if self._chegar is not None:
+            # "chegar perto" que perdeu a pessoa desiste calado - sem o
+            # target_lost do "me siga" (que vira experiencia de seguir)
+            await self._encerrar_chegar("desistiu", "perdi a pessoa de vista")
+            return
         logger.info("follow: perdi a pessoa ha %.0f s - parando", self._follow_lost_timeout_s)
         try:
             await self._comm.send(DESTINO_HARDWARE, {"comando": "STOP"})
