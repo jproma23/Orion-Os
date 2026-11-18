@@ -226,7 +226,12 @@ _CATALOGO: tuple[AcaoFalada, ...] = (
     # ---- OS MEUS SISTEMAS: autocura (2026-11-17) ------------------------
     # Dono: "vamos fazer auto cura", "ele precisa entender todos os sistemas
     # internos dele", "quero lhe dar poderes sobre seus sistemas". Quem faz e
-    # orion/autocura/ (no Pi); a aprovacao e conferida em mission/sistema.py.
+    # orion/autocura/ (no Pi).
+    #
+    # NAO HA "aplicar" nem "descartar" aqui (revisao 17/11, A6): pela conversa
+    # o Kamal, o chat da webui, a propria IA e um joinha aprovavam mudanca de
+    # codigo. Bug pequeno ele aplica sozinho; o resto e `tools/autocura.py`, no
+    # Pi, por SSH.
     AcaoFalada(
         nome="ver_meus_sistemas",
         descricao=(
@@ -238,31 +243,35 @@ _CATALOGO: tuple[AcaoFalada, ...] = (
         resposta="Vou olhar meus sistemas por dentro.",
     ),
     AcaoFalada(
+        nome="contar_o_que_sei_fazer",
+        descricao=(
+            "dizer tudo o que voce sabe fazer (o que se pode pedir a voce, o que "
+            "voce faz sozinho e os seus comportamentos), lido do seu proprio codigo"
+        ),
+        entrega="sistema",
+        acao_sistema="capacidades",
+        resposta="Vou olhar tudo o que eu sei fazer.",
+    ),
+    AcaoFalada(
         nome="tentar_se_consertar",
         descricao=(
             "ler os erros do seu proprio log e tentar escrever um conserto, que "
-            "voce testa e so aplica com a ordem do seu criador. Use so quando PEDIREM"
+            "voce testa numa copia; bug pequeno voce aplica sozinho, o resto o "
+            "seu criador aprova no Pi. Use so quando PEDIREM"
         ),
         entrega="sistema",
         acao_sistema="consertar",
         resposta="Vou ler os meus erros e tentar me consertar.",
     ),
     AcaoFalada(
-        nome="aplicar_conserto",
+        nome="tentar_se_melhorar",
         descricao=(
-            "aplicar o conserto que voce preparou e testou - SO quando o seu "
-            "criador mandar aplicar"
+            "olhar o que voce tenta e falha muitas vezes e propor uma melhoria "
+            "no seu proprio codigo, que o seu criador aprova no Pi. Use so quando PEDIREM"
         ),
         entrega="sistema",
-        acao_sistema="aplicar",
-        resposta="Vou aplicar o conserto.",
-    ),
-    AcaoFalada(
-        nome="descartar_conserto",
-        descricao="jogar fora o conserto que voce preparou, sem aplicar",
-        entrega="sistema",
-        acao_sistema="descartar",
-        resposta="Vou jogar fora o conserto.",
+        acao_sistema="melhorar",
+        resposta="Vou ver no que eu mais erro e pensar numa melhoria.",
     ),
     # ---- A CABECA (2026-08-03) ------------------------------------------
     # Nenhuma destas existia. Era o buraco que o dono apontou: "ele tem que

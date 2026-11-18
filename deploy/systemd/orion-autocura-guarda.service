@@ -1,0 +1,10 @@
+# O prazo de FORA da autocura (EDR-0039, revisao 17/11 A3): um conserto em
+# observacao ha mais de 15 min sem confirmar volta e o servico reinicia - cobre
+# o processo que sobe e TRAVA. Roda com o python do SISTEMA, e nao o da .venv:
+# o guarda nao importa nada do robo.
+[Unit]
+Description=Guarda da autocura do ORION (prazo de observacao)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 %h/orion-os/tools/guarda_autocura.py vigiar

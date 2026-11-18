@@ -1,4 +1,4 @@
-"""O lado do Notebook da autocura (2026-11-17): falar, pedir e aprovar.
+"""O lado do Notebook da autocura (2026-11-17): falar e pedir.
 
 A autocura mora no Pi (`orion/autocura/servico.py`); aqui ficam as pontas que
 so o Notebook tem:
@@ -7,12 +7,14 @@ so o Notebook tem:
   daqui o escreve - com prompt de TRABALHO, sem a persona e sem o limite de
   100 tokens da conversa (`AiManager.completar`).
 - `ControleSistema`: fala os avisos do Pi (`sistema.aviso`) e atende as acoes
-  faladas de entrega "sistema": ver o inventario, tentar se consertar, aplicar
-  ou descartar o conserto.
+  faladas de entrega "sistema": inventario, o que ele sabe fazer, tentar se
+  consertar e tentar se melhorar.
 
-A APROVACAO e conferida aqui, porque e aqui que esta a camera: "pode aplicar o
-conserto" so vale com o CRIADOR (familia, relacao "criador") visto pela camera
-no ultimo minuto. A voz sozinha nao basta - o Kamal tambem fala.
+APROVAR MUDANCA DE CODIGO NAO PASSA POR AQUI (revisao 17/11, A6). A versao
+anterior aceitava "pode aplicar o conserto" com o criador VISTO pela camera no
+ultimo minuto - e quem falava podia ser o Kamal, o chat da webui (sem senha),
+a propria IA ou um joinha. Bug pequeno ele aplica sozinho; o resto e
+`tools/autocura.py aprovar <id>`, no Pi, por SSH.
 """
 
 from __future__ import annotations
@@ -28,8 +30,20 @@ from orion.kernel.event_bus import EventBus, Evento
 logger = logging.getLogger("orion.mission.sistema")
 
 COMANDO_CONSERTO = "autocura.escrever_conserto"
-#: O criador visto ha menos que isto pode aprovar um conserto.
-APROVACAO_VALE_S = 60.0
+
+#: acao falada -> (topico pedido ao Pi, o que ele diz na hora)
+PEDIDOS = {
+    "inventario": ("sistema.inventario_pedido", "Vou olhar meus sistemas por dentro."),
+    "capacidades": ("sistema.capacidades_pedido", "Vou olhar tudo o que eu sei fazer."),
+    "consertar": (
+        "sistema.consertar_pedido",
+        "Vou ler os meus erros e tentar me consertar. Te conto o que achar.",
+    ),
+    "melhorar": (
+        "sistema.melhorar_pedido",
+        "Vou ver no que eu mais erro e pensar numa melhoria. Te conto o que achar.",
+    ),
+}
 
 
 class PonteConserto:
@@ -73,24 +87,16 @@ class ControleSistema:
         event_bus: EventBus,
         pedir_ao_pi: Callable[[str, dict], Awaitable[None]],
         falar: Callable[[str], Awaitable[None]],
-        familia: list[dict] | None = None,
         horario_silencio: tuple[int, int] | None = (22, 7),
-        agora: Callable[[], float] = time.monotonic,
         relogio: Callable[[], time.struct_time] = time.localtime,
     ) -> None:
         self._pedir_ao_pi = pedir_ao_pi
         self._falar = falar
-        self._criadores = {
-            str(p.get("nome")) for p in familia or [] if p.get("relacao") == "criador"
-        }
         self._silencio = horario_silencio
-        self._agora = agora
         self._relogio = relogio
-        self._visto: dict[str, float] = {}
         self.ultimo_inventario = ""
         event_bus.subscribe("sistema.aviso", self._ao_aviso)
         event_bus.subscribe("sistema.inventario", self._ao_inventario)
-        event_bus.subscribe("vision.person_recognized", self._ao_ver)
 
     def _de_madrugada(self) -> bool:
         if not self._silencio:
@@ -99,16 +105,12 @@ class ControleSistema:
         hora = self._relogio().tm_hour
         return inicio <= hora or hora < fim if inicio > fim else inicio <= hora < fim
 
-    async def _ao_ver(self, evento: Evento) -> None:
-        if nome := str((evento.dados or {}).get("nome") or "").strip():
-            self._visto[nome] = self._agora()
-
     async def _ao_aviso(self, evento: Evento) -> None:
         texto = str((evento.dados or {}).get("texto") or "").strip()
         if not texto:
             return
         if self._de_madrugada():
-            # a casa dorme: fica no log, e o inventario/proposta nao se perdem
+            # a casa dorme: fica no log, e a proposta nao se perde
             logger.info("aviso do sistema (madrugada, nao falado): %s", texto)
             return
         await self._falar(texto)
@@ -119,30 +121,10 @@ class ControleSistema:
         if dados.get("pedido") and self.ultimo_inventario:
             await self._falar(_resumo_falado(self.ultimo_inventario))
 
-    def _criador_presente(self) -> str:
-        agora = self._agora()
-        for nome in self._criadores:
-            if agora - self._visto.get(nome, float("-inf")) < APROVACAO_VALE_S:
-                return nome
-        return ""
-
     async def executar(self, acao: str) -> str:
         """As acoes faladas de entrega "sistema". Devolve o que ele FALA agora."""
-        if acao == "inventario":
-            await self._pedir_ao_pi("sistema.inventario_pedido", {})
-            return "Vou olhar meus sistemas por dentro."
-        if acao == "consertar":
-            await self._pedir_ao_pi("sistema.consertar_pedido", {})
-            return "Vou ler os meus erros e tentar me consertar. Te conto o que achar."
-        if acao == "aplicar":
-            if not (quem := self._criador_presente()):
-                return (
-                    "So aplico um conserto com o meu criador aqui na minha frente, "
-                    "para a camera ver."
-                )
-            await self._pedir_ao_pi("sistema.aplicar_conserto", {"aprovado_por": quem})
-            return f"Combinado, {quem}. Vou aplicar o conserto."
-        if acao == "descartar":
-            await self._pedir_ao_pi("sistema.descartar_conserto", {})
-            return "Certo, vou jogar fora o conserto."
-        raise ValueError(f"acao de sistema desconhecida: {acao!r}")
+        if acao not in PEDIDOS:
+            raise ValueError(f"acao de sistema desconhecida: {acao!r}")
+        topico, fala = PEDIDOS[acao]
+        await self._pedir_ao_pi(topico, {})
+        return fala

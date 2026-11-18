@@ -1006,6 +1006,15 @@ familia:
     relacao: "mae"
     descricao: "como uma mãe para mim - cuidadora e zeladora da casa"
 
+# AUTOCURA (EDR-0039). O robo le os proprios erros, escreve um conserto, testa
+# numa copia e - so se for um bug PEQUENO (1 arquivo, ate 15 linhas, fora de
+# movimento, seguranca e comunicacao) - aplica sozinho, com o robo parado e o
+# guarda observando. O resto (e toda melhoria) espera o dono aprovar no Pi:
+# `tools/autocura.py listar | ver <id> | aprovar <id>`.
+autocura:
+  # dono, 17/11: "corrija tudo inclusive auto atualizacao de pequenos bugs"
+  aplicar_pequenos_sozinho: true
+
 # NAO IMPLEMENTADA (auditoria 12/11): NENHUM codigo le esta secao. Ela PARECE
 # proteger (usuarios autorizados, acoes restritas, perfil infantil) e nao
 # protege nada - a webui e sem senha por decisao do dono (12/11). Mantida so

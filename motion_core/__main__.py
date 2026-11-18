@@ -840,6 +840,9 @@ async def principal() -> None:
         )
         return str((resposta.payload or {}).get("texto") or "")
 
+    async def _nada() -> list:
+        return []
+
     raiz_projeto = Path(__file__).resolve().parent.parent
     autocura = ServicoAutocura(
         event_bus,
@@ -847,7 +850,16 @@ async def principal() -> None:
         servico_systemd="orion-motion",
         arquivo_log=raiz_projeto / "data" / "logs" / "motion_core.log",
         pedir_ia=_pedir_conserto_a_ia,
+        # "se melhorar": as experiencias que mais falham. `memory_api` so
+        # existe mais abaixo; o pedido so chega com o robo de pe.
+        lembrar=lambda: memory_api.lembrar() if memory_api is not None else _nada(),
         servicos_vigiados=("orion-motion",),
+        # dono, 17/11: "auto atualizacao de pequenos bugs"
+        aplicar_pequenos_sozinho=bool(
+            (config.secao("autocura") if "autocura" in config.bruto() else {}).get(
+                "aplicar_pequenos_sozinho", False
+            )
+        ),
     )
     event_bus.subscribe(TOPICO_AVISO_SISTEMA, _repassar_ao_notebook)
     event_bus.subscribe(TOPICO_INVENTARIO_SISTEMA, _repassar_ao_notebook)

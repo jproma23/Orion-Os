@@ -844,7 +844,6 @@ async def principal() -> None:
         bus,
         pedir_ao_pi=_pedir_ao_pi,
         falar=voz.falar,
-        familia=familia_conf,
         horario_silencio=tuple(silencio_da_casa) if silencio_da_casa else None,
     )
 

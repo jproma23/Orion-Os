@@ -65,11 +65,13 @@ GATILHOS: dict[str, tuple[str, ...]] = {
         "tenta se consertar", "tente se consertar", "conserta seus erros",
         "conserte seus erros", "se conserta", "faz uma autocura", "faca uma autocura",
     ),
-    "aplicar_conserto": (
-        "pode aplicar o conserto", "aplica o conserto", "aplique o conserto",
+    "contar_o_que_sei_fazer": (
+        "o que voce sabe fazer", "o que voce consegue fazer", "o que voce faz",
+        "quais sao suas habilidades", "do que voce e capaz",
     ),
-    "descartar_conserto": (
-        "descarta o conserto", "joga fora o conserto", "nao aplica o conserto",
+    "tentar_se_melhorar": (
+        "tenta se melhorar", "tente se melhorar", "se melhora", "melhora a si mesmo",
+        "melhore a si mesmo",
     ),
     "me_siga": (
         "me siga", "me segue", "segue eu", "siga me", "segue me", "vem comigo",

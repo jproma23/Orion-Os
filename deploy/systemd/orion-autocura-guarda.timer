@@ -1,0 +1,12 @@
+# Copiar com o .service para ~/.config/systemd/user/ e:
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now orion-autocura-guarda.timer
+[Unit]
+Description=Guarda da autocura do ORION a cada 5 min
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=5min
+
+[Install]
+WantedBy=timers.target

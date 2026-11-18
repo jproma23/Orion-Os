@@ -29,9 +29,12 @@ logger = logging.getLogger("orion.autocura.inventario")
 Executor = Callable[[list[str], float], tuple[int, str]]
 
 
-def executar_de_verdade(comando: list[str], prazo_s: float = 10.0) -> tuple[int, str]:
+def executar_de_verdade(
+    comando: list[str], prazo_s: float = 10.0, env: dict | None = None
+) -> tuple[int, str]:
+    """`env` substitui o ambiente SO deste processo (a oficina tira as chaves)."""
     try:
-        feito = subprocess.run(comando, capture_output=True, text=True, timeout=prazo_s)
+        feito = subprocess.run(comando, capture_output=True, text=True, timeout=prazo_s, env=env)
     except Exception as erro:  # noqa: BLE001 - programa ausente, prazo, permissao
         return 127, str(erro)
     return feito.returncode, (feito.stdout or "") + (feito.stderr or "")

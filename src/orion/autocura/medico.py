@@ -92,22 +92,73 @@ def _trecho(raiz: Path, arquivo: str, linha: int) -> str:
     return f"### {arquivo} (linhas {de + 1}-{ate}; '>' marca a do erro)\n" + "\n".join(numeradas)
 
 
-PROMPT_SISTEMA = (
-    "Voce e o medico do codigo de um robo (Python 3.13, asyncio). Recebe um erro "
-    "real do log dele e o codigo onde o erro nasce. Responda SO com um diff "
-    "unificado (formato `git diff`, com --- a/ e +++ b/ e caminhos relativos a "
-    "raiz), dentro de um bloco ```diff, que conserte a CAUSA do erro com a menor "
-    "mudanca possivel. Regras: nao mexa em testes; nao mexa em src/orion/autocura/, "
-    "firmware/, config/ nem data/; mantenha o estilo do arquivo (portugues sem "
-    "acento nos comentarios); nao engula o erro com um try/except vazio - se a "
-    "causa nao der para consertar com seguranca, responda exatamente: SEM CONSERTO."
+_REGRAS = (
+    "Responda SO com um diff unificado (formato `git diff`, com --- a/ e +++ b/ e "
+    "caminhos relativos a raiz), dentro de um bloco ```diff, com a menor mudanca "
+    "possivel. Regras: nao apague nem renomeie arquivos; nao mexa em testes (pode "
+    "ACRESCENTAR um teste novo que prove a mudanca); nao mexa em src/orion/autocura/, "
+    "tools/guarda_autocura.py, tools/autocura.py, firmware/, config/, deploy/ nem "
+    "data/; mantenha o estilo do arquivo (portugues sem acento nos comentarios, "
+    "comentario dizendo o PORQUE com a data); nao engula erro com try/except vazio. "
+    "Se nao der para mudar com seguranca, responda exatamente: SEM CONSERTO."
 )
 
+PROMPT_SISTEMA = (
+    "Voce e o medico do codigo de um robo (Python 3.13, asyncio). Recebe um erro "
+    "real do log dele, o codigo onde o erro nasce e o mapa do codigo dele. "
+    "Conserte a CAUSA do erro. " + _REGRAS
+)
 
-def pedido(erro: Erro, raiz: Path) -> str:
-    """O texto que vai a IA: o erro e o codigo de cada quadro."""
+#: "Se melhorar" (dono, 17/11: "ele precisa se melhorar"): nao e erro no log,
+#: e uma coisa que ele TENTA e falha muitas vezes. Melhoria nunca e aplicada
+#: sozinha - so com o dono (`tools/autocura.py aprovar`).
+PROMPT_MELHORIA = (
+    "Voce e o engenheiro de um robo (Python 3.13, asyncio) e ajuda o robo a se "
+    "MELHORAR. Recebe uma coisa que ele tenta e falha muitas vezes (contado no "
+    "banco dele, com o motivo das falhas), o codigo onde isso e decidido e o mapa "
+    "do codigo. Proponha UMA melhoria pequena e concreta que ataque o motivo das "
+    "falhas - nao reescreva o modulo. " + _REGRAS
+)
+
+#: Quantos modulos do mapa vao no pedido (o mapa inteiro estoura o prompt).
+MAPA_NO_PEDIDO = 60
+
+
+def pedido(erro: Erro, raiz: Path, mapa: str = "") -> str:
+    """O texto que vai a IA: o erro, o codigo de cada quadro e o mapa."""
     trechos = [t for arquivo, linha in erro.quadros if (t := _trecho(raiz, arquivo, linha))]
-    return "O ERRO (do log):\n" + erro.texto + "\n\nO CODIGO:\n" + "\n\n".join(trechos)
+    partes = ["O ERRO (do log):\n" + erro.texto, "O CODIGO:\n" + "\n\n".join(trechos)]
+    if mapa:
+        partes.append(mapa)
+    return "\n\n".join(partes)
+
+
+def pedido_melhoria(experiencia: dict, arquivos: list[str], raiz: Path, mapa: str = "") -> str:
+    """O texto da melhoria: a experiencia que falha e o codigo que a decide."""
+    situacao = experiencia.get("situacao", "?")
+    linhas = [
+        f"O QUE FALHA: '{situacao}' falhou {experiencia.get('falhas', 0)} de "
+        f"{experiencia.get('total', 0)} vezes.",
+    ]
+    if experiencia.get("ultimo_falhou"):
+        linhas.append(f"O motivo da ultima falha: {experiencia['ultimo_falhou']}")
+    if experiencia.get("ultimo_funcionou"):
+        linhas.append(f"Quando funcionou: {experiencia['ultimo_funcionou']}")
+    codigo = []
+    for arquivo in arquivos:
+        try:
+            texto = (Path(raiz) / arquivo).read_text(encoding="utf-8")
+        except OSError:
+            continue
+        # onde o nome da situacao aparece, com o codigo em volta
+        for numero, linha in enumerate(texto.splitlines(), start=1):
+            if situacao in linha:
+                codigo.append(_trecho(raiz, arquivo, numero))
+                break
+    partes = ["\n".join(linhas), "O CODIGO:\n" + "\n\n".join(codigo)]
+    if mapa:
+        partes.append(mapa)
+    return "\n\n".join(partes)
 
 
 def extrair_diff(resposta: str) -> str | None:
