@@ -32,13 +32,15 @@ def _vigilancia(bus, **kwargs):
     )
 
 
-async def _obstaculo(bus, cm: float | None = 20.0):
+async def _obstaculo(bus, cm: float | None = 20.0, esperar: bool = True):
     """Uma varredura do LiDAR com a frente a `cm` (o EstadoDoMundo ja leu)."""
     _FRENTE_POR_BUS[id(bus)]["cm"] = cm
     await bus.publish("lidar.scan", {})
-    # Com o bus rodando, espera a entrega: a frente falsa e lida na ENTREGA,
-    # e dois `_obstaculo` seguidos sem esperar leriam os dois o ultimo valor.
-    if getattr(bus, "_executando", False):
+    # Espera a entrega: a frente falsa e lida na ENTREGA, e dois `_obstaculo`
+    # seguidos sem esperar leriam os dois o ultimo valor. Com o bus PARADO,
+    # passe esperar=False: `bus._executando` nasce True (event_bus.py) e nao
+    # serve para saber se ele roda - foi assim que este helper travou a suite.
+    if esperar:
         await bus.aguardar_fila_vazia()
 
 
@@ -618,7 +620,8 @@ async def test_vigilancia_informa_e_nao_comanda():
 
     assert not comandos, f"a vigilancia comandou a navegacao: {comandos}"
     assert pedidos, "viu o obstaculo e nao informou ninguem"
-    assert pedidos[0]["motivo"] == "obstaculo_frontal"
+    # 15/11: o motivo leva a distancia medida ("obstaculo_frontal a 20 cm")
+    assert pedidos[0]["motivo"].startswith("obstaculo_frontal")
     assert maestro.ativo_nome == "repouso", (
         "a vigilancia tomou o controle - com isso a IA (prio 40) nunca manobra"
     )
@@ -713,7 +716,7 @@ async def test_vigilancia_nunca_assume_o_controle():
     bus = EventBus()
     vigilancia = _vigilancia(bus)
 
-    await _obstaculo(bus)
+    await _obstaculo(bus, esperar=False)
     assert vigilancia.quer_rodar() is False
 
     with pytest.raises(RuntimeError, match="NAO assume o controle"):
