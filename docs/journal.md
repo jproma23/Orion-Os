@@ -9773,3 +9773,31 @@ Pedido do dono: *"buscar estar próximo das pessoas e conversar"*, depois *"pode
 **Testes (Windows):** 7 na navegação (repetidos 3 vezes, porque mexem com tempo), 7 na vontade de companhia e 2 no gesto. Conferidos falhando: nunca parando perto, indo de novo logo depois de chegar, e com o "pare" sem avisar. 792 passam nos 40 arquivos de movimento e comportamento.
 
 **No chão, a conferir:** a 1 m ele para mesmo (o LiDAR mede da carcaça?); a pessoa sentada no sofá (a câmera a 45 cm do chão vê?); e o giro à esquerda que falha (17/11) vai atrapalhar a mira.
+## 18/11 (robô desligado) — consolidação: os 7 branches juntos, e uma função que quebrava as outras
+
+Pedido do dono: *"não juntar os sete branches diretamente no robô. Primeiro consolidar o código, executar os testes no Raspberry e Notebook e depois validar cada funcionalidade individualmente."* Esta é a **Etapa 1** (consolidar), no branch **`consolidacao-2026-11-17`** (base `553f6c9`), só no backup do Windows. **Nada no robô.**
+
+**Juntados, nesta ordem:** `revisao-15-11`, `resposta-rapida`, `puxar-conversa`, `youtube`, `gestos`, `autocura`, `chegar-perto`. Os conflitos foram resolvidos à mão, nos pontos onde cada branch acrescentava a sua parte: `ENTREGAS`, campos `acao_midia`/`acao_sistema`, parâmetros e despacho do planejador, gatilhos, tópicos do avatar, `conversar_jarvis.py`, `orion.yaml`.
+
+**Ajustes de integração (o que nenhum branch sozinho via):**
+- A iniciativa só oferece música ou desenho quando o `ControleMidia` consegue cumprir (P2 da revisão).
+- **Com música ou desenho tocando, ela fica quieta** (`ControleMidia.ocupando_o_som`), achado do segundo parecer. Tem prazo de 40 min, porque o rosto não avisa quando a música acaba sozinha; sem prazo, uma música esquecida o calaria para sempre. O teste foi conferido falhando com a trava desligada.
+
+**A regressão que a junção mostrou.** O dono, no mesmo dia: *"autonomia não significa apenas adicionar funcionalidades. Significa também garantir que uma funcionalidade não comprometa as outras."* Foi exatamente o que aconteceu. O `revisao-15-11` (o `05a8cc9`, que está no Pi sem teste) quebrava 2 testes **antigos** da vigilância:
+- O helper novo `_obstaculo` esperava a fila quando `bus._executando` era True, e o EventBus **nasce** True (`event_bus.py`, de propósito). Com o bus parado, ele esperava para sempre: **a suíte travava**, aqui e no Pi.
+- Um teste de 30/07 exigia o motivo exato `"obstaculo_frontal"`, e o branch passou a mandar a distância junto. A mudança é de propósito: quem lê o motivo só o registra no log.
+- **Erro meu:** no branch rodei só os testes novos, não o arquivo inteiro.
+
+**Números (Windows, suíte inteira, `tests/`):**
+- Consolidado: **1947 passam, 14 falham**.
+- Base `553f6c9`: **1782 passam, as mesmas 14 falham**. As 14 são de Windows: PTY serial, caminho com barra invertida, SSD/vault.
+- **Nenhuma falha nova, nenhuma sumida;** são 165 testes a mais passando.
+- Fora da contagem: `test_socket_mudo_e_tratado_como_queda_e_reconecta`, que trava no Windows.
+- Lint nos arquivos mexidos: **53 avisos contra 54** da base, nenhum novo.
+
+**Falta, nesta ordem:** uma nova revisão independente do consolidado. Depois, ao ligar o robô:
+- **Etapa 0:** Pi de volta ao `553f6c9`.
+- **Etapa 2:** suíte no Pi **e** no Notebook, com os serviços parados.
+- **Etapa 3:** uma funcionalidade por vez, **nenhuma aprovada sem número medido** (regra do dono, 18/11).
+
+O que fica de fora do consolidado: o keepalive do ESP32 durante giro (precisa de bancada), o giro à esquerda, o tremor da cabeça e o "me siga" (falta o sintoma).
