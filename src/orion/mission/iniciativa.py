@@ -129,8 +129,8 @@ OFERTA_DESENHO = Motivo(
 OFERTA_MUSICA = Motivo(
     "musica",
     "",
-    "pergunte se a pessoa quer ouvir uma musica",
-    "{nome}, quer ouvir uma musica?",
+    "pergunte se a pessoa quer ouvir uma música",
+    "{nome}, quer ouvir uma música?",
 )
 
 
@@ -331,9 +331,9 @@ class PuxarConversa:
                 motivos.append(
                     Motivo(
                         "dia",
-                        f"hoje voce registrou: {resumo}",
+                        f"hoje você registrou: {resumo}",
                         "pergunte como esta sendo o dia da pessoa; se algo do que "
-                        "voce registrou tiver a ver com ela, use - sem recitar horarios",
+                        "você registrou tiver a ver com ela, use - sem recitar horarios",
                         "{nome}, como esta sendo o seu dia?",
                     )
                 )
@@ -358,20 +358,20 @@ class PuxarConversa:
                 humor = self._ler_humor().linha_para_prompt()
             except Exception:
                 humor = ""
-        fato = f"\nO que voce tem para contar: {motivo.fato}" if motivo.fato else ""
+        fato = f"\nO que você tem para contar: {motivo.fato}" if motivo.fato else ""
         if gostos := self._gostos_de.get(nome):
             fato += f"\n{nome} gosta de: {', '.join(gostos)} - use se combinar com a oferta."
         try:
             frase = await asyncio.wait_for(
                 self._compor(
-                    f"Voce vai puxar conversa com {quem}, que esta perto de voce "
-                    f"faz um tempo, em silencio. Ninguem te chamou.{fato}\n"
+                    f"Você vai puxar conversa com {quem}, que esta perto de você "
+                    f"faz um tempo, em silêncio. Ninguém te chamou.{fato}\n"
                     f"O que fazer: {motivo.pedido}.\n"
                     f"{humor + chr(10) if humor else ''}"
                     "Com CALMA e carinho: no maximo duas frases curtas, e UMA "
-                    "pergunta so, no fim, para a pessoa responder. Nao diga que "
-                    "esta puxando conversa, nao narre o que voce faz e nao "
-                    "prometa nada que nao foi pedido acima. Fale pelo nome. "
+                    "pergunta só, no fim, para a pessoa responder. Não diga que "
+                    "esta puxando conversa, não narre o que você faz e não "
+                    "prometa nada que não foi pedido acima. Fale pelo nome. "
                     "Responda apenas com a fala."
                 ),
                 timeout=10.0,
@@ -405,7 +405,7 @@ class PuxarConversa:
             # Para o "sim" da pessoa fazer sentido: a IA da conversa precisa
             # saber o que ELE acabou de perguntar.
             self._registrar_no_historico(
-                f"(ninguem disse nada: voce puxou conversa com {nome})", frase
+                f"(ninguém disse nada: você puxou conversa com {nome})", frase
             )
         self._abrir_sessao()
         return nome

@@ -866,7 +866,7 @@ async def test_pergunta_de_hora_nao_vai_a_memoria_nem_ao_extrator():
     planner = mp.MissionPlanner(_IaQueNaoDeviaSerChamada(), memory_client=memoria)
     planner._extrator = _ExtratorEspiao()
     resposta = await planner.processar("que horas sao?")
-    assert resposta.startswith("Agora sao")
+    assert resposta.startswith("Agora são")
     assert "context" not in memoria.chamadas and "nota_buscar" not in memoria.chamadas
     assert planner._extrator.turnos == []  # nada para destilar: nao gasta cota
     assert len(memoria.lembrados) == 2  # a conversa continua gravada

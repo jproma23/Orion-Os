@@ -47,7 +47,7 @@ logger = logging.getLogger("orion.mission.ai_manager")
 #: NAO entra no historico. E um aviso do sistema, nao um turno: guardado, ele
 #: viraria "assunto anterior" e a proxima resposta sairia comentando a propria
 #: falha.
-SEM_IA = "Agora eu nao consigo pensar - fiquei sem acesso a minha IA."
+SEM_IA = "Agora eu não consigo pensar - fiquei sem acesso a minha IA."
 
 
 #: Prazo de UMA chamada a IA (2026-11-10). Coerente com quem espera do outro
@@ -404,9 +404,9 @@ class AiManager:
         None se a resposta vier fora do vocabulario ou a chamada falhar
         (Cap 6 s.8 - quem chama trata None como "sem decisao agora")."""
         prompt = (
-            "Voce e o Atom, um robo cuidador do lar e da familia. Decida o "
-            "proximo comportamento pensando no bem-estar e na seguranca de "
-            "quem mora na casa. Escolha APENAS UMA destas acoes e responda so "
+            "Você e o Atom, um robo cuidador do lar e da família. Decida o "
+            "próximo comportamento pensando no bem-estar e na seguranca de "
+            "quem mora na casa. Escolha APENAS UMA destas ações e responda só "
             f"com a palavra exata, sem mais nada: {', '.join(acoes_validas)}.\n\n"
             f"Estado atual do robo: {estado}"
         )
@@ -474,13 +474,13 @@ class AiManager:
 
         partes = [self._prompt_sistema]
         if pessoa.get("nome"):
-            partes.append(f"Voce esta falando com {pessoa['nome']}.")
+            partes.append(f"Você esta falando com {pessoa['nome']}.")
         partes.append(bloco)
 
         conhecimento = contexto.get("conhecimento_relevante") or []
         if conhecimento:
             fatos = "\n".join(f"- {c['chave']}: {c['valor']}" for c in conhecimento[:5])
-            partes.append(f"FATOS QUE EU JA SEI:\n{fatos}")
+            partes.append(f"FATOS QUE EU JÁ SEI:\n{fatos}")
 
         # A EXPERIENCIA (2026-11-15): vem pronta do Pi (`MemoryAPI.context`),
         # com o mesmo texto que a IA estrategica recebe - um fato, uma versao.
@@ -503,15 +503,15 @@ class AiManager:
         if acervo:
             fichas = "\n".join(f"- {titulo}: {corpo}" for titulo, corpo in acervo)
             partes.append(
-                "O QUE EU APRENDI E GUARDEI (achado pela busca; pode nao ter a ver "
-                "com a pergunta - se nao tiver, ignore. Se tiver, responda com as "
+                "O QUE EU APRENDI E GUARDEI (achado pela busca; pode não ter a ver "
+                "com a pergunta - se não tiver, ignore. Se tiver, responda com as "
                 "suas palavras, curto, sem ler o texto):\n" + fichas
             )
 
         notas = contexto.get("notas_relevantes") or []
         if notas:
             resumo = "\n".join(f"- {n['titulo']}: {n['trecho']}" for n in notas[:5])
-            partes.append(f"Notas relevantes da sua memoria de longo prazo:\n{resumo}")
+            partes.append(f"Notas relevantes da sua memória de longo prazo:\n{resumo}")
 
         # O QUE ELE SABE FAZER vai por ULTIMO, e isso e escolha e nao acaso:
         # e a unica parte do prompt que pede um FORMATO de resposta, e formato

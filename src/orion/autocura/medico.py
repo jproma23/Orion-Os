@@ -93,19 +93,19 @@ def _trecho(raiz: Path, arquivo: str, linha: int) -> str:
 
 
 _REGRAS = (
-    "Responda SO com um diff unificado (formato `git diff`, com --- a/ e +++ b/ e "
+    "Responda SÓ com um diff unificado (formato `git diff`, com --- a/ e +++ b/ e "
     "caminhos relativos a raiz), dentro de um bloco ```diff, com a menor mudanca "
-    "possivel. Regras: nao apague nem renomeie arquivos; nao mexa em testes (pode "
-    "ACRESCENTAR um teste novo que prove a mudanca); nao mexa em src/orion/autocura/, "
+    "possível. Regras: não apague nem renomeie arquivos; não mexa em testes (pode "
+    "ACRESCENTAR um teste novo que prove a mudanca); não mexa em src/orion/autocura/, "
     "tools/guarda_autocura.py, tools/autocura.py, firmware/, config/, deploy/ nem "
-    "data/; mantenha o estilo do arquivo (portugues sem acento nos comentarios, "
-    "comentario dizendo o PORQUE com a data); nao engula erro com try/except vazio. "
-    "Se nao der para mudar com seguranca, responda exatamente: SEM CONSERTO."
+    "data/; mantenha o estilo do arquivo (português sem acento nos comentarios, "
+    "comentario dizendo o PORQUE com a data); não engula erro com try/except vazio. "
+    "Se não der para mudar com seguranca, responda exatamente: SEM CONSERTO."
 )
 
 PROMPT_SISTEMA = (
-    "Voce e o medico do codigo de um robo (Python 3.13, asyncio). Recebe um erro "
-    "real do log dele, o codigo onde o erro nasce e o mapa do codigo dele. "
+    "Você e o médico do código de um robo (Python 3.13, asyncio). Recebe um erro "
+    "real do log dele, o código onde o erro nasce e o mapa do código dele. "
     "Conserte a CAUSA do erro. " + _REGRAS
 )
 
@@ -113,11 +113,11 @@ PROMPT_SISTEMA = (
 #: e uma coisa que ele TENTA e falha muitas vezes. Melhoria nunca e aplicada
 #: sozinha - so com o dono (`tools/autocura.py aprovar`).
 PROMPT_MELHORIA = (
-    "Voce e o engenheiro de um robo (Python 3.13, asyncio) e ajuda o robo a se "
+    "Você e o engenheiro de um robo (Python 3.13, asyncio) e ajuda o robo a se "
     "MELHORAR. Recebe uma coisa que ele tenta e falha muitas vezes (contado no "
-    "banco dele, com o motivo das falhas), o codigo onde isso e decidido e o mapa "
-    "do codigo. Proponha UMA melhoria pequena e concreta que ataque o motivo das "
-    "falhas - nao reescreva o modulo. " + _REGRAS
+    "banco dele, com o motivo das falhas), o código onde isso e decidido e o mapa "
+    "do código. Proponha UMA melhoria pequena e concreta que ataque o motivo das "
+    "falhas - não reescreva o modulo. " + _REGRAS
 )
 
 #: Quantos modulos do mapa vao no pedido (o mapa inteiro estoura o prompt).
@@ -141,7 +141,7 @@ def pedido_melhoria(experiencia: dict, arquivos: list[str], raiz: Path, mapa: st
         f"{experiencia.get('total', 0)} vezes.",
     ]
     if experiencia.get("ultimo_falhou"):
-        linhas.append(f"O motivo da ultima falha: {experiencia['ultimo_falhou']}")
+        linhas.append(f"O motivo da última falha: {experiencia['ultimo_falhou']}")
     if experiencia.get("ultimo_funcionou"):
         linhas.append(f"Quando funcionou: {experiencia['ultimo_funcionou']}")
     codigo = []

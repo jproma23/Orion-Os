@@ -174,7 +174,7 @@ class ModuloMissao:
     async def processar(self, texto: str) -> str:
         """Entrada de texto -> resposta. Usada pela voz e pelo chat da web."""
         if self._planner is None:
-            raise RuntimeError("ModuloMissao.iniciar() ainda nao foi chamado")
+            raise RuntimeError("Modulomissão.iniciar() ainda não foi chamado")
         return await self._planner.processar(texto)
 
     async def _processar_chat(self, texto: str) -> str:

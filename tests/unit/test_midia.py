@@ -60,7 +60,7 @@ async def test_toca_uma_musica_sem_dizer_qual():
     bus, tarefa, controle, publicados = await _controle()
     await controle.executar("tocar_musica", "")
     await _fim(bus, tarefa)
-    assert publicados[0]["alvo"] == "ytdl://ytsearch5:musicas animadas"
+    assert publicados[0]["alvo"] == "ytdl://ytsearch5:músicas animadas"
 
 
 @pytest.mark.asyncio
@@ -71,7 +71,7 @@ async def test_desenho_so_da_lista_do_dono():
     assert fala == "Vamos ver Transformers!"
     recusa = await controle.executar("mostrar_desenho", "um video de terror")
     await _fim(bus, tarefa)
-    assert "ainda nao posso mostrar" in recusa and "Peppa Pig" in recusa
+    assert "ainda não posso mostrar" in recusa and "Peppa Pig" in recusa
     assert [p["alvo"] for p in publicados] == ["https://www.youtube.com/playlist?list=OPTIMUS"]
     assert publicados[0]["tipo"] == "video" and publicados[0]["aleatorio"] is True
 
@@ -81,7 +81,7 @@ async def test_sem_lista_ele_diz_que_nao_tem_desenho_liberado():
     bus, tarefa, controle, publicados = await _controle(desenhos=[])
     fala = await controle.executar("mostrar_desenho", "Peppa")
     await _fim(bus, tarefa)
-    assert "Ainda nao tenho desenho liberado" in fala
+    assert "Ainda não tenho desenho liberado" in fala
     assert publicados == []
     assert controle.pode_mostrar_video is False
 
@@ -108,8 +108,8 @@ async def test_chamar_o_nome_abaixa_e_o_fim_da_conversa_devolve():
 @pytest.mark.asyncio
 async def test_parar_e_pular_dizem_a_verdade():
     bus, tarefa, controle, publicados = await _controle()
-    assert await controle.executar("pular") == "Nao tem nada tocando agora."
-    assert await controle.executar("parar") == "Nao tem nada tocando agora."
+    assert await controle.executar("pular") == "Não tem nada tocando agora."
+    assert await controle.executar("parar") == "Não tem nada tocando agora."
     await controle.executar("tocar_musica", "samba")
     assert await controle.executar("pular") == "Pulando."
     assert await controle.executar("parar") == "Pronto, parei."
@@ -291,7 +291,7 @@ async def test_o_sim_a_pergunta_da_musica_toca_e_diz_o_que_fez():
 async def test_sem_controle_de_midia_ele_diz_que_nao_consegue():
     planner = mp.MissionPlanner(_IaQueNaoDeviaSerChamada())
     fala = await planner._cumprir_acao_pedida("#acao:tocar_musica forro", "toca forro")
-    assert "nao consigo" in fala.lower() or "Ainda nao" in fala
+    assert "não consigo" in fala.lower() or "Ainda não" in fala
 
 
 @pytest.mark.asyncio

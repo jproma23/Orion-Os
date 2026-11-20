@@ -612,23 +612,23 @@ def _conferir_catalogo() -> None:
     """
     for acao in _CATALOGO:
         if acao.entrega not in ENTREGAS:
-            raise RuntimeError(f"acao {acao.nome!r}: entrega {acao.entrega!r} nao existe")
+            raise RuntimeError(f"acao {acao.nome!r}: entrega {acao.entrega!r} não existe")
         if acao.entrega == "hardware" and not acao.comando:
-            raise RuntimeError(f"acao {acao.nome!r} entrega por hardware e nao tem comando")
+            raise RuntimeError(f"acao {acao.nome!r} entrega por hardware e não tem comando")
         if (acao.entrega == "navegacao") != bool(acao.acao_navegacao):
             # Sem `acao_navegacao` o despachante nao tem o que pedir ao Pi; com
             # ela fora da navegacao, ninguem a leria.
-            raise RuntimeError(f"acao {acao.nome!r}: acao_navegacao so (e sempre) na navegacao")
+            raise RuntimeError(f"acao {acao.nome!r}: acao_navegacao só (e sempre) na navegação")
         if (acao.entrega == "midia") != bool(acao.acao_midia):
-            raise RuntimeError(f"acao {acao.nome!r}: acao_midia so (e sempre) na midia")
+            raise RuntimeError(f"acao {acao.nome!r}: acao_midia só (e sempre) na mídia")
         if (acao.entrega == "sistema") != bool(acao.acao_sistema):
-            raise RuntimeError(f"acao {acao.nome!r}: acao_sistema so (e sempre) no sistema")
+            raise RuntimeError(f"acao {acao.nome!r}: acao_sistema só (e sempre) no sistema")
         if acao.entrega == "cabeca":
             if acao.pan is None or acao.tilt is None:
                 # Meia posicao nao existe: mandar so o pan deixaria o tilt
                 # onde a ultima ordem tiver deixado, e "olha pra esquerda"
                 # daria resultados diferentes conforme o passado.
-                raise RuntimeError(f"acao {acao.nome!r} mexe a cabeca sem pan/tilt completo")
+                raise RuntimeError(f"acao {acao.nome!r} mexe a cabeça sem pan/tilt completo")
             if not PAN_MIN <= acao.pan <= PAN_MAX:
                 raise RuntimeError(f"acao {acao.nome!r}: pan {acao.pan} fora dos limites")
             if not TILT_MIN <= acao.tilt <= TILT_MAX:
@@ -638,11 +638,11 @@ def _conferir_catalogo() -> None:
         ):
             # Sem padrao, "anda para frente" sem numero mandaria o firmware
             # andar 0 cm - ou pior, o valor que o firmware tiver de padrao.
-            raise RuntimeError(f"acao {acao.nome!r}: numero sem padrao ou sem teto")
+            raise RuntimeError(f"acao {acao.nome!r}: número sem padrao ou sem teto")
         if acao.entrega != "hardware" and acao.comando:
             # Dois caminhos ate o hardware no mesmo instante, e nenhum jeito de
             # dizer qual chegou primeiro.
-            raise RuntimeError(f"acao {acao.nome!r} nao e de hardware mas tem comando")
+            raise RuntimeError(f"acao {acao.nome!r} não e de hardware mas tem comando")
 
 
 _conferir_catalogo()
@@ -659,39 +659,39 @@ def bloco_para_prompt() -> str:
     """
     linhas = [f"- {acao.nome}: {acao.descricao}" for acao in _CATALOGO]
     return (
-        "VOCE PODE AGIR NO MUNDO, nao so responder.\n"
+        "VOCÊ PODE AGIR NO MUNDO, não só responder.\n"
         "Quando a pessoa PEDIR uma destas coisas, comece a resposta com uma\n"
         f"linha `{MARCADOR}nome_da_acao` e depois fale normalmente, curto.\n"
-        "Se ninguem pediu nada disso, nao escreva essa linha - a maior parte\n"
-        "da conversa nao e pedido.\n\n"
-        "O que voce sabe fazer:\n" + "\n".join(linhas) + "\n\n"
+        "Se ninguém pediu nada disso, não escreva essa linha - a maior parte\n"
+        "da conversa não e pedido.\n\n"
+        "O que você sabe fazer:\n" + "\n".join(linhas) + "\n\n"
         "Exemplos:\n"
         f"{MARCADOR}olhar_esquerda\n"
         "Olhando pra esquerda.\n\n"
         f"{MARCADOR}andar_para_frente 30\n"
         "Andando trinta centimetros.\n\n"
-        "Mas SO anuncie o movimento quando ele foi pedido ou tem a ver com o\n"
-        "assunto. Se voce resolveu olhar em volta sozinho no meio de outra\n"
-        "conversa, mande a linha da acao e responda o que perguntaram - sem\n"
+        "Mas SÓ anuncie o movimento quando ele foi pedido ou tem a ver com o\n"
+        "assunto. Se você resolveu olhar em volta sozinho no meio de outra\n"
+        "conversa, mande a linha da ação e responda o que perguntaram - sem\n"
         "narrar o movimento:\n\n"
         f"{MARCADOR}varrer_a_frente\n"
         "A fotossintese e como a planta faz o proprio alimento.\n\n"
-        f"{MARCADOR}deixar_recado Mara {SEPARADOR_ARGUMENTO} o Joao Paulo quer "
-        "falar com voce\n"
+        f"{MARCADOR}deixar_recado Mara {SEPARADOR_ARGUMENTO} o João Paulo quer "
+        "falar com você\n"
         "Combinado, aviso a Mara assim que eu a vir.\n\n"
-        "NUNCA prometa avisar alguem sem escrever a linha do recado. Sem ela\n"
-        "voce nao esta guardando nada, e a pessoa vai contar com isso.\n\n"
-        "A MESMA REGRA VALE PARA O CORPO. Sem a linha da acao, voce NAO se\n"
-        "mexeu: nenhuma roda girou, nenhum servo virou. Entao nunca escreva\n"
+        "NUNCA prometa avisar alguém sem escrever a linha do recado. Sem ela\n"
+        "você não esta guardando nada, e a pessoa vai contar com isso.\n\n"
+        "A MESMA REGRA VALE PARA O CORPO. Sem a linha da ação, você NÃO se\n"
+        "mexeu: nenhuma roda girou, nenhum servo virou. Então nunca escreva\n"
         "que foi, que chegou, que olhou ou que voltou.\n\n"
-        "E mesmo COM a linha, voce nao sabe o que aconteceu depois: a acao\n"
-        "acabou de ser mandada e voce ja esta falando. Diga o que vai fazer,\n"
+        "E mesmo COM a linha, você não sabe o que aconteceu depois: a ação\n"
+        "acabou de ser mandada e você já esta falando. Diga o que vai fazer,\n"
         "nunca o que encontrou. 'Vou dar uma olhada' e verdade; 'dei uma\n"
-        "olhada e esta tudo em ordem' e invencao, e e sobre a casa da familia.\n"
-        "O que voce ESTA vendo agora vem so do bloco de fatos acima.\n\n"
-        "Se pedirem algo que nao esta na lista - ir ate um comodo pelo nome,\n"
-        "procurar uma pessoa, pegar um objeto - diga que ainda nao consegue e\n"
-        "ofereca o que da. Nao descreva fazendo."
+        "olhada e esta tudo em ordem' e invenção, e e sobre a casa da família.\n"
+        "O que você ESTA vendo agora vem só do bloco de fatos acima.\n\n"
+        "Se pedirem algo que não esta na lista - ir até um cômodo pelo nome,\n"
+        "procurar uma pessoa, pegar um objeto - diga que ainda não consegue e\n"
+        "ofereca o que da. Não descreva fazendo."
     )
 
 

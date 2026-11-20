@@ -250,7 +250,7 @@ class ServicoAutocura:
             if avisar:
                 z = primeira["aceleracao_g"][2]
                 await self.avisar(
-                    f"Ja liguei o {identidade.nome}: estou lendo aceleracao e giro "
+                    f"Já liguei o {identidade.nome}: estou lendo aceleração e giro "
                     f"(agora sinto {z:.1f} g para baixo, "
                     f"e {primeira['temperatura_c']:.0f} graus nele)."
                 )
@@ -305,19 +305,19 @@ class ServicoAutocura:
         if self.saudavel(list(pendente.get("arquivos") or [])):
             self._guarda.confirmar(self._dados)
         else:
-            self._guarda.reverter(self._raiz, self._dados, "apareceu erro no codigo que mexi")
+            self._guarda.reverter(self._raiz, self._dados, "apareceu erro no código que mexi")
             self._executar(["systemctl", "--user", "--no-block", "restart", self._servico], 10.0)
         await self._avisos_guardados()
 
     async def _preparar_e_contar(self, proposta: Proposta, assunto: str) -> str:
         proposta = await asyncio.to_thread(self._oficina.preparar, proposta)
         if proposta.estado != "pronta":
-            return f"Tentei {assunto}, mas {proposta.resultado}. Nao vou aplicar."
+            return f"Tentei {assunto}, mas {proposta.resultado}. Não vou aplicar."
         if self._pequenos_sozinho and pequeno(proposta):
             self._oficina.aprovar(proposta.id, "autocura (bug pequeno)")
             return (
                 f"Achei e consertei {assunto}: um bug pequeno, e os testes passaram. "
-                "Aplico sozinho na proxima vez que estiver parado."
+                "Aplico sozinho na próxima vez que estiver parado."
             )
         return (
             f"Preparei {'uma melhoria' if proposta.tipo == 'melhoria' else 'um conserto'} "
@@ -328,26 +328,26 @@ class ServicoAutocura:
     async def consertar(self) -> str:
         """Le os erros, escolhe um novo, pede o conserto, testa. Devolve o que dizer."""
         if self._pedir_ia is None:
-            return "Nao tenho como pedir um conserto a IA daqui."
+            return "Não tenho como pedir um conserto a IA daqui."
         texto_log = await asyncio.to_thread(self._ler_log)
         novos = [
             e for e in erros_no_log(texto_log, self._raiz) if not self._tentados.ja(e.assinatura)
         ]
         if not novos:
-            return "Olhei o meu log e nao achei erro novo no meu codigo para consertar."
+            return "Olhei o meu log e não achei erro novo no meu código para consertar."
         erro = novos[-1]
         self._tentados.marcar(erro.assinatura)
         texto = await asyncio.to_thread(pedido, erro, self._raiz, self._mapa_para_o_medico())
         diff = extrair_diff(await self._pedir_ia(PROMPT_SISTEMA, texto) or "")
         if diff is None:
-            return f"Achei o erro {erro.final[:80]}, mas nao achei um conserto seguro."
+            return f"Achei o erro {erro.final[:80]}, mas não achei um conserto seguro."
         proposta = Proposta(id=time.strftime("%Y%m%d-%H%M%S"), motivo=erro.final[:120], diff=diff)
         return await self._preparar_e_contar(proposta, f"o erro {erro.final[:80]}")
 
     async def melhorar(self) -> str:
         """ "Se melhorar" (dono, 17/11): a experiencia que mais falha vira proposta."""
         if self._pedir_ia is None or self._lembrar is None:
-            return "Nao tenho como pedir uma melhoria daqui."
+            return "Não tenho como pedir uma melhoria daqui."
         experiencias = [
             e
             for e in (await self._lembrar() or [])
@@ -355,13 +355,13 @@ class ServicoAutocura:
             and not self._tentados.ja(f"melhoria:{e.get('situacao')}")
         ]
         if not experiencias:
-            return "Nao achei nada que eu erre vezes o bastante para valer uma melhoria."
+            return "Não achei nada que eu erre vezes o bastante para valer uma melhoria."
         experiencia = experiencias[0]
         situacao = str(experiencia.get("situacao") or "?")
         self._tentados.marcar(f"melhoria:{situacao}")
         arquivos = await asyncio.to_thread(mapa.onde_aparece, self._raiz, situacao.split(" (")[0])
         if not arquivos:
-            return f"'{situacao}' falha muito, mas nao achei o codigo que decide isso."
+            return f"'{situacao}' falha muito, mas não achei o código que decide isso."
         texto = await asyncio.to_thread(
             pedido_melhoria, experiencia, arquivos, self._raiz, self._mapa_para_o_medico()
         )
@@ -391,7 +391,7 @@ class ServicoAutocura:
     async def _trabalho(self, acao) -> None:
         """Consertar/melhorar numa tarefa propria (A4), um de cada vez."""
         if self._trabalhando:
-            await self.avisar("Ja estou trabalhando em mim mesmo.")
+            await self.avisar("Já estou trabalhando em mim mesmo.")
             return
         self._trabalhando = True
         try:

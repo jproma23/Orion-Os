@@ -166,7 +166,7 @@ async def principal() -> None:
     # ouvir o lugar errado. O Voice Core so sobe quando os ouvidos I2S chegam.
     conf_ouvidos = secao_voz.get("ouvidos_esp32") or {}
     if not conf_ouvidos.get("habilitado"):
-        raise RuntimeError("ouvidos_esp32 precisa ficar habilitado em producao")
+        raise RuntimeError("ouvidos_esp32 precisa ficar habilitado em produção")
     ouvidos_esp32 = OuvidosESP32(conf_ouvidos["host"], conf_ouvidos["porta"])
     await ouvidos_esp32.iniciar()
     # ESPERA CURTA, NAO ETERNA (2026-11-08). Antes era `while not conectado`:
@@ -1042,11 +1042,11 @@ async def principal() -> None:
     painel_sentidos.registrar("camera", modulo_visao.motivo_cego)
     painel_sentidos.registrar(
         "microfones (ESP32 dos ouvidos)",
-        lambda: None if ouvidos_esp32.conectado else "o ESP32 dos ouvidos nao esta conectado",
+        lambda: None if ouvidos_esp32.conectado else "o ESP32 dos ouvidos não esta conectado",
     )
     painel_sentidos.registrar(
-        "ligacao com o Pi (corpo, LiDAR e memoria)",
-        lambda: None if link_pi["ok"] else "sem ligacao com o Raspberry Pi",
+        "ligação com o Pi (corpo, LiDAR e memória)",
+        lambda: None if link_pi["ok"] else "sem ligação com o Raspberry Pi",
     )
     # Corpo, LiDAR e bussola moram no Pi: o mesmo /estado da webui que a tela
     # do mapa usa, lido em segundo plano (o painel nao pode esperar HTTP).
@@ -1200,7 +1200,7 @@ async def principal() -> None:
         if evitar:
             ja_ditas = "\n".join(f'- "{f}"' for f in evitar)
             proibicao = (
-                f"\n\nVoce JA disse estas frases a esta pessoa. Diga algo "
+                f"\n\nVoce JÁ disse estas frases a esta pessoa. Diga algo "
                 f"claramente DIFERENTE, com outras palavras e outra "
                 f"abertura:\n{ja_ditas}"
             )
@@ -1210,13 +1210,13 @@ async def principal() -> None:
             f"Cumprimente {quem}, que acabou de aparecer na sua frente.\n\n"
             f"O momento agora:\n{contexto}{proibicao}\n\n"
             f"Uma frase curta, calorosa e natural, como quem reencontra "
-            f"alguem de casa.\n\n"
-            f"O momento acima serve para voce ESCOLHER O TOM, nao para ser "
-            f"contado. NAO diga a hora, NAO recite esses dados e NAO comente "
-            f"quanto tempo passou - ninguem pede a hora ao ser cumprimentado. "
-            f"So deixe que eles mudem o jeito de falar, para o cumprimento nao "
-            f"sair sempre igual. NAO repita sempre a mesma abertura. "
-            f"Nao ofereca nem prometa nenhuma acao; so cumprimente. "
+            f"alguém de casa.\n\n"
+            f"O momento acima serve para você ESCOLHER O TOM, não para ser "
+            f"contado. NÃO diga a hora, NÃO recite esses dados e NÃO comente "
+            f"quanto tempo passou - ninguém pede a hora ao ser cumprimentado. "
+            f"Só deixe que eles mudem o jeito de falar, para o cumprimento não "
+            f"sair sempre igual. NÃO repita sempre a mesma abertura. "
+            f"Não ofereca nem prometa nenhuma ação; só cumprimente. "
             f"Responda apenas com a frase.",
         )
 

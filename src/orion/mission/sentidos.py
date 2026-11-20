@@ -69,7 +69,7 @@ class PainelSentidos:
             try:
                 motivo = s.verificar()
             except Exception as erro:  # noqa: BLE001 - verificar quebrado = sentido sem resposta
-                motivo = f"nao consegui verificar ({erro})"
+                motivo = f"não consegui verificar ({erro})"
             if not motivo:
                 if s.confirmado:
                     logger.info("sentido VOLTOU: %s", s.nome)
@@ -111,7 +111,7 @@ class PainelSentidos:
         return (
             "MEUS SENTIDOS AGORA (autodiagnostico):\n"
             + "\n".join(linhas)
-            + "\n- o que depende de um sentido que falha, eu NAO sei agora: diga isso, "
+            + "\n- o que depende de um sentido que falha, eu NÃO sei agora: diga isso, "
             "e se perguntarem como estou, conte o que esta falhando e desde quando"
         )
 
@@ -168,7 +168,7 @@ class LeitorEstadoPi:
 
     def _sem_estado(self) -> str | None:
         if self.estado is None:
-            return f"nao consigo ler o estado do Pi ({self._erro or 'ainda sem leitura'})"
+            return f"não consigo ler o estado do Pi ({self._erro or 'ainda sem leitura'})"
         return None
 
     def retrato(self) -> dict | None:
@@ -198,7 +198,7 @@ class LeitorEstadoPi:
         if self._sem_estado():
             return None  # quem avisa a falta do Pi e o corpo/LiDAR; uma vez basta
         if (self.estado.get("hardware") or {}).get("bussola_conectada") is False:
-            return "a bussola nao responde"
+            return "a bússola não responde"
         return None
 
 

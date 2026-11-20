@@ -185,5 +185,5 @@ async def test_sem_chave_nao_ha_busca_geral():
 
 
 def test_codigo_desconhecido_do_tempo_nao_inventa():
-    assert descrever_tempo(None) == "sem descricao do tempo"
+    assert descrever_tempo(None) == "sem descrição do tempo"
     assert descrever_tempo(0) == "com ceu limpo"

@@ -482,7 +482,7 @@ def test_aplicar_so_o_aprovado_e_pelo_id(projeto, tmp_path, guarda):
     oficina = _oficina(projeto, tmp_path, guarda, reinicios)
     proposta = oficina.preparar(Proposta("p1", "dobro", CONSERTO))
     assert proposta.estado == "pronta", proposta.resultado
-    assert "nao foi aprovado" in oficina.aplicar(proposta, "orion-motion")
+    assert "não foi aprovado" in oficina.aplicar(proposta, "orion-motion")
     assert "x + 2" in (projeto / "src" / "contas.py").read_text(encoding="utf-8")
 
     assert "aprovada" in oficina.aprovar("p1", "dono (SSH)")
@@ -785,7 +785,7 @@ async def test_bug_pequeno_ele_aplica_sozinho_mas_so_parado(
     assert "x * 2" in (projeto / "src" / "contas.py").read_text(encoding="utf-8")
     assert any("Apliquei" in d.get("texto", "") for _, d in bus.publicados)
     assert await servico.consertar() == (
-        "Olhei o meu log e nao achei erro novo no meu codigo para consertar."
+        "Olhei o meu log e não achei erro novo no meu código para consertar."
     )
 
 

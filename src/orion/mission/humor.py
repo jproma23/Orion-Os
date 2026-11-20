@@ -125,10 +125,10 @@ class EstadoHumor:
             return ""
         return (
             f"MEU HUMOR AGORA: {self.nome}, porque {self.porque}. Deixe isso colorir "
-            "o tom da resposta, sem anunciar o que sente - a nao ser que perguntem. "
-            # 19/11, regra do dono: emocao aqui e estado SIMULADO, calculado dos
-            # impulsos medidos - nao prova de sentimento humano.
-            "E um estado que eu calculo, nao um sentimento como o de uma pessoa."
+            "o tom da resposta, sem anunciar o que sente - a não ser que perguntem. "
+            # 19/11, regra do dono: emoção aqui e estado SIMULADO, calculado dos
+            # impulsos medidos - não prova de sentimento humano.
+            "E um estado que eu calculo, não um sentimento como o de uma pessoa."
         )
 
 

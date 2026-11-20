@@ -157,13 +157,13 @@ def examinar_pelo_git(
         elif caminho.startswith(PROTEGIDOS) or Path(caminho).name == "conftest.py":
             problemas.append(f"arquivo protegido: {caminho}")
         elif not caminho.endswith(".py"):
-            problemas.append(f"so codigo Python, e nao {caminho}")
+            problemas.append(f"só código Python, e não {caminho}")
         elif caminho.startswith("tests/") and int(menos) > 0:
             problemas.append(f"remove linha de teste em {caminho}")
     if _TRAPACA_EM_TESTE.search(adicionadas_em_testes):
         problemas.append("o conserto poe skip/xfail num teste")
     if not arquivos and not problemas:
-        problemas.append("o diff nao mexe em arquivo nenhum")
+        problemas.append("o diff não mexe em arquivo nenhum")
     if len(arquivos) > MAX_ARQUIVOS:
         problemas.append(f"{len(arquivos)} arquivos (maximo {MAX_ARQUIVOS})")
     if linhas > MAX_LINHAS:
@@ -330,7 +330,7 @@ class Oficina:
 
         codigo, saida = self._git("worktree", "add", "-b", proposta.branch, str(copia), "HEAD")
         if codigo != 0:
-            return self._falhou(proposta, f"nao consegui separar uma copia: {saida[-300:]}")
+            return self._falhou(proposta, f"não consegui separar uma copia: {saida[-300:]}")
         pasta_remendo = Path(tempfile.mkdtemp(prefix="orion-remendo-"))
         try:
             remendo = pasta_remendo / "conserto.diff"
@@ -338,7 +338,7 @@ class Oficina:
             remendo.write_text(texto, encoding="utf-8")
             codigo, numstat = self._git("apply", "--numstat", str(remendo), onde=copia)
             if codigo != 0:
-                return self._falhou(proposta, f"o conserto nao encaixa no codigo: {numstat[-300:]}")
+                return self._falhou(proposta, f"o conserto não encaixa no codigo: {numstat[-300:]}")
             _, summary = self._git("apply", "--summary", str(remendo), onde=copia)
             proposta.arquivos, proposta.linhas, problemas = examinar_pelo_git(
                 numstat, summary, linhas_adicionadas_em_testes(proposta.diff)
@@ -359,7 +359,7 @@ class Oficina:
 
             codigo, saida = self._git("apply", "--whitespace=nowarn", str(remendo), onde=copia)
             if codigo != 0:
-                return self._falhou(proposta, f"o conserto nao encaixa no codigo: {saida[-300:]}")
+                return self._falhou(proposta, f"o conserto não encaixa no codigo: {saida[-300:]}")
 
             codigo, saida = self._rodar_testes(copia, testes)
             depois = contagem_pytest(saida)
@@ -413,9 +413,9 @@ class Oficina:
         """Marca a proposta COM ESTE ID como aprovada (A7: nao "a mais recente")."""
         proposta = self.ler(id_)
         if proposta is None:
-            return f"Nao existe proposta {id_}."
+            return f"Não existe proposta {id_}."
         if proposta.estado != "pronta":
-            return f"A proposta {id_} nao esta pronta ({proposta.estado})."
+            return f"A proposta {id_} não esta pronta ({proposta.estado})."
         proposta.estado, proposta.aprovado_por = "aprovada", quem
         self.guardar(proposta)
         return f"Proposta {id_} aprovada por {quem}; aplico assim que estiver parado."
@@ -428,26 +428,26 @@ class Oficina:
         sobre a de agora.
         """
         if proposta.estado != "aprovada":
-            return f"Esse conserto nao foi aprovado ({proposta.estado})."
+            return f"Esse conserto não foi aprovado ({proposta.estado})."
         if self._guarda is None:
-            return "Sem o guarda carregado eu nao aplico nada."
+            return "Sem o guarda carregado eu não aplico nada."
         # Carregado nao e instalado (revisao 18/11, B3): sem o ExecStartPre e
         # o timer, um conserto que impede o robo de subir nunca e desfeito.
         if (falta := self._guarda.falta_instalar(self._unidades_systemd)) is not None:
-            return f"Nao aplico: falta instalar {falta}."
+            return f"Não aplico: falta instalar {falta}."
         _, agora = self._git("rev-parse", "HEAD")
         if agora.strip() != proposta.base:
             proposta.estado = "falhou"
-            proposta.resultado = "o codigo mudou depois do teste"
+            proposta.resultado = "o código mudou depois do teste"
             self.guardar(proposta)
-            return "O meu codigo mudou depois que testei esse conserto. Preciso testar de novo."
+            return "O meu código mudou depois que testei esse conserto. Preciso testar de novo."
         self._guarda.registrar_aplicacao(
             self._dados, proposta.id, proposta.base, proposta.commit, servico, proposta.arquivos
         )
         codigo, saida = self._git("merge", "--ff-only", proposta.branch)
         if codigo != 0:
             (self._dados / "pendente.json").unlink(missing_ok=True)
-            return f"Nao consegui aplicar: {saida[-200:]}"
+            return f"Não consegui aplicar: {saida[-200:]}"
         proposta.estado = "aplicada"
         self.guardar(proposta)
         logger.warning("autocura: %s APLICADO - reiniciando %s", proposta.id, servico)

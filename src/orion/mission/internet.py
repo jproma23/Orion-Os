@@ -141,7 +141,7 @@ def descrever_tempo(codigo) -> str:
     for codigos, frase in _TEMPO_WMO:
         if codigo in codigos:
             return frase
-    return "sem descricao do tempo"
+    return "sem descrição do tempo"
 
 
 def _sem_acento(texto: str) -> str:

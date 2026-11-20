@@ -157,7 +157,7 @@ def identificar_i2c(
     if candidatos:
         # tem catalogo, mas a identidade nao conferiu com nenhum
         nomes = " ou ".join(c.nome for c in candidatos)
-        return Identidade(barramento, f"0x{endereco:02x}", nomes, "identidade nao conferiu", False)
+        return Identidade(barramento, f"0x{endereco:02x}", nomes, "identidade não conferiu", False)
     return Identidade(
         barramento, f"0x{endereco:02x}", "modulo desconhecido", "fora do meu catalogo", False
     )

@@ -99,7 +99,7 @@ def carregar_arquivo(caminho: Path) -> Ementa:
         nivel_limpo = _sem_acento(str(nivel))
         if nivel_limpo not in NIVEIS:
             raise EmentaInvalida(
-                f"{caminho.name}: nivel {nivel!r} nao existe - use um de {list(NIVEIS)}"
+                f"{caminho.name}: nível {nivel!r} não existe - use um de {list(NIVEIS)}"
             )
         lista = []
         for bruto in (secao or {}).get("topicos") or []:
@@ -250,11 +250,11 @@ def responder_pergunta(banco: BancoEmentas, pergunta: str, ids_de_aulas: set[str
             if not prontas:
                 return (
                     f"De {ementa.nome} eu tenho {total} assuntos no meu programa, "
-                    f"mas ainda nao aprendi nenhum deles direito. Nao vou fingir que sei."
+                    f"mas ainda não aprendi nenhum deles direito. Não vou fingir que sei."
                 )
             titulos = ", ".join(t.titulo for t in prontas[:4])
             return (
-                f"De {ementa.nome} eu ja sei dar {len(prontas)} de {total} assuntos - "
+                f"De {ementa.nome} eu já sei dar {len(prontas)} de {total} assuntos - "
                 f"{titulos}. O resto esta no meu programa e eu ainda preciso aprender."
             )
 
@@ -266,8 +266,8 @@ def responder_pergunta(banco: BancoEmentas, pergunta: str, ids_de_aulas: set[str
     )
     return (
         f"Meu programa tem {len(ementas)} materias - {nomes} - com {total} assuntos "
-        f"ao todo, em tres niveis. Desses eu ja sei dar {prontas}; o resto eu ainda "
-        f"preciso aprender. Pergunte de uma materia para eu dizer o que ja sei dela."
+        f"ao todo, em três níveis. Desses eu já sei dar {prontas}; o resto eu ainda "
+        f"preciso aprender. Pergunte de uma materia para eu dizer o que já sei dela."
     )
 
 

@@ -99,14 +99,14 @@ class ControleMidia:
             return await self._mostrar_desenho(argumento)
         if acao == "pular":
             if not self.tocando:
-                return "Nao tem nada tocando agora."
+                return "Não tem nada tocando agora."
             await self._bus.publish(TOPICO, {"acao": "pular"})
             return "Pulando."
         if acao == "parar":
             tinha = bool(self.tocando)
             await self.parar()
-            return "Pronto, parei." if tinha else "Nao tem nada tocando agora."
-        raise ValueError(f"acao de midia desconhecida: {acao!r}")
+            return "Pronto, parei." if tinha else "Não tem nada tocando agora."
+        raise ValueError(f"ação de mídia desconhecida: {acao!r}")
 
     async def parar(self) -> None:
         """Tambem chamado pelo "para" de emergencia - ver mission_planner."""
@@ -115,8 +115,8 @@ class ControleMidia:
 
     async def _tocar_musica(self, busca: str) -> str:
         if not self._musica_livre:
-            return "Ainda nao estou liberado para tocar musica."
-        busca = " ".join((busca or "").split()) or "musicas animadas"
+            return "Ainda não estou liberado para tocar música."
+        busca = " ".join((busca or "").split()) or "músicas animadas"
         await self._bus.publish(
             TOPICO,
             {
@@ -148,14 +148,14 @@ class ControleMidia:
     async def _mostrar_desenho(self, pedido: str) -> str:
         if not self._desenhos:
             return (
-                "Ainda nao tenho desenho liberado. O Joao Paulo precisa escolher "
+                "Ainda não tenho desenho liberado. O João Paulo precisa escolher "
                 "quais eu posso mostrar."
             )
         desenho = self._achar_desenho(pedido)
         if desenho is None:
             if (pedido or "").strip():
                 nomes = ", ".join(str(d["nome"]) for d in self._desenhos)
-                return f"Esse eu ainda nao posso mostrar. Posso mostrar: {nomes}."
+                return f"Esse eu ainda não posso mostrar. Posso mostrar: {nomes}."
             desenho = self._sorteio.choice(self._desenhos)
         await self._bus.publish(
             TOPICO,

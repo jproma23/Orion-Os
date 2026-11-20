@@ -125,7 +125,7 @@ def texto_capacidades(caps: dict[str, list], completo: bool = False) -> str:
         nomes = ", ".join(n.replace("_", " ") for n, _ in faladas)
         return (
             f"Sei fazer {len(faladas)} coisas quando me pedem: {nomes}. "
-            f"Sozinho, escolho entre {len(da_ia)} acoes, e tenho {len(comportamentos)} "
+            f"Sozinho, escolho entre {len(da_ia)} ações, e tenho {len(comportamentos)} "
             "comportamentos que se revezam no comando."
         )
     linhas = ["O QUE EU SEI FAZER QUANDO ME PEDEM:"]

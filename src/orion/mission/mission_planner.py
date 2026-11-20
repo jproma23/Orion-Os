@@ -982,7 +982,7 @@ class MissionPlanner:
                     # precisa saber que NAO ha camera, senao responde do diario.
                     motivo = self._perguntar_motivo_cego()
                     if motivo:
-                        contexto["visao_agora"] = f"Nao consigo enxergar agora: {motivo}."
+                        contexto["visao_agora"] = f"Não consigo enxergar agora: {motivo}."
             except Exception:
                 logger.debug("Falha ao consultar a visao atual para o contexto", exc_info=True)
 
@@ -1186,7 +1186,7 @@ class MissionPlanner:
             return None  # pediu o cardapio de novo; quem responde e _ativar
         self._aguardando_escolha_aula = False
         if _PADRAO_DESISTIR_AULA.search(texto.lower()):
-            return "Combinado, sem aula por agora. Se quiser, e so pedir."
+            return "Combinado, sem aula por agora. Se quiser, e só pedir."
         if self._professor is None:
             return None
         aula = self._professor.procurar(texto, nivel=_normalizar_nivel(texto))
@@ -1276,7 +1276,7 @@ class MissionPlanner:
                 await self._enviar_comando_hardware(comando)
             except Exception:
                 logger.exception("Falha ao enviar comando '%s' ao Hardware Core", comando)
-                return "Nao consegui executar esse comando agora."
+                return "Não consegui executar esse comando agora."
         return resposta_pronta
 
     async def _cumprir_acao_pedida(
@@ -1332,7 +1332,7 @@ class MissionPlanner:
                     return aviso
             elif acao.entrega == "navegacao":
                 if self._comandar_navegacao is None:
-                    raise _SemCaminho("sem callback de navegacao")
+                    raise _SemCaminho("sem callback de navegação")
                 # SEGUIR SEM ENXERGAR (2026-11-15): a DV20 parou de mandar
                 # imagem em 14/11 17:40 e, as 06:56 de 15/11, "me siga" fez o
                 # Pi girar 10 s procurando ninguem enquanto a IA dizia "ja
@@ -1340,7 +1340,7 @@ class MissionPlanner:
                 # motivo e o corpo nem sai do lugar.
                 if acao.precisa_ver and (cego := self._perguntar_motivo_cego()):
                     logger.warning("acao %r recusada: camera cega (%s)", acao.nome, cego)
-                    return f"Nao consigo fazer isso agora: {cego}."
+                    return f"Não consigo fazer isso agora: {cego}."
                 await self._comandar_navegacao({"acao": acao.acao_navegacao})
             elif acao.entrega == "midia":
                 # Como a busca, SAI AQUI: o que aconteceu (tocou, nao esta na
@@ -1348,13 +1348,13 @@ class MissionPlanner:
                 # escreveu antes de saber. E sai mesmo sem "pedida": o "sim" a
                 # "quer ouvir uma musica?" nao tem vocabulario de musica.
                 if self._controlar_midia is None:
-                    raise _SemCaminho("sem controle de midia")
+                    raise _SemCaminho("sem controle de mídia")
                 return await self._controlar_midia.executar(acao.acao_midia, argumento)
             elif acao.entrega == "expressao":
                 if self._mostrar_expressao is None:
                     raise _SemCaminho("sem rosto para mostrar a cara")
                 if (expressao := _expressao_pedida(argumento)) is None:
-                    return "Essa cara eu ainda nao sei fazer."
+                    return "Essa cara eu ainda não sei fazer."
                 await self._mostrar_expressao(expressao)
                 # A fala da IA E a emocao ("Grrr! Estou furioso!"): sai como
                 # veio, mesmo sem vocabulario de "pedido" - o filtro de
@@ -1400,13 +1400,13 @@ class MissionPlanner:
             # tirar - so que agora anunciando uma falha que ninguem esperava.
             if not pedida:
                 return _sem_narracao(falado, acao)
-            return falado or "Ainda nao consigo fazer isso."
+            return falado or "Ainda não consigo fazer isso."
         except _NaoGuardou:
             # NAO devolve `falado`: a frase do modelo diz "combinado, eu
             # aviso" ou "guardei", e essa e exatamente a mentira que este
             # caminho existe para nao repetir. Quem esta ouvindo precisa saber
             # que nao pode contar com isso.
-            return "Desculpe, nao consegui guardar isso."
+            return "Desculpe, não consegui guardar isso."
         except Exception as erro:
             # A TRAVA DO LIDAR DIZ POR QUE (2026-11-01). O Pi recusa comando
             # de roda com obstaculo no caminho e manda o motivo no NACK
@@ -1416,11 +1416,11 @@ class MissionPlanner:
             if "obstaculo a " in motivo:
                 trecho = motivo.split("obstaculo a ", 1)[1].split(" (limite", 1)[0]
                 logger.info("acao %r recusada pela trava do LiDAR: %s", acao.nome, trecho)
-                return f"Nao vou andar: tem um obstaculo a {trecho}."
+                return f"Não vou andar: tem um obstáculo a {trecho}."
             if "nao ando as cegas" in motivo:
-                return "Nao vou andar: estou sem leitura do LiDAR agora."
+                return "Não vou andar: estou sem leitura do LiDAR agora."
             logger.exception("falha ao executar a acao %r", acao.nome)
-            return "Nao consegui fazer isso agora."
+            return "Não consegui fazer isso agora."
 
         if pedida:
             return falado or acao.resposta
@@ -1450,7 +1450,7 @@ class MissionPlanner:
             # coisas aconteceram em uso real no mesmo dia, uma delas com o
             # Whisper transcrevendo a frase errada. Falando o termo, quem
             # perguntou conserta na hora, repetindo de outro jeito.
-            return f"Procurei sobre {termo} na internet e nao encontrei nada."
+            return f"Procurei sobre {termo} na internet e não encontrei nada."
         return achado.para_falar()
 
     async def _despachar_comando(self, acao: AcaoFalada, argumento: str = "") -> None:
@@ -1466,7 +1466,7 @@ class MissionPlanner:
 
     async def _despachar_cabeca(self, acao: AcaoFalada) -> None:
         if self._mover_cabeca is None:
-            raise _SemCaminho("sem callback de cabeca")
+            raise _SemCaminho("sem callback de cabeça")
         await self._mover_cabeca(float(acao.pan or 0.0), float(acao.tilt or 0.0))
 
     async def _despachar_recado(self, argumento: str) -> str | None:
@@ -1486,10 +1486,10 @@ class MissionPlanner:
         logger.warning("recado para quem nao conheco: %r (sugestao %r)", para, sugestao)
         if sugestao:
             return (
-                f"Guardei o recado, mas nao conheco ninguem chamado {para}. "
-                f"Voce quis dizer {sugestao}?"
+                f"Guardei o recado, mas não conheço ninguém chamado {para}. "
+                f"Você quis dizer {sugestao}?"
             )
-        return f"Guardei o recado, mas nao conheco ninguem chamado {para}. Para quem e?"
+        return f"Guardei o recado, mas não conheço ninguém chamado {para}. Para quem e?"
 
     async def _despachar_conhecimento(self, argumento: str) -> None:
         if self._guardar_conhecimento is None:
@@ -1541,7 +1541,7 @@ class MissionPlanner:
         ]
 
         if not encontrados:
-            return f"Nao, hoje eu nao vi {nome} por aqui."
+            return f"Não, hoje eu não vi {nome} por aqui."
         if len(encontrados) == 1:
             return f"Vi sim! Foi as {encontrados[0].get('quando', '?')}."
         horas = ", ".join(o.get("quando", "?") for o in encontrados)
@@ -1701,11 +1701,11 @@ class MissionPlanner:
             cena = self._consultar_visao()
         except Exception:
             logger.exception("falha ao consultar a visao atual")
-            return "Nao consigo enxergar agora: a visao deu erro."
+            return "Não consigo enxergar agora: a visão deu erro."
         if cena is None:
             motivo = self._perguntar_motivo_cego()
             if motivo:
-                return f"Nao consigo enxergar agora: {motivo}."
+                return f"Não consigo enxergar agora: {motivo}."
         return self._descrever_cena(cena)
 
     def _perguntar_motivo_cego(self) -> str | None:
@@ -1727,7 +1727,7 @@ class MissionPlanner:
         achismo do modelo).
         """
         if not isinstance(cena, dict):
-            return "Nao estou vendo nada na minha frente agora."
+            return "Não estou vendo nada na minha frente agora."
         itens: list[str] = []
         vistos: set[str] = set()
         for objeto in cena.get("objetos") or []:
@@ -1749,7 +1749,7 @@ class MissionPlanner:
                 itens.append(f"o {nome}")
         desconhecidos = int(cena.get("desconhecidos") or 0)
         if desconhecidos > 0:
-            itens.append("alguem que eu nao conheco")
+            itens.append("alguém que eu não conheço")
         # GENTE SEM ROSTO TAMBEM E GENTE (2026-11-01). A classe `person` e
         # pulada acima porque quem tem rosto achado ja entra pelo nome ou como
         # desconhecido. Mas de costas, longe ou de lado o rosto nao e achado,
@@ -1767,7 +1767,7 @@ class MissionPlanner:
         elif sem_rosto > 1:
             itens.append(f"{sem_rosto} pessoas")
         if not itens:
-            return "Nao estou vendo nada na minha frente agora."
+            return "Não estou vendo nada na minha frente agora."
         if len(itens) == 1:
             return f"Na minha frente agora estou vendo {itens[0]}."
         return "Na minha frente agora estou vendo {}, e {}.".format(
@@ -1781,7 +1781,7 @@ class MissionPlanner:
     @staticmethod
     def _responder_hora() -> str:
         agora = datetime.now()
-        return f"Agora sao {agora.hour} horas e {agora.minute} minutos."
+        return f"Agora são {agora.hour} horas e {agora.minute} minutos."
 
     @property
     def extrator(self) -> ExtratorFatos | None:

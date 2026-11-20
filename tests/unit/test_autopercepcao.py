@@ -56,7 +56,7 @@ async def _chega(texto=INVENTARIO):
 def test_sem_medicao_ele_diz_que_nao_sabe():
     controle = _controle([0.0])
     assert controle.autopercepcao() == SEM_AUTOPERCEPCAO
-    assert "NAO sei" in SEM_AUTOPERCEPCAO
+    assert "NÃO sei" in SEM_AUTOPERCEPCAO
 
 
 @pytest.mark.asyncio
@@ -75,7 +75,7 @@ async def test_o_que_o_pi_mediu_vai_para_a_conversa_com_a_idade():
 async def test_medicao_velha_vai_marcada_como_antiga():
     controle, relogio = await _chega()
     relogio[0] += INVENTARIO_ANTIGO_S
-    assert "medicao ANTIGA" in controle.autopercepcao()
+    assert "medição ANTIGA" in controle.autopercepcao()
 
 
 @pytest.mark.asyncio
@@ -104,7 +104,7 @@ def test_humor_e_declarado_como_estado_calculado():
     from orion.mission.humor import CURIOSO, EstadoHumor
 
     linha = EstadoHumor(CURIOSO, 0.8, "parado ha 20 min").linha_para_prompt()
-    assert "nao um sentimento como o de uma pessoa" in linha
+    assert "não um sentimento como o de uma pessoa" in linha
 
 
 def test_prompt_de_verdade_estende_o_nao_invente_a_ele_mesmo():

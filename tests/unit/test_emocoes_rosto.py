@@ -145,7 +145,7 @@ async def test_planner_mostra_a_cara_e_fala_no_tom():
     assert mostradas == ["bravo"]
     assert fala == "Grrr! Estou furioso!"
     fala = await planner._cumprir_acao_pedida("#acao:fazer_cara dancarino", "faz cara de x")
-    assert fala == "Essa cara eu ainda nao sei fazer." and mostradas == ["bravo"]
+    assert fala == "Essa cara eu ainda não sei fazer." and mostradas == ["bravo"]
 
 
 # ---------------------------------------------------------------- desenho

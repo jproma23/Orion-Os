@@ -106,7 +106,7 @@ async def test_registro_de_outra_pessoa_responde_NAO() -> None:
         "voce viu a Ana hoje?", CONTEXTO_COM_BRUNO
     )
     assert resposta is not None
-    assert resposta.lower().startswith("nao")
+    assert resposta.lower().startswith("não")
     assert "09:12" not in resposta, "atribuiu o horário do Bruno à Ana"
 
 
@@ -116,7 +116,7 @@ async def test_diario_vazio_responde_que_nao_viu() -> None:
         "viu o Bruno?", CONTEXTO_VAZIO
     )
     assert resposta is not None
-    assert resposta.lower().startswith("nao")
+    assert resposta.lower().startswith("não")
 
 
 @pytest.mark.asyncio

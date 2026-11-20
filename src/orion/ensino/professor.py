@@ -148,13 +148,13 @@ class Professor:
             logger.exception("falha ao listar as aulas do banco")
             aulas = []
         if not aulas:
-            return "Ainda nao tenho nenhuma aula guardada."
+            return "Ainda não tenho nenhuma aula guardada."
         materias = sorted({aula.materia for aula in aulas})
         if len(materias) == 1:
             lista = materias[0]
         else:
             lista = ", ".join(materias[:-1]) + f" e {materias[-1]}"
-        return f"Dessa eu ainda nao tenho aula. Por enquanto eu sei dar de {lista}."
+        return f"Dessa eu ainda não tenho aula. Por enquanto eu sei dar de {lista}."
 
     def apresentar_cardapio(self) -> str:
         """O cardapio do modo aula: o que ele PODE ensinar agora, e a pergunta.
@@ -171,7 +171,7 @@ class Professor:
             logger.exception("falha ao listar as aulas do banco")
             aulas = []
         if not aulas:
-            return "Ainda nao tenho nenhuma aula guardada."
+            return "Ainda não tenho nenhuma aula guardada."
         por_materia: dict[str, list[str]] = {}
         for aula in aulas:
             por_materia.setdefault(aula.materia, []).append(aula.titulo)
@@ -187,7 +187,7 @@ class Professor:
         corpo = "; ".join(partes)
         return (
             f"Modo aula ativado. No momento, {corpo}. "
-            "Qual aula ou curso voce gostaria de comecar?"
+            "Qual aula ou curso você gostaria de começar?"
         )
 
     async def dar_aula(self, aula: Aula) -> None:
@@ -222,13 +222,13 @@ class Professor:
             if aula.plano.objetivo:
                 itens = [f"Objetivo - {aula.plano.objetivo}"]
                 if aula.plano.pre_requisitos:
-                    itens.append("Voce precisa saber - " + ", ".join(aula.plano.pre_requisitos))
+                    itens.append("Você precisa saber - " + ", ".join(aula.plano.pre_requisitos))
                 if aula.plano.duracao_min:
-                    itens.append(f"Duracao - cerca de {aula.plano.duracao_min} minutos")
+                    itens.append(f"Duração - cerca de {aula.plano.duracao_min} minutos")
                 await self._quadro.escrever("topicos", texto=f"Plano da aula - {aula.titulo}",
                                             itens=itens)
                 await self._falar(
-                    f"Antes de comecar, o plano de hoje. {aula.plano.objetivo}."
+                    f"Antes de começar, o plano de hoje. {aula.plano.objetivo}."
                 )
                 await asyncio.sleep(self._pausa)
 
@@ -238,8 +238,8 @@ class Professor:
             # Dizer onde falar transforma um defeito aparente numa regra
             # combinada.
             await self._falar(
-                "Voce pode me interromper nas pausas entre um trecho e outro. "
-                "E so falar: para, ou pausa."
+                "Você pode me interromper nas pausas entre um trecho e outro. "
+                "E só falar: para, ou pausa."
             )
             await asyncio.sleep(self._pausa)
 
@@ -265,7 +265,7 @@ class Professor:
             if aula.plano.fixacao:
                 await self._bus.publish(TOPICO_AULA, {"aula": aula.id, "passo": "fixacao"})
                 await self._quadro.escrever(
-                    "topicos", texto="Para voce responder", itens=list(aula.plano.fixacao)
+                    "topicos", texto="Para você responder", itens=list(aula.plano.fixacao)
                 )
                 await self._falar("Agora responda para mim, com as suas palavras.")
                 for pergunta in aula.plano.fixacao:
@@ -276,7 +276,7 @@ class Professor:
                 await self._quadro.escrever("texto", texto=aula.plano.fechamento)
                 await self._falar(aula.plano.fechamento)
             if aula.fonte:
-                await self._falar(f"O conteudo desta aula veio de {aula.fonte}.")
+                await self._falar(f"O conteúdo desta aula veio de {aula.fonte}.")
         except asyncio.CancelledError:
             logger.info("aula %s interrompida", aula.id)
             raise
