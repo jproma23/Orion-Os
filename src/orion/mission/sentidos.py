@@ -112,7 +112,7 @@ class PainelSentidos:
             "MEUS SENTIDOS AGORA (autodiagnostico):\n"
             + "\n".join(linhas)
             + "\n- o que depende de um sentido que falha, eu NÃO sei agora: diga isso, "
-            "e se perguntarem como estou, conte o que esta falhando e desde quando"
+            "e se perguntarem como estou, conte o que está falhando e desde quando"
         )
 
     async def vigiar(self, intervalo_s: float = INTERVALO_S) -> None:

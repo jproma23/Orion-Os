@@ -1186,7 +1186,7 @@ class MissionPlanner:
             return None  # pediu o cardapio de novo; quem responde e _ativar
         self._aguardando_escolha_aula = False
         if _PADRAO_DESISTIR_AULA.search(texto.lower()):
-            return "Combinado, sem aula por agora. Se quiser, e só pedir."
+            return "Combinado, sem aula por agora. Se quiser, é só pedir."
         if self._professor is None:
             return None
         aula = self._professor.procurar(texto, nivel=_normalizar_nivel(texto))

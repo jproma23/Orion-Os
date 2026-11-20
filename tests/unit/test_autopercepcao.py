@@ -64,7 +64,7 @@ async def test_o_que_o_pi_mediu_vai_para_a_conversa_com_a_idade():
     controle, relogio = await _chega()
     relogio[0] += 3 * 60
     texto = controle.autopercepcao()
-    assert texto.startswith("O QUE EU MEDI DE MIM (no Raspberry, ha 3 min")
+    assert texto.startswith("O QUE EU MEDI DE MIM (no Raspberry, há 3 min")
     for medido in ("LiDAR STL-50B2", "temperatura: 61 C", "MPU6050", "abc1234"):
         assert medido in texto
     assert "MEUS SISTEMAS POR DENTRO" not in texto

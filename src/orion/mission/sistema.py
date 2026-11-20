@@ -40,7 +40,7 @@ INVENTARIO_ANTIGO_S = 15 * 60
 #: ausente convida o modelo a chutar (grounding.py, medido em 19/07).
 SEM_AUTOPERCEPCAO = (
     "O QUE EU MEDI DE MIM: ainda não recebi a medição dos meus sistemas. "
-    "Temperatura, memória, versão do código e o que esta plugado em mim: "
+    "Temperatura, memória, versão do código e o que está plugado em mim: "
     "eu NÃO sei agora - se perguntarem, diga isso."
 )
 
@@ -150,10 +150,10 @@ class ControleSistema:
         if not any(linha.strip() for linha in corpo):
             return SEM_AUTOPERCEPCAO
         idade_min = int((self._agora() - self._inventario_em) // 60)
-        cabeca = f"O QUE EU MEDI DE MIM (no Raspberry, ha {idade_min} min"
+        cabeca = f"O QUE EU MEDI DE MIM (no Raspberry, há {idade_min} min"
         if idade_min * 60 >= INVENTARIO_ANTIGO_S:
-            cabeca += " - medição ANTIGA, pode ter mudado; diga que e de antes"
-        cabeca += "; o que não esta aqui eu não medi):"
+            cabeca += " - medição ANTIGA, pode ter mudado; diga que é de antes"
+        cabeca += "; o que não está aqui eu não medi):"
         return "\n".join([cabeca, *(linha for linha in corpo if linha.strip())])
 
     async def executar(self, acao: str) -> str:

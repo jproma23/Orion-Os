@@ -364,7 +364,7 @@ class PuxarConversa:
         try:
             frase = await asyncio.wait_for(
                 self._compor(
-                    f"Você vai puxar conversa com {quem}, que esta perto de você "
+                    f"Você vai puxar conversa com {quem}, que está perto de você "
                     f"faz um tempo, em silêncio. Ninguém te chamou.{fato}\n"
                     f"O que fazer: {motivo.pedido}.\n"
                     f"{humor + chr(10) if humor else ''}"
