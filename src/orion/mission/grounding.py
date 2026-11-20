@@ -567,6 +567,7 @@ def montar_contexto(
     sentidos: str | None = None,
     diario_ilegivel: bool = False,
     tempo: str | None = None,
+    espaco: str | None = None,
 ) -> str:
     """Junta tudo num bloco pronto para colar no prompt de sistema."""
     partes = [
@@ -579,6 +580,8 @@ def montar_contexto(
         # conversa de ontem) so tem sentido sabendo que dia e que horas sao.
         *([tempo] if tempo else []),
         bloco_corpo(retrato, limiar_obstaculo_cm),
+        # o comodo (pelo que a camera ve) junto do corpo: e o "onde" dele
+        *([espaco] if espaco else []),
         # Logo depois do corpo: o que ele sente so vale se o sentido esta vivo.
         *([sentidos] if sentidos else []),
         bloco_pessoas(retrato, familia),

@@ -890,6 +890,13 @@ class MissionPlanner:
 
         contexto.update(memoria)
 
+        # ONDE ESTOU (19/11): o comodo pelo que a camera ve - ou "nao sei".
+        if (lugares := getattr(self, "_lugares", None)) is not None:
+            try:
+                contexto["espaco"] = lugares.bloco()
+            except Exception:
+                logger.debug("falha ao ler o lugar", exc_info=True)
+
         # O AGORA (19/11): data por extenso com ano, hora, periodo do dia, ha
         # quanto tempo esta ligado e ha quanto foi a ultima conversa. Calculado
         # aqui, nunca falha: e relogio, nao rede.
@@ -1353,6 +1360,12 @@ class MissionPlanner:
                 # veio, mesmo sem vocabulario de "pedido" - o filtro de
                 # narracao a trocaria pela frase pronta.
                 return falado or acao.resposta
+            elif acao.entrega == "lugar":
+                # SAI AQUI: o que ele guardou (ou por que nao conseguiu) e a
+                # resposta, e nao a frase que o modelo escreveu antes de saber.
+                if getattr(self, "_lugares", None) is None:
+                    raise _SemCaminho("sem reconhecimento de lugares")
+                return await self._lugares.aprender(argumento)
             elif acao.entrega == "sistema":
                 # A resposta e o que de fato foi pedido ao Pi, e nao a frase do
                 # modelo. Aplicar nao existe aqui (so no Pi, por SSH).
@@ -1602,6 +1615,10 @@ class MissionPlanner:
         ultima = quando_local(conversas[-1].get("timestamp")) if conversas else None
         nome = (contexto.get("pessoa") or {}).get("nome")
         return bloco_tempo(self._agora_local(), self._ligado_em, ultima, nome)
+
+    def registrar_lugares(self, lugares) -> None:
+        """Onde estou, pelo que a camera ve (orion/mission/lugares.py, 19/11)."""
+        self._lugares = lugares
 
     def registrar_ultimo_movimento(self, ler) -> None:
         """`ler()` -> o ultimo movimento conferido (CorpoAgora.ultimo_conferido)."""

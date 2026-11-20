@@ -229,7 +229,10 @@ GATILHOS_COM_ASSUNTO: dict[str, tuple[str, ...]] = {
 #: aviso") sobre um recado que ninguem vai receber. O modulo de recados nasceu
 #: justamente de uma promessa dessas. Sem modelo, e melhor dizer que nao
 #: consegue agora.
-SEM_GATILHO_DE_PROPOSITO = frozenset({"deixar_recado", "guardar_conhecimento"})
+#:
+#: `nomear_lugar` (19/11) pelo mesmo motivo: "aqui e o Joao Paulo" apresenta
+#: uma PESSOA, e um gatilho "aqui e o" guardaria um comodo chamado Joao Paulo.
+SEM_GATILHO_DE_PROPOSITO = frozenset({"deixar_recado", "guardar_conhecimento", "nomear_lugar"})
 
 #: Palavras que ANULAM o comando quando aparecem logo antes dele. "nao acende
 #: a luz" nao pode acender a luz - e a frase existe, ninguem so pede o que

@@ -87,7 +87,7 @@ SEPARADOR_ARGUMENTO = "|"
 #: e a acao nao faria nada, sem erro nenhum - a falha silenciosa de sempre.
 ENTREGAS = frozenset(
     {"hardware", "cabeca", "recado", "conhecimento", "internet", "navegacao", "midia",
-     "expressao", "sistema"}
+     "expressao", "sistema", "lugar"}
 )
 
 #: O que se diz -> a cara que o rosto desenha (rosto_estado.EXPRESSOES_PEDIDAS).
@@ -305,6 +305,22 @@ _CATALOGO: tuple[AcaoFalada, ...] = (
     # Dono: "quando mandar ele ficar bravo ou feliz ele deve expressar
     # emotivamente", "triste e etc". O rosto mostra por alguns segundos, e a
     # fala dele (escrita pela IA) vem no mesmo tom.
+    # ---- O LUGAR (2026-11-19, consciencia - espaco) ------------------------
+    # "Atom, aqui e a cozinha": os objetos que a camera ve agora viram a
+    # assinatura do comodo (orion/mission/lugares.py). Sem gatilho local de
+    # proposito: "aqui e o Joao Paulo" apresenta uma PESSOA - quem separa e a IA.
+    AcaoFalada(
+        nome="nomear_lugar",
+        descricao=(
+            "guardar o NOME do comodo onde voce esta, quando disserem que lugar e este "
+            "(\"aqui e a cozinha\", \"este e o quarto do Kamal\"). Escreva o nome do lugar "
+            "depois do nome da acao. Nao use para apresentar pessoas"
+        ),
+        entrega="lugar",
+        precisa_argumento=True,
+        argumento_em_duas_partes=False,
+        resposta="Guardei o nome deste lugar.",
+    ),
     AcaoFalada(
         nome="fazer_cara",
         descricao=(

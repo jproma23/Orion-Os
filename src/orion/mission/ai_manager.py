@@ -466,6 +466,7 @@ class AiManager:
             observacoes=contexto.get("observacoes"),
             diario_ilegivel=bool(contexto.get("diario_ilegivel")),
             tempo=contexto.get("tempo"),
+            espaco=contexto.get("espaco"),
             conversas_recentes=contexto.get("conversas_recentes"),
             visao_agora=contexto.get("visao_agora"),
             sentidos=contexto.get("sentidos"),

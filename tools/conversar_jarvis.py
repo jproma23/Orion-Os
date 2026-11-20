@@ -66,6 +66,7 @@ from orion.mission.decisao_estrategica import PonteDecisao  # noqa: E402
 from orion.mission.diario import DiarioObservacoes  # noqa: E402
 from orion.mission.humor import SEM_HUMOR, Humor  # noqa: E402
 from orion.mission.iniciativa import PuxarConversa  # noqa: E402
+from orion.mission.lugares import Lugares  # noqa: E402
 from orion.mission.humor import acompanhar as acompanhar_humor  # noqa: E402
 from orion.mission.internet import ConsultaInternet  # noqa: E402
 from orion.mission.midia import ControleMidia  # noqa: E402
@@ -921,6 +922,13 @@ async def principal() -> None:
         falar=voz.falar,
         horario_silencio=tuple(silencio_da_casa) if silencio_da_casa else None,
     )
+    # ONDE ESTOU (consciencia - espaco, 19/11): o comodo pelo que a camera ve;
+    # os lugares ensinados ("aqui e a cozinha") moram na tabela `ambientes` do Pi.
+    lugares = Lugares(
+        bus, (config.bruto().get("lugares") or None), memoria=MemoryClient(comm)
+    )
+    disparar(lugares.carregar(), "lugares_carregar")
+    planner.registrar_lugares(lugares)
     # A fala contra a medida (consciencia nivel 2, 19/11): "virei 90 graus" com
     # a bussola medindo 25 vira a correcao, dita no lugar.
     planner.registrar_ultimo_movimento(corpo_agora.ultimo_conferido)

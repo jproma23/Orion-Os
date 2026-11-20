@@ -549,6 +549,10 @@ def _descrever(registro: dict[str, Any]) -> str:
         return f"vi um objeto da classe '{dados.get('classe', '?')}' pela câmera"
     if tipo == TIPO_PEDIDO_OUVIDO:
         return f"me pediram: \"{dados.get('texto', '?')}\""
+    if tipo == "lugar":  # orion/mission/lugares.py (espaco, 19/11)
+        from orion.mission.lugares import no_ou_na
+
+        return f"estive {no_ou_na(str(dados.get('nome', '?')))}"
     return str(tipo)
 
 
