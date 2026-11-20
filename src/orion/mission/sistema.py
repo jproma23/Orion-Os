@@ -31,6 +31,19 @@ logger = logging.getLogger("orion.mission.sistema")
 
 COMANDO_CONSERTO = "autocura.escrever_conserto"
 
+#: O Pi manda o inventario a cada 5 min (autocura/servico.py). Mais velho que
+#: isto, a medicao vai ao prompt marcada como antiga: temperatura e o que esta
+#: plugado mudam, e um numero velho dito como de agora e invencao com data.
+INVENTARIO_ANTIGO_S = 15 * 60
+
+#: Sem nenhuma medicao, a conversa recebe ISTO - e nao silencio. Campo
+#: ausente convida o modelo a chutar (grounding.py, medido em 19/07).
+SEM_AUTOPERCEPCAO = (
+    "O QUE EU MEDI DE MIM: ainda nao recebi a medicao dos meus sistemas. "
+    "Temperatura, memoria, versao do codigo e o que esta plugado em mim: "
+    "eu NAO sei agora - se perguntarem, diga isso."
+)
+
 #: acao falada -> (topico pedido ao Pi, o que ele diz na hora)
 PEDIDOS = {
     "inventario": ("sistema.inventario_pedido", "Vou olhar meus sistemas por dentro."),
@@ -89,8 +102,11 @@ class ControleSistema:
         falar: Callable[[str], Awaitable[None]],
         horario_silencio: tuple[int, int] | None = (22, 7),
         relogio: Callable[[], time.struct_time] = time.localtime,
+        agora: Callable[[], float] = time.monotonic,
     ) -> None:
         self._pedir_ao_pi = pedir_ao_pi
+        self._agora = agora
+        self._inventario_em = float("-inf")
         self._falar = falar
         self._silencio = horario_silencio
         self._relogio = relogio
@@ -118,8 +134,27 @@ class ControleSistema:
     async def _ao_inventario(self, evento: Evento) -> None:
         dados = evento.dados or {}
         self.ultimo_inventario = str(dados.get("texto") or "")
+        self._inventario_em = self._agora()
         if dados.get("pedido") and self.ultimo_inventario:
             await self._falar(_resumo_falado(self.ultimo_inventario))
+
+    def autopercepcao(self) -> str:
+        """O que ele MEDIU de si, para o prompt da conversa (consciencia, nivel 1).
+
+        Ate 19/11 o inventario chegava aqui a cada 5 min e so era usado quando
+        pediam "ver os meus sistemas": no resto da conversa, o que o robo
+        "sabia" de si era a lista fixa do prompt. Agora vai junto, com a idade
+        da medicao - e, sem medicao, com o "nao sei" escrito.
+        """
+        corpo = self.ultimo_inventario.splitlines()[1:]
+        if not any(linha.strip() for linha in corpo):
+            return SEM_AUTOPERCEPCAO
+        idade_min = int((self._agora() - self._inventario_em) // 60)
+        cabeca = f"O QUE EU MEDI DE MIM (no Raspberry, ha {idade_min} min"
+        if idade_min * 60 >= INVENTARIO_ANTIGO_S:
+            cabeca += " - medicao ANTIGA, pode ter mudado; diga que e de antes"
+        cabeca += "; o que nao esta aqui eu nao medi):"
+        return "\n".join([cabeca, *(linha for linha in corpo if linha.strip())])
 
     async def executar(self, acao: str) -> str:
         """As acoes faladas de entrega "sistema". Devolve o que ele FALA agora."""

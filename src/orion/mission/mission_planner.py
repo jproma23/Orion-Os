@@ -857,6 +857,15 @@ class MissionPlanner:
             except Exception:
                 logger.debug("falha ao ler o humor", exc_info=True)
 
+        # O QUE ELE MEDIU DE SI (2026-11-19, consciencia nivel 1): o inventario
+        # do Pi, com a idade. Sem medicao vem o "nao sei" - nunca levanta.
+        if (ler_autopercepcao := getattr(self, "_ler_autopercepcao", None)) is not None:
+            try:
+                if bloco := ler_autopercepcao():
+                    contexto["autopercepcao"] = bloco
+            except Exception:
+                logger.debug("falha ao ler a autopercepcao", exc_info=True)
+
         # O AUTODIAGNOSTICO VAI JUNTO (2026-11-15): com a camera cega por
         # 13 h a IA conversava, andava e seguia sem saber. Nunca levanta.
         painel = getattr(self, "_sentidos", None)
@@ -1509,6 +1518,10 @@ class MissionPlanner:
         (o RetratoDoMundo de la) ou None quando nao ha leitura.
         """
         self._ler_retrato = ler_retrato
+
+    def registrar_autopercepcao(self, ler) -> None:
+        """O que o robo MEDIU de si (`ControleSistema.autopercepcao`, 19/11)."""
+        self._ler_autopercepcao = ler
 
     def registrar_sentidos(self, painel) -> None:
         """O painel dos sentidos (orion/mission/sentidos.py, 2026-11-15)."""

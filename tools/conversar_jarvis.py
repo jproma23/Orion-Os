@@ -895,6 +895,8 @@ async def principal() -> None:
         falar=voz.falar,
         horario_silencio=tuple(silencio_da_casa) if silencio_da_casa else None,
     )
+    # O que ele mediu de si vai a cada conversa (consciencia nivel 1, 19/11)
+    planner.registrar_autopercepcao(sistema["controle"].autopercepcao)
 
     # CHAT POR TEXTO (2026-08-03), pedido do dono: "vai q estou em outro lugar
     # e quero mandar ele ir na cozinha". A caixa de texto da aba Conversa (no

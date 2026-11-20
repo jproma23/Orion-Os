@@ -484,6 +484,10 @@ class AiManager:
         if experiencias := (contexto.get("experiencias") or "").strip():
             partes.append(experiencias)
 
+        # O QUE ELE MEDIU DE SI (2026-11-19): ver ControleSistema.autopercepcao.
+        if autopercepcao := (contexto.get("autopercepcao") or "").strip():
+            partes.append(autopercepcao)
+
         # O HUMOR (2026-11-15): uma linha, com a causa - ver mission/humor.py.
         if humor := (contexto.get("humor") or "").strip():
             partes.append(humor)
