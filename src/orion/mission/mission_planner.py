@@ -46,7 +46,12 @@ from orion.mission.comando_local import pediu_de_fato as _pediu_de_fato
 from orion.mission.comando_local import pediu_para_guardar as _pediu_para_guardar
 from orion.mission.corpo_agora import contradiz as _contradiz
 from orion.mission.diario import assunto_lembrado, dia_lembrado
-from orion.mission.grounding import DIARIO_ILEGIVEL, bloco_assunto
+from orion.mission.grounding import (
+    DIARIO_ILEGIVEL,
+    bloco_assunto,
+    bloco_tempo,
+    quando_local,
+)
 from orion.mission.extrator_fatos import ExtratorFatos
 from orion.mission.grounding import bloco_lembranca
 from orion.mission.memory_client import MemoryClient
@@ -550,6 +555,9 @@ class MissionPlanner:
         self._diario = diario
         #: o "hoje" de quem pergunta "e ontem?" - trocavel nos testes
         self._hoje: Callable[[], date] = date.today
+        #: o relogio do AGORA no prompt (noção de tempo, 19/11) - trocavel nos testes
+        self._agora_local: Callable[[], datetime] = datetime.now
+        self._ligado_em = datetime.now()
         #: Quem sao as pessoas da casa e o que elas sao PARA ELE - vem da secao
         #: `familia` do orion.yaml (Joao Paulo e o criador, Kamal e como um
         #: irmao de 3 anos, Marah e como uma mae cuidadora).
@@ -881,6 +889,14 @@ class MissionPlanner:
             contexto["familia"] = self._familia
 
         contexto.update(memoria)
+
+        # O AGORA (19/11): data por extenso com ano, hora, periodo do dia, ha
+        # quanto tempo esta ligado e ha quanto foi a ultima conversa. Calculado
+        # aqui, nunca falha: e relogio, nao rede.
+        try:
+            contexto["tempo"] = self._bloco_tempo(contexto)
+        except Exception:
+            logger.debug("falha ao montar o AGORA", exc_info=True)
 
         # As observacoes entram SEMPRE que houver diario, mesmo vazias: a
         # lista vazia e o que o grounding transforma em "nao tenho NENHUM
@@ -1578,6 +1594,14 @@ class MissionPlanner:
         (o RetratoDoMundo de la) ou None quando nao ha leitura.
         """
         self._ler_retrato = ler_retrato
+
+    def _bloco_tempo(self, contexto: dict) -> str:
+        conversas = contexto.get("conversas_recentes") or []
+        # a lista vem em ordem cronologica: a ultima e a mais recente (a fala
+        # de AGORA so e gravada depois da resposta, entao nao esta aqui)
+        ultima = quando_local(conversas[-1].get("timestamp")) if conversas else None
+        nome = (contexto.get("pessoa") or {}).get("nome")
+        return bloco_tempo(self._agora_local(), self._ligado_em, ultima, nome)
 
     def registrar_ultimo_movimento(self, ler) -> None:
         """`ler()` -> o ultimo movimento conferido (CorpoAgora.ultimo_conferido)."""

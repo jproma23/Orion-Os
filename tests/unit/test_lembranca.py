@@ -80,7 +80,7 @@ def test_frase_sem_dia_anterior_nao_vira_lembranca(frase):
 
 def test_sem_registro_ele_diz_que_nao_se_lembra():
     bloco = bloco_lembranca({"dia": date(2026, 11, 18), "ok": True}, HOJE)
-    assert bloco.startswith("O QUE EU REGISTREI ONTEM (quarta, 18/11):")
+    assert bloco.startswith("O QUE EU REGISTREI ONTEM (quarta, 18/11/2026):")
     assert "não tenho NENHUM registro" in bloco and "não crie uma lembrança" in bloco
 
 
@@ -98,7 +98,7 @@ def test_com_registro_ele_lembra_e_avisa_que_e_tudo():
         "conversas": [{"quando": "09:12", "o_que": 'me disseram: "bom dia"'}],
     }
     bloco = bloco_lembranca(lembranca, HOJE)
-    assert "HÁ 7 DIAS (quinta, 12/11)" in bloco
+    assert "HÁ 7 DIAS (quinta, 12/11/2026)" in bloco
     assert "às 09:10: vi Kamal" in bloco and 'me disseram: "bom dia"' in bloco
     assert "isto é TUDO" in bloco
 
@@ -192,7 +192,7 @@ async def test_ontem_atravessa_o_link_ate_o_banco_do_pi_e_volta(tmp_path):
     planner._hoje = lambda: HOJE
     contexto = await planner._consultar_contexto(None, "quem você viu ontem?")
 
-    assert "O QUE EU REGISTREI ONTEM (quarta, 18/11):" in contexto["lembranca"]
+    assert "O QUE EU REGISTREI ONTEM (quarta, 18/11/2026):" in contexto["lembranca"]
     assert "vi Mara" in contexto["lembranca"] and "Kamal" not in contexto["lembranca"]
 
     sem_dia = await planner._consultar_contexto(None, "quem você viu?")
@@ -307,7 +307,7 @@ async def test_so_lembra_o_que_tem_a_palavra_e_o_mais_casado_vem_primeiro():
         'me disseram: "gosto do Optimus Prime"',  # 2 palavras, mesmo sendo de ontem
         'eu disse: "O Optimus é o líder."',
     ]
-    assert lembranca["achados"][0]["quando"] == "18/11 às 20:00"
+    assert lembranca["achados"][0]["quando"] == "18/11/2026 às 20:00"
 
 
 @pytest.mark.asyncio
@@ -327,9 +327,9 @@ def test_bloco_do_assunto_nos_tres_casos():
     assert "NÃO CONSEGUI LER" in bloco_assunto({"palavras": ["optimus"], "ok": False})
     achou = bloco_assunto({
         "palavras": ["optimus"], "ok": True,
-        "achados": [{"quando": "18/11 às 20:00", "o_que": 'me disseram: "Optimus"'}],
+        "achados": [{"quando": "18/11/2026 às 20:00", "o_que": 'me disseram: "Optimus"'}],
     })
-    assert "em 18/11 às 20:00" in achou and "confira se algum destes é MESMO" in achou
+    assert "em 18/11/2026 às 20:00" in achou and "confira se algum destes é MESMO" in achou
 
 
 @pytest.mark.asyncio
@@ -359,7 +359,7 @@ async def test_assunto_atravessa_o_link_ate_o_banco_do_pi(tmp_path):
     planner = MissionPlanner(ai_manager=None, diario=DiarioObservacoes(bus_nb, MemoryClient(nb)))
     planner._hoje = lambda: HOJE
     contexto = await planner._consultar_contexto(None, "você lembra quando falamos do Optimus?")
-    assert "em 10/11 às 18:00" in contexto["lembranca"]
+    assert "em 10/11/2026 às 18:00" in contexto["lembranca"]
     assert "Kamal adora o Optimus" in contexto["lembranca"]
 
     # "%" e curinga do LIKE: escapado, "50%" nao acha "50 reais"

@@ -378,7 +378,7 @@ class DiarioObservacoes:
         # mais palavras casadas primeiro; no empate, o mais recente
         candidatos.sort(key=lambda c: (c[0], c[1]), reverse=True)
         lembranca["achados"] = [
-            {"quando": quando.strftime("%d/%m às %H:%M"), "o_que": frase}
+            {"quando": quando.strftime("%d/%m/%Y às %H:%M"), "o_que": frase}
             for _, quando, frase in candidatos[:MAX_LEMBRANCAS_DIA]
         ]
         return lembranca

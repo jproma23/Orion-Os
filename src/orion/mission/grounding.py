@@ -16,6 +16,7 @@ gerado sem depender do Ollama.
 """
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 
 # Frase usada para marcar ausência de dado. Fica igual em todo lugar de
@@ -255,6 +256,112 @@ def bloco_pessoas(retrato: dict[str, Any] | None, familia: list[str] | None) -> 
 
 
 _NOMES_DOS_DIAS = ("segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo")
+_MESES = (
+    "janeiro", "fevereiro", "março", "abril", "maio", "junho",
+    "julho", "agosto", "setembro", "outubro", "novembro", "dezembro",
+)
+
+
+def periodo_do_dia(hora: int) -> str:
+    if hora < 6:
+        return "madrugada"
+    if hora < 12:
+        return "manhã"
+    if hora < 18:
+        return "tarde"
+    return "noite"
+
+
+def duracao(segundos: float) -> str:
+    """Quanto tempo, em português de gente: "10 min", "3 h", "2 dias"."""
+    s = max(0.0, segundos)
+    if s < 120:
+        return "menos de 2 min"
+    if s < 3600:
+        return f"{round(s / 60)} min"
+    if s < 86400:
+        return f"{round(s / 3600)} h"
+    dias = s / 86400
+    if dias < 14:
+        return f"{round(dias)} dias" if round(dias) > 1 else "1 dia"
+    if dias < 60:
+        return f"{round(dias / 7)} semanas"
+    return f"{round(dias / 30)} meses"
+
+
+def ha_quanto(segundos: float) -> str:
+    """Tempo passado: "agora há pouco", "há 10 min", "há 3 h", "há 2 dias"."""
+    return "agora há pouco" if segundos < 120 else f"há {duracao(segundos)}"
+
+
+def ha_quantos_dias(agora: datetime, antes: datetime) -> str:
+    """Pelo CALENDÁRIO, como gente fala: "hoje, há 3 h", "ontem", "anteontem"."""
+    dias = (agora.date() - antes.date()).days
+    if dias <= 0:
+        return f"hoje, {ha_quanto((agora - antes).total_seconds())}"
+    if dias == 1:
+        return "ontem"
+    if dias == 2:
+        return "anteontem"
+    return ha_quanto((agora - antes).total_seconds())
+
+
+def quando_local(valor: Any) -> datetime | None:
+    """ISO do banco (UTC) -> hora LOCAL sem fuso, ou None."""
+    if not isinstance(valor, str):
+        return None
+    try:
+        quando = datetime.fromisoformat(valor)
+    except ValueError:
+        return None
+    return quando.astimezone().replace(tzinfo=None) if quando.tzinfo else quando
+
+
+def data_por_extenso(quando: datetime) -> str:
+    return (
+        f"{_NOMES_DOS_DIAS[quando.weekday()]}-feira"
+        if quando.weekday() < 5
+        else _NOMES_DOS_DIAS[quando.weekday()]
+    ) + f", {quando.day} de {_MESES[quando.month - 1]} de {quando.year}"
+
+
+def bloco_tempo(
+    agora: datetime,
+    ligado_desde: datetime | None = None,
+    ultima_conversa: datetime | None = None,
+    com_quem: str | None = None,
+) -> str:
+    """O AGORA (consciencia, noção de tempo - 19/11).
+
+    Até aqui o modelo não sabia que dia nem que horas eram (o próprio planner
+    anota: "o modelo não sabe que horas são"). O diário dizia "às 09:12 vi o
+    Bruno" e a IA não sabia se eram 09:15 ou 22:00; não sabia se era manhã
+    para dizer bom dia, nem há quanto tempo não via alguém.
+    """
+    linhas = [
+        f"- hoje é {data_por_extenso(agora)} ({agora:%d/%m/%Y}); agora são "
+        f"{agora:%H:%M}, {periodo_do_dia(agora.hour)}"
+    ]
+    # Instante no futuro = relogio errado (ou dado errado): a linha sai, em
+    # vez de virar "ligado ha -3 h" ou "a ultima conversa foi amanha".
+    if ligado_desde is not None and ligado_desde <= agora:
+        linhas.append(
+            f"- estou ligado desde {ligado_desde:%d/%m/%Y %H:%M} "
+            f"({duracao((agora - ligado_desde).total_seconds())})"
+        )
+    if ultima_conversa is not None and ultima_conversa <= agora:
+        quem = f"com {com_quem}" if com_quem else "comigo"
+        linhas.append(
+            f"- a última conversa {quem} foi {ha_quantos_dias(agora, ultima_conversa)}"
+            f" ({ultima_conversa:%d/%m/%Y %H:%M})"
+        )
+    else:
+        linhas.append(
+            "- não tenho registro de conversa anterior"
+            + (f" com {com_quem}" if com_quem else "")
+            + ": não diga que se lembra de uma"
+        )
+    return "AGORA (relógio do sistema):\n" + "\n".join(linhas)
 
 
 def bloco_lembranca(lembranca: dict[str, Any], hoje: Any) -> str:
@@ -267,7 +374,7 @@ def bloco_lembranca(lembranca: dict[str, Any], hoje: Any) -> str:
     dia = lembranca["dia"]
     atras = (hoje - dia).days
     nome = {1: "ONTEM", 2: "ANTEONTEM"}.get(atras, f"HÁ {atras} DIAS")
-    cabeca = f"O QUE EU REGISTREI {nome} ({_NOMES_DOS_DIAS[dia.weekday()]}, {dia:%d/%m}):"
+    cabeca = f"O QUE EU REGISTREI {nome} ({_NOMES_DOS_DIAS[dia.weekday()]}, {dia:%d/%m/%Y}):"
     if not lembranca.get("ok", True):
         return (
             f"{cabeca}\n- NÃO CONSEGUI LER minhas lembranças desse dia agora (a memória "
@@ -459,6 +566,7 @@ def montar_contexto(
     limiar_obstaculo_cm: float = LIMIAR_OBSTACULO_CM,
     sentidos: str | None = None,
     diario_ilegivel: bool = False,
+    tempo: str | None = None,
 ) -> str:
     """Junta tudo num bloco pronto para colar no prompt de sistema."""
     partes = [
@@ -467,6 +575,9 @@ def montar_contexto(
         # faço agora?" - saber quem é e para que serve muda a resposta mais do
         # que qualquer número que venha depois.
         DISPOSICAO,
+        # O AGORA logo depois de quem sou: todo o resto (o diario de hoje, a
+        # conversa de ontem) so tem sentido sabendo que dia e que horas sao.
+        *([tempo] if tempo else []),
         bloco_corpo(retrato, limiar_obstaculo_cm),
         # Logo depois do corpo: o que ele sente so vale se o sentido esta vivo.
         *([sentidos] if sentidos else []),
@@ -481,10 +592,14 @@ def montar_contexto(
         partes.append(bloco_visao_agora(visao_agora))
 
     if conversas_recentes:
-        historico = "\n".join(
-            f"- {c.get('papel', '?')}: {c.get('texto', '')}"
-            for c in conversas_recentes[-5:]
-        )
+        def _linha(c: dict[str, Any]) -> str:
+            # com DIA, MES e ANO (19/11): "ontem voce disse" so e verdade se a
+            # IA souber de quando e cada fala
+            quando = quando_local(c.get("timestamp"))
+            data = f"({quando:%d/%m/%Y %H:%M}) " if quando else ""
+            return f"- {data}{c.get('papel', '?')}: {c.get('texto', '')}"
+
+        historico = "\n".join(_linha(c) for c in conversas_recentes[-5:])
         partes.append("CONVERSA RECENTE:\n" + historico)
 
     partes.append(REGRA_ANTI_INVENCAO)
