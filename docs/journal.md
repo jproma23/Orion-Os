@@ -9859,3 +9859,12 @@ Pedido do dono: *"agora quero implantar nele a consciência"*, primeiro o Nível
 - **Erro meu, corrigido:** disse ao dono que `decisao_estrategica.py` não era órfão, porque conferi só quem ASSINA. Ninguém ENVIA o `mission.decidir`, e o parecer externo estava certo nesse ponto.
 - **Números:** 39 testes na lembrança e 14 na reflexão; 252 passam nos vizinhos. Cada proteção foi desligada e o teste dela falhou. Lint sem aviso novo.
 
+**Contradição (`1898752`):**
+- A fala é conferida contra a medida: "Pronto, virei 90 graus!" com a bússola medindo 25 sai como "Corrigindo o que eu ia dizer: conferi, e pedi 90 graus para a esquerda e a bússola mediu 25".
+- Só no caso certo: afirmação no passado, sem negação, da mesma espécie, e nunca na resposta que manda o movimento nem com um movimento a caminho.
+- 16 testes; 262 passam nos vizinhos.
+- Duas provas inversas mostraram testes que não provavam nada:
+  - um não tinha um movimento anterior conferido;
+  - o outro não tinha corpo para executar a ação, e a fala nunca chegava ao filtro.
+- Os dois foram refeitos.
+

@@ -81,7 +81,11 @@ O que faltava de verdade:
 
 ## O que falta para fechar o N2
 
-- **Reconhecer contradição:** quando o que ele vai dizer contraria o que mediu (ex.: "andei 30 cm" com o LiDAR dizendo 0). Hoje o bloco do último movimento vai ao prompt, mas nada confere a fala.
+- ~~Reconhecer contradição~~ **feito em 19/11 (`1898752`):**
+  - `corpo_agora.contradiz(frase, ultimo)` troca a frase que AFIRMA no passado um movimento ("virei", "andei", "calibrei") quando a medida da mesma espécie não foi "funcionou". Se falhou, ele diz "conferi, e pedi 90 e a bússola mediu 25". Se não deu para medir, diz "não sei se deu certo".
+  - **Não confere:** a resposta que MANDA o movimento (a medida dela ainda não existe), um movimento ainda a caminho, a negação ("não virei") e a intenção ("vou virar", "virando").
+  - Por frases, a primeira que contradiz vira a correção, e as seguintes que contradizem são caladas, para ele não se desdizer na mesma resposta.
+  - **Duas provas inversas passaram com a proteção desligada** (testes que não provavam nada) e foram refeitas. Agora as quatro falham quando desligadas.
 - **Medir no robô** a tabela "Como se prova", mais duas linhas novas:
   - "lembra quando falamos do X?", com um assunto que existe e um que não existe;
   - mandar virar 90° à esquerda 3 vezes e perguntar "como você está virando?". Deve citar a falha com o número.
