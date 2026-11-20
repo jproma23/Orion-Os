@@ -69,5 +69,19 @@ O que faltava de verdade:
 ## Fora daqui (próximos passos do N2, em ordem)
 
 1. ~~O hoje tinha o mesmo buraco~~ **feito em 19/11:** com a memória fora do ar, `observacoes_de_hoje` dizia "nada aconteceu hoje" (lista vazia). Agora a conversa pede com `levantar_se_falhar=True`, e o bloco diz "não consegui ler meu diário". Quem não pede (iniciativa, saudação) continua recebendo lista vazia, como antes.
-2. **"Lembra quando...?" sem data:** buscar a lembrança por assunto (FTS5, que já existe no `saber.db`), não por dia.
-3. **Reflexão:** depois de cada ação falada com desfecho medido (`corpo_agora.conferir`), guardar o que deu certo ou errado como experiência. Hoje só a navegação do Pi grava experiência.
+2. ~~"Lembra quando...?" sem data~~ **feito em 19/11:**
+   - `recall(contem=)` casa QUALQUER palavra, sem acento nas duas pontas: uma função `sem_acento` é registrada no SQLite, porque o LIKE não ignora acento. `%` e `_` são escapados.
+   - `assunto_lembrado` só pega PERGUNTA ("você lembra quando...?"). "Lembra que..." e "lembra disso" continuam sendo ordem de guardar, e "me lembra de..." é pedido de aviso.
+   - O Notebook ordena pelo número de palavras casadas e confere de novo, porque um Pi velho ignora o `contem`.
+3. ~~Reflexão~~ **feito em 19/11:**
+   - **Achado ao começar:** a conferência de movimento (`CorpoAgora.conferir`) só estava ligada no `ModuloMissao`, que **não é o processo que roda** (o Notebook roda `tools/conversar_jarvis.py`). Em produção, nenhum movimento falado era medido. É mais um código órfão.
+   - Agora o `conversar_jarvis` confere. O desfecho MEDIDO entra na tabela `experiencias` do Pi: andou ou girou entre 60% e 140% do pedido, e do lado certo, conta como funcionou. Sem medida (bússola sem calibrar, LiDAR sem eco), **não grava**.
+   - O `lembrar()` do Pi devolve as experiências contadas à conversa e à IA estratégica: o giro à esquerda que vira 25° aparece como "virar_esquerda: falhou 3 de 3".
+   - **Custo, a conferir no robô:** uma leitura HTTP do `/estado` do Pi ANTES de cada movimento falado (até 1,5 s se o Pi estiver lento) e a espera em segundo plano até o robô parar.
+
+## O que falta para fechar o N2
+
+- **Reconhecer contradição:** quando o que ele vai dizer contraria o que mediu (ex.: "andei 30 cm" com o LiDAR dizendo 0). Hoje o bloco do último movimento vai ao prompt, mas nada confere a fala.
+- **Medir no robô** a tabela "Como se prova", mais duas linhas novas:
+  - "lembra quando falamos do X?", com um assunto que existe e um que não existe;
+  - mandar virar 90° à esquerda 3 vezes e perguntar "como você está virando?". Deve citar a falha com o número.

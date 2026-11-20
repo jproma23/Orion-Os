@@ -9848,3 +9848,14 @@ Pedido do dono: *"agora quero implantar nele a consciência"*, primeiro o Nível
 - Conferidos falhando com cada proteção desligada: Pi que ignora o período, Notebook que não confere a data, falha virando "nada aconteceu" (no outro dia e no hoje).
 - Lint sem aviso novo.
 - Um erro meu no teste: escrevi que 17/11/2026 era quarta. O código acertou e o teste errou.
+
+**Depois, no mesmo dia (N2 continuação, `befe73f` e `5fec6f6`):**
+- **"Você lembra quando...?":** busca pelo assunto, em qualquer dia.
+  - O SQLite ganhou uma função `sem_acento`. A primeira versão mandava as duas formas da palavra e só servia um dos sentidos: "musica" não achava "música".
+  - **A prova inversa pegou isso:** desliguei as duas formas e o teste continuou verde, porque usava banco falso. Refeito com banco de verdade.
+- **Reflexão:** a conferência de movimento estava ligada só no `ModuloMissao`, que não roda. Em produção, nenhum movimento falado era medido.
+  - Ligada no `conversar_jarvis`. O desfecho medido vira experiência no Pi e volta contado à conversa.
+  - O giro à esquerda de 90° que vira 25° (dono, 17/11) passa a ser "falhou 3 de 3", e o robô fica sabendo.
+- **Erro meu, corrigido:** disse ao dono que `decisao_estrategica.py` não era órfão, porque conferi só quem ASSINA. Ninguém ENVIA o `mission.decidir`, e o parecer externo estava certo nesse ponto.
+- **Números:** 39 testes na lembrança e 14 na reflexão; 252 passam nos vizinhos. Cada proteção foi desligada e o teste dela falhou. Lint sem aviso novo.
+
