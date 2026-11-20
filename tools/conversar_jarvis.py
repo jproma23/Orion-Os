@@ -57,6 +57,7 @@ from orion.kernel.event_bus import EventBus  # noqa: E402
 from orion.mission.ai_manager import AiManager  # noqa: E402
 from orion.mission.alivio_carga import AlivioCarga  # noqa: E402
 from orion.mission.conselheiro_comportamento import ConselheiroComportamento  # noqa: E402
+from orion.mission.corpo_agora import CorpoAgora  # noqa: E402
 from orion.mission.conselho_protocolo import (  # noqa: E402
     TOPICO_RESPOSTA,
     AtendenteConselhoIA,
@@ -546,6 +547,17 @@ async def principal() -> None:
     # o payload leva o ACUMULADO, entao mensagem perdida nao vira giro perdido.
     bus.subscribe("vision.giro_visual", _repassar_ao_pi)
 
+    async def _guardar_experiencia(dados: dict) -> None:
+        """A reflexao (consciencia nivel 2): o desfecho MEDIDO vai a tabela
+        `experiencias` do Pi, e o `lembrar()` de la o devolve contado a esta
+        conversa e a IA estrategica ("virar_esquerda: falhou 4 de 4")."""
+        await MemoryClient(comm).remember("experiencias", dados)
+
+    corpo_agora = CorpoAgora(
+        f"http://{conf_raspberry['host']}:{conf_raspberry.get('webui_port', 8080)}/estado",
+        ao_conferir=_guardar_experiencia,
+    )
+
     async def enviar_comando_hardware(comando: str, parametros: dict | None = None) -> None:
         """Manda um COMMAND ao corpo pela cadeia TCP->serial e aguarda o ACK.
 
@@ -556,7 +568,18 @@ async def principal() -> None:
         corpo falso que aceitava qualquer coisa.
         """
         assert comm is not None
-        await comm.send("hardware_core", {"comando": comando, **(parametros or {})})
+
+        async def enviar() -> None:
+            await comm.send("hardware_core", {"comando": comando, **(parametros or {})})
+
+        # CONFERIDO (19/11): o ACK so diz que o ESP32 recebeu, nao que a roda
+        # andou. Ate aqui a conferencia (CorpoAgora) so estava ligada no
+        # ModuloMissao, que nao e o processo que roda - em producao nenhum
+        # movimento falado era medido. O desfecho vira experiencia no Pi.
+        if corpo_agora.e_movimento(comando):
+            await corpo_agora.conferir(comando, parametros or {}, enviar)
+        else:
+            await enviar()
         logger.info("Comando '%s' entregue ao Hardware Core (ACK recebido)", comando)
 
     async def comandar_navegacao(dados: dict) -> None:
@@ -733,6 +756,9 @@ async def principal() -> None:
         # autocura (2026-11-17): o controle nasce depois da voz - ver abaixo
         pedir_ao_sistema=_pedir_ao_sistema,
         enviar_comando_hardware=enviar_comando_hardware,
+        # so o "o que acabei de fazer, conferido" - o mapa em volta ja vem do
+        # retrato do Pi (registrar_retrato), e dois mapas seriam duas versoes
+        estado_corpo=corpo_agora.ultimo_movimento,
         memory_client=MemoryClient(comm),
         diario=diario,
         # A mesma `familia` que a saudacao e a IA estrategica usam - uma fonte

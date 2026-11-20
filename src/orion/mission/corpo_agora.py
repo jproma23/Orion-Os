@@ -62,6 +62,20 @@ _INTERVALO_S = 0.3
 
 _MOVIMENTOS = frozenset({"MOVE_DISTANCE", "TURN_LEFT", "TURN_RIGHT", "CALIBRATE_COMPASS"})
 
+#: O desfecho medido (19/11, reflexao): os mesmos textos da tabela
+#: `experiencias` do Pi (motion_core/memory/experiencias.py).
+FUNCIONOU = "funcionou"
+FALHOU = "falhou"
+#: Andou ou girou entre 60% e 140% do pedido = funcionou. Fora disso, falhou -
+#: e "90 graus para a esquerda que viram 25" (dono, 17/11) cai aqui, medido.
+FAIXA_CERTA = (0.6, 1.4)
+#: comando -> a situacao gravada (o nome da acao falada).
+_SITUACAO = {
+    "TURN_LEFT": "virar_esquerda",
+    "TURN_RIGHT": "virar_direita",
+    "CALIBRATE_COMPASS": "calibrar_bussola",
+}
+
 
 def distancia_no_lado(setores: list[dict], centro: float) -> float | None:
     """Menor distancia medida na janela do lado, ou None se nada mediu."""
@@ -86,8 +100,11 @@ def _diferenca_angular(depois: float, antes: float) -> float:
 
 
 class CorpoAgora:
-    def __init__(self, url_estado: str = URL_ESTADO_PADRAO, ler=None) -> None:
+    def __init__(self, url_estado: str = URL_ESTADO_PADRAO, ler=None, ao_conferir=None) -> None:
         self._url = url_estado
+        #: `await ao_conferir(experiencia)` com o desfecho MEDIDO (reflexao,
+        #: 19/11): quem guarda e o dono da memoria, nao este modulo.
+        self._ao_conferir = ao_conferir
         #: Injetavel para os testes: devolve o dict `estado` ou None.
         self._ler = ler or self._ler_http
         self._ultimo: str | None = None
@@ -158,13 +175,26 @@ class CorpoAgora:
     async def _terminar(self, comando: str, parametros: dict, antes: dict | None) -> None:
         try:
             depois = await self._esperar_parar(comando)
-            resultado = self._comparar(comando, parametros, antes, depois)
+            resultado, desfecho = self._comparar(comando, parametros, antes, depois)
         except Exception:  # noqa: BLE001 - a conferencia nunca derruba nada
             logger.exception("falha ao conferir o movimento %s", comando)
             return
         self._ultimo = resultado
         self._ultimo_em = time.monotonic()
-        logger.info("movimento conferido: %s %s -> %s", comando, parametros, resultado)
+        logger.info(
+            "movimento conferido: %s %s -> %s (%s)", comando, parametros, resultado, desfecho
+        )
+        if desfecho is not None and self._ao_conferir is not None:
+            try:
+                await self._ao_conferir(experiencia(comando, parametros, resultado, desfecho))
+            except Exception:  # noqa: BLE001 - perder uma experiencia e barato
+                logger.warning("falha ao guardar a experiencia de %s", comando, exc_info=True)
+
+    async def ultimo_movimento(self) -> str | None:
+        """So o "o que acabei de fazer", para o prompt (o mapa vem do retrato)."""
+        if self._ultimo and time.monotonic() - self._ultimo_em < _VALIDADE_ULTIMO_S:
+            return "Seu ultimo movimento, conferido: " + self._ultimo
+        return None
 
     async def _esperar_parar(self, comando: str) -> dict | None:
         inicio = time.monotonic()
@@ -187,16 +217,27 @@ class CorpoAgora:
         return estado
 
     @staticmethod
-    def _comparar(comando: str, parametros: dict, antes: dict | None, depois: dict | None) -> str:
+    def _comparar(
+        comando: str, parametros: dict, antes: dict | None, depois: dict | None
+    ) -> tuple[str, str | None]:
+        """(o que dizer, desfecho): desfecho e FUNCIONOU, FALHOU ou None.
+
+        None = nao deu para medir. Isso NAO vira experiencia: sem medida, nao
+        se sabe, e gravar "falhou" ali seria ensinar o robo com um palpite
+        (EDR-0040, regra 1).
+        """
         if antes is None or depois is None:
-            return "nao consegui ler o corpo antes e depois, entao nao sei se aconteceu."
+            return "nao consegui ler o corpo antes e depois, entao nao sei se aconteceu.", None
         hw_antes = antes.get("hardware") or {}
         hw_depois = depois.get("hardware") or {}
 
         if comando == "CALIBRATE_COMPASS":
             if hw_depois.get("bussola_calibrada"):
-                return "calibrei a bussola, e ela ficou valida."
-            return "tentei calibrar a bussola e ela NAO ficou valida - talvez eu nao tenha girado."
+                return "calibrei a bussola, e ela ficou valida.", FUNCIONOU
+            return (
+                "tentei calibrar a bussola e ela NAO ficou valida - talvez eu nao tenha girado.",
+                FALHOU,
+            )
 
         if comando == "MOVE_DISTANCE":
             pedido = float(parametros.get("distancia_cm", 0.0))
@@ -207,18 +248,20 @@ class CorpoAgora:
                 return (
                     f"pedi {abs(pedido):.0f} cm para {lado}, mas o LiDAR nao tinha eco "
                     f"desse lado, entao nao da para conferir."
-                )
+                ), None
             andou = d_antes - d_depois
             if abs(andou) < _RUIDO_CM:
                 return (
                     f"pedi {abs(pedido):.0f} cm para {lado} e o LiDAR NAO viu eu sair do "
                     f"lugar ({d_antes:.0f} cm antes, {d_depois:.0f} depois). As rodas "
                     f"podem estar no ar, travadas ou sem energia."
-                )
-            return (
+                ), FALHOU
+            texto = (
                 f"pedi {abs(pedido):.0f} cm para {lado} e o LiDAR mediu {andou:.0f} cm "
                 f"({d_antes:.0f} cm livres antes, {d_depois:.0f} depois)."
             )
+            certo = abs(pedido) > 0 and FAIXA_CERTA[0] <= andou / abs(pedido) <= FAIXA_CERTA[1]
+            return texto, FUNCIONOU if certo else FALHOU
 
         # TURN_LEFT / TURN_RIGHT: so a bussola sabe quanto girou de verdade.
         pedido = float(parametros.get("graus", 0.0))
@@ -227,12 +270,42 @@ class CorpoAgora:
             return (
                 f"pedi {pedido:.0f} graus para a {sentido}, mas a bussola nao esta "
                 f"calibrada, entao nao sei quanto girei de verdade."
-            )
+            ), None
         girou = _diferenca_angular(float(hw_depois["rumo_graus"]), float(hw_antes["rumo_graus"]))
         if abs(girou) < 3.0:
-            return f"pedi {pedido:.0f} graus para a {sentido} e a bussola NAO viu eu girar."
+            return f"pedi {pedido:.0f} graus para a {sentido} e a bussola NAO viu eu girar.", FALHOU
         lado_real = "direita" if girou > 0 else "esquerda"
-        return (
+        texto = (
             f"pedi {pedido:.0f} graus para a {sentido} e a bussola mediu "
             f"{abs(girou):.0f} graus para a {lado_real}."
         )
+        certo = (
+            lado_real == sentido
+            and pedido > 0
+            and FAIXA_CERTA[0] <= abs(girou) / pedido <= FAIXA_CERTA[1]
+        )
+        return texto, FUNCIONOU if certo else FALHOU
+
+
+def experiencia(comando: str, parametros: dict, resultado: str, desfecho: str) -> dict[str, str]:
+    """A linha da tabela `experiencias` (Pi) para um movimento conferido.
+
+    REFLEXAO (consciencia nivel 2, 19/11): ate aqui so a navegacao do Pi
+    gravava experiencia. A acao FALADA ("vira 90 para a esquerda") era
+    conferida - e o resultado sumia em 10 min. Agora entra na mesma tabela, e
+    o `MemoryAPI.lembrar` a devolve contada ("falhou 4 de 4 vezes") a conversa
+    e a IA estrategica. Numero medido, nunca conclusao.
+    """
+    if comando == "MOVE_DISTANCE":
+        para_tras = float(parametros.get("distancia_cm", 0)) < 0
+        situacao = "andar_para_tras" if para_tras else "andar_para_frente"
+    else:
+        situacao = _SITUACAO.get(comando, comando.lower())
+    return {
+        "situacao": situacao,
+        "o_que_aconteceu": resultado,
+        "o_que_funcionou": resultado if desfecho == FUNCIONOU else "",
+        "o_que_falhou": resultado if desfecho == FALHOU else "",
+        "resultado": desfecho,
+        "contexto": "acao falada, conferida pelo LiDAR/bussola",
+    }

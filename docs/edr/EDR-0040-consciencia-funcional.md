@@ -34,9 +34,9 @@ O parecer colado dizia que faltavam três coisas: a conversa ler as experiência
 - **As experiências já vão ao prompt desde 15/11** (`cc67540`, `api.py:497` → `ai_manager.py:484`).
 - **O humor único já existe desde 15/11** (`eaee375`, `humor.py`, 6 humores).
 - **A EDR-0020 é sobre o Behavior Core**, não sobre emoções.
-- **O `decisao_estrategica.py`, que o parecer mandava remover, não é órfão:** está registrado em `conversar_jarvis.py:326`, e removê-lo quebraria a IA estratégica.
+- ~~O `decisao_estrategica.py` não é órfão~~ **ERRO MEU, corrigido em 19/11:** ele está *registrado* em `conversar_jarvis.py:326`, mas **ninguém manda mais o `mission.decidir`** (só aparece em comentários). O próprio arquivo diz isso no cabeçalho ("ORFA", desde 10/11). O parecer estava certo. Eu conferi só o registro, e não quem envia. Isso é o "publicar no vazio" ao contrário: um assinante sem ninguém que publique.
 
-O parecer viu o GitHub, parado no `17de5a6` (de antes de 15/11).
+O parecer viu o GitHub, parado no `17de5a6` (de antes de 15/11): acertou o órfão e errou as outras três.
 
 O que faltava de verdade:
 - **N1:** o inventário do Pi chegava ao Notebook a cada 5 min e **não ia ao prompt**. O "o que eu tenho" era uma lista fixa.
