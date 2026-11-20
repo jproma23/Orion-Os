@@ -249,3 +249,139 @@ async def test_diario_de_verdade_levanta_so_quando_pedem():
     assert await diario.observacoes_de_hoje() == []  # quem nao pede continua igual
     with pytest.raises(RuntimeError):
         await diario.observacoes_de_hoje(levantar_se_falhar=True)
+
+
+# ---------------------------------------------------------------- por assunto
+from orion.mission.diario import assunto_lembrado  # noqa: E402
+from orion.mission.grounding import bloco_assunto  # noqa: E402
+
+
+@pytest.mark.parametrize(
+    "frase, esperado",
+    [
+        ("você lembra quando falamos do Optimus Prime?", ["optimus", "prime"]),
+        ("se lembra da música do Kamal?", ["música", "kamal"]),
+        ("vc se recorda daquele brinquedo azul?", ["brinquedo", "azul"]),
+        ("lembra da vez que a Mara caiu?", ["mara", "caiu"]),
+    ],
+)
+def test_assunto_da_pergunta(frase, esperado):
+    assert assunto_lembrado(frase) == esperado
+
+
+@pytest.mark.parametrize(
+    "frase",
+    [
+        "lembra que amanhã é aniversário da Mara",  # ordem de GUARDAR
+        "lembra disso: a chave fica na gaveta",  # ordem de GUARDAR
+        "me lembra de tomar o remédio",  # pedido de aviso
+        "você lembra?",  # pergunta sem assunto
+        "toca uma música do Kamal",  # nem e pergunta de lembranca
+    ],
+)
+def test_nao_e_pergunta_de_lembranca(frase):
+    assert assunto_lembrado(frase) is None
+
+
+class _MemoriaQueIgnoraContem(_MemoriaVelha):
+    """Pi de versao velha: ignora `contem` e devolve os mais recentes."""
+
+    async def recall(self, categoria, filtro=None, limite=20, periodo=None, contem=None):
+        return await super().recall(categoria, filtro, limite)
+
+
+@pytest.mark.asyncio
+async def test_so_lembra_o_que_tem_a_palavra_e_o_mais_casado_vem_primeiro():
+    ontem = date(2026, 11, 18)
+    memoria = _MemoriaQueIgnoraContem(
+        eventos=[_evento(TIPO_PESSOA_VISTA, _local_utc(HOJE, 9), nome="Mara")],
+        conversas=[
+            {"papel": "usuario", "texto": "que horas são", "timestamp": _local_utc(HOJE, 9)},
+            {"papel": "robo", "texto": "O Optimus é o líder.", "timestamp": _local_utc(HOJE, 8)},
+            {"papel": "usuario", "texto": "gosto do Optimus Prime",
+             "timestamp": _local_utc(ontem, 20)},
+        ],
+    )
+    lembranca = await DiarioObservacoes(EventBus(), memoria).lembrar_assunto(["optimus", "prime"])
+    assert [a["o_que"] for a in lembranca["achados"]] == [
+        'me disseram: "gosto do Optimus Prime"',  # 2 palavras, mesmo sendo de ontem
+        'eu disse: "O Optimus é o líder."',
+    ]
+    assert lembranca["achados"][0]["quando"] == "18/11 às 20:00"
+
+
+@pytest.mark.asyncio
+async def test_acento_nao_esconde_a_lembranca():
+    memoria = _MemoriaQueIgnoraContem(
+        eventos=[],
+        conversas=[
+            {"papel": "usuario", "texto": "toca uma musica", "timestamp": _local_utc(HOJE, 9)}
+        ],
+    )
+    lembranca = await DiarioObservacoes(EventBus(), memoria).lembrar_assunto(["música"])
+    assert len(lembranca["achados"]) == 1
+
+
+def test_bloco_do_assunto_nos_tres_casos():
+    assert "não achei NADA" in bloco_assunto({"palavras": ["optimus"], "ok": True})
+    assert "NÃO CONSEGUI LER" in bloco_assunto({"palavras": ["optimus"], "ok": False})
+    achou = bloco_assunto({
+        "palavras": ["optimus"], "ok": True,
+        "achados": [{"quando": "18/11 às 20:00", "o_que": 'me disseram: "Optimus"'}],
+    })
+    assert "em 18/11 às 20:00" in achou and "confira se algum destes é MESMO" in achou
+
+
+@pytest.mark.asyncio
+async def test_assunto_atravessa_o_link_ate_o_banco_do_pi(tmp_path):
+    bus_nb, bus_pi = EventBus(), EventBus()
+    tarefas = [asyncio.create_task(bus_nb.iniciar()), asyncio.create_task(bus_pi.iniciar())]
+    nb, pi = ComunicacaoService("mission_core", bus_nb), ComunicacaoService("motion_core", bus_pi)
+    a, b = FakeTransporte(), FakeTransporte()
+    fila_ab, fila_ba = asyncio.Queue(), asyncio.Queue()
+    a._entrada, a.enviar = fila_ba, fila_ab.put
+    b._entrada, b.enviar = fila_ab, fila_ba.put
+    nb.adicionar_link("motion_core", a)
+    pi.adicionar_link("mission_core", b)
+    db = DatabaseManager(tmp_path / "orion.db", tmp_path / "backups")
+    db.iniciar()
+    api = MemoryAPI(db, bus_pi)
+    PonteMemoria(api, pi).registrar(bus_pi)
+
+    await api.remember("conversas", {
+        "papel": "usuario", "texto": "o Kamal adora o Optimus Prime",
+        "timestamp": _local_utc(date(2026, 11, 10), 18),
+    })
+    for i in range(60):  # muita conversa depois, nenhuma sobre o Optimus
+        await api.remember("conversas", {"papel": "usuario", "texto": f"conversa {i}"})
+    await api.remember("conversas", {"papel": "usuario", "texto": "50 reais"})
+
+    planner = MissionPlanner(ai_manager=None, diario=DiarioObservacoes(bus_nb, MemoryClient(nb)))
+    planner._hoje = lambda: HOJE
+    contexto = await planner._consultar_contexto(None, "você lembra quando falamos do Optimus?")
+    assert "em 10/11 às 18:00" in contexto["lembranca"]
+    assert "Kamal adora o Optimus" in contexto["lembranca"]
+
+    # "%" e curinga do LIKE: escapado, "50%" nao acha "50 reais"
+    assert await api.recall("conversas", contem={"texto": ["50%"]}) == []
+
+    await nb.encerrar()
+    await pi.encerrar()
+    db.fechar()
+    bus_nb.parar()
+    bus_pi.parar()
+    await asyncio.gather(*tarefas)
+
+
+@pytest.mark.asyncio
+async def test_acento_nos_dois_sentidos_no_banco_de_verdade(tmp_path):
+    """O LIKE do SQLite nao ignora acento: "musica" nao achava "música"."""
+    db = DatabaseManager(tmp_path / "orion.db", tmp_path / "backups")
+    db.iniciar()
+    api = MemoryAPI(db, EventBus())
+    await api.remember("conversas", {"papel": "usuario", "texto": "toca uma música"})
+    await api.remember("conversas", {"papel": "usuario", "texto": "a cancao do Optimus"})
+    assert len(await api.recall("conversas", contem={"texto": ["musica"]})) == 1
+    assert len(await api.recall("conversas", contem={"texto": ["canção"]})) == 1
+    assert len(await api.recall("conversas", contem={"texto": ["MÚSICA", "optimus"]})) == 2
+    db.fechar()

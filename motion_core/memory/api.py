@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import sqlite3
+import unicodedata
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -44,6 +45,28 @@ _CAMPO_ATUALIZACAO_AUTOMATICO: dict[str, str] = {
     "conhecimentos": "atualizado_em",
     "dispositivos": "atualizado_em",
 }
+
+
+#: Palavras por coluna num `contem` (cada uma e um LIKE a mais na busca).
+MAX_PALAVRAS_CONTEM = 6
+
+
+def _escapar_like(texto: str) -> str:
+    return texto.replace("!", "!!").replace("%", "!%").replace("_", "!_")
+
+
+def _sem_acento(texto: Any) -> str:
+    """Minusculo e sem acento - registrado no SQLite para o `contem` (19/11).
+
+    O LIKE do SQLite nao ignora acento: "musica" nao achava "música". Tirar o
+    acento das DUAS pontas e o unico jeito de servir os dois sentidos.
+    """
+    if texto is None:
+        return ""
+    return "".join(
+        c for c in unicodedata.normalize("NFD", str(texto).lower())
+        if unicodedata.category(c) != "Mn"
+    )
 
 
 class ErroCategoriaInvalida(Exception):
@@ -113,6 +136,7 @@ class MemoryAPI:
         filtro: dict[str, Any] | None = None,
         limite: int = 20,
         periodo: list[str] | tuple[str, str] | None = None,
+        contem: dict[str, list[str]] | None = None,
     ) -> list[dict[str, Any]]:
         """Busca registros da categoria, filtrando por igualdade nas colunas
         de `filtro`, mais recentes primeiro, limitados a `limite`.
@@ -122,6 +146,10 @@ class MemoryAPI:
         diario so conseguia os N registros MAIS RECENTES - e ontem ja tinha
         saido da janela antes de alguem perguntar. A comparacao de strings e
         correta porque tudo e gravado com `agora_iso()`.
+
+        `contem` = {coluna: [palavras]}: a linha casa se a coluna contem
+        QUALQUER uma delas (19/11, "lembra quando falamos do Optimus?"). Quem
+        pede ordena pelo numero de palavras que casaram - aqui so se filtra.
 
         FILTRAR POR `None` SIGNIFICA "COLUNA VAZIA" (corrigido em 2026-08-04).
 
@@ -162,6 +190,20 @@ class MemoryAPI:
                 desde, ate = periodo
                 condicoes.append(f"{coluna_tempo} >= ? AND {coluna_tempo} < ?")
                 valores.extend([str(desde), str(ate)])
+            if contem:
+                self._validar_colunas(tabela, contem.keys())
+                self._db.conexao.create_function("sem_acento", 1, _sem_acento, deterministic=True)
+                for coluna, palavras in contem.items():
+                    termos = [str(p) for p in palavras if str(p).strip()][:MAX_PALAVRAS_CONTEM]
+                    if not termos:
+                        continue
+                    # ESCAPE: "%" e "_" numa palavra sao texto, nao curinga
+                    condicoes.append(
+                        "("
+                        + " OR ".join(f"sem_acento({coluna}) LIKE ? ESCAPE '!'" for _ in termos)
+                        + ")"
+                    )
+                    valores.extend(f"%{_escapar_like(_sem_acento(t))}%" for t in termos)
             condicao = " AND ".join(condicoes) or "1=1"
             sql = f"SELECT * FROM {tabela} WHERE {condicao} ORDER BY id DESC LIMIT ?"
             linhas = self._db.conexao.execute(sql, (*valores, limite)).fetchall()

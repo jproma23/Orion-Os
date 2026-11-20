@@ -44,8 +44,8 @@ from orion.mission.comando_local import casar as _casar_comando_local
 from orion.mission.comando_local import combina_com_acao as _combina_com_acao
 from orion.mission.comando_local import pediu_de_fato as _pediu_de_fato
 from orion.mission.comando_local import pediu_para_guardar as _pediu_para_guardar
-from orion.mission.diario import dia_lembrado
-from orion.mission.grounding import DIARIO_ILEGIVEL
+from orion.mission.diario import assunto_lembrado, dia_lembrado
+from orion.mission.grounding import DIARIO_ILEGIVEL, bloco_assunto
 from orion.mission.extrator_fatos import ExtratorFatos
 from orion.mission.grounding import bloco_lembranca
 from orion.mission.memory_client import MemoryClient
@@ -775,12 +775,23 @@ class MissionPlanner:
             return None
         hoje = self._hoje()
         if (dia := dia_lembrado(texto_usuario, hoje)) is None:
-            return None
+            # sem dia, talvez um ASSUNTO: "voce lembra quando falamos do Optimus?"
+            return await self._consulta_assunto(texto_usuario)
         try:
             return bloco_lembranca(await lembrar(dia), hoje)
         except Exception:
             logger.exception("falha ao montar a lembranca de %s", dia)
             return bloco_lembranca({"dia": dia, "ok": False}, hoje)
+
+    async def _consulta_assunto(self, texto_usuario: str) -> str | None:
+        lembrar = getattr(self._diario, "lembrar_assunto", None)
+        if lembrar is None or (palavras := assunto_lembrado(texto_usuario)) is None:
+            return None
+        try:
+            return bloco_assunto(await lembrar(palavras))
+        except Exception:
+            logger.exception("falha ao montar a lembranca de %s", palavras)
+            return bloco_assunto({"palavras": palavras, "ok": False})
 
     async def _consulta_notas(self, texto_usuario: str) -> list | None:
         # Vault de conhecimento (EDR-0021) - opcional, tolera SSD ausente.

@@ -340,6 +340,100 @@ class DiarioObservacoes:
         return lembranca
 
 
+    async def lembrar_assunto(self, palavras: list[str]) -> dict[str, Any]:
+        """Lembrancas de um ASSUNTO, de qualquer dia ("lembra quando...?", 19/11).
+
+        Mesmas tres respostas do `lembrar_dia`. A busca no Pi devolve o que
+        contem QUALQUER palavra; aqui se conta quantas casaram e so fica o que
+        tem pelo menos uma (um Pi de versao velha ignora o `contem` e devolve
+        tudo - sem esta conferencia, a conversa mais recente viraria lembranca).
+        """
+        lembranca: dict[str, Any] = {"palavras": palavras, "ok": True, "achados": []}
+        try:
+            conversas = await self._memoria.recall(
+                "conversas", limite=MAX_LEMBRANCAS_DIA * 4, contem={"texto": palavras}
+            )
+            eventos = await self._memoria.recall(
+                CATEGORIA, filtro={"origem": ORIGEM}, limite=MAX_LEMBRANCAS_DIA * 4,
+                contem={"payload_json": palavras},
+            )
+        except Exception:
+            logger.warning("falha ao buscar lembrancas de %s", palavras, exc_info=True)
+            lembranca["ok"] = False
+            return lembranca
+
+        candidatos: list[tuple[int, datetime, str]] = []
+        alvos = [_sem_acento(p) for p in palavras]
+        for registro, frase in (
+            *((r, _frase_da_conversa(r)) for r in conversas),
+            *((r, _descrever(r)) for r in eventos if r.get("tipo") != TIPO_PEDIDO_OUVIDO),
+        ):
+            casou = sum(1 for alvo in alvos if alvo in _sem_acento(frase))
+            quando = _parse_timestamp(registro.get("timestamp"))
+            if casou == 0 or quando is None or not frase:
+                continue
+            if quando.tzinfo is not None:
+                quando = quando.astimezone().replace(tzinfo=None)
+            candidatos.append((casou, quando, frase))
+        # mais palavras casadas primeiro; no empate, o mais recente
+        candidatos.sort(key=lambda c: (c[0], c[1]), reverse=True)
+        lembranca["achados"] = [
+            {"quando": quando.strftime("%d/%m às %H:%M"), "o_que": frase}
+            for _, quando, frase in candidatos[:MAX_LEMBRANCAS_DIA]
+        ]
+        return lembranca
+
+
+def _frase_da_conversa(registro: dict[str, Any]) -> str:
+    texto = " ".join(str(registro.get("texto") or "").split())[:160]
+    if not texto:
+        return ""
+    quem = "eu disse" if registro.get("papel") == "robo" else "me disseram"
+    return f'{quem}: "{texto}"'
+
+
+#: "Voce lembra quando...?" - PERGUNTA sobre o passado. "Lembra que..." e
+#: "lembra disso" ficam de fora de proposito: sao ordem de GUARDAR um fato
+#: (comando_local.GATILHOS_DE_GUARDAR), e "me lembra de..." e pedido de aviso.
+_PERGUNTA_LEMBRANCA = re.compile(
+    r"\b(?:(?:voce|vc|tu)\s+(?:se\s+)?lembra|se\s+lembra|(?:voce|vc|tu)\s+(?:se\s+)?recorda"
+    r"|se\s+recorda|lembra\s+(?:quando|de\s+quando|da\s+vez|daquel[ae]s?))\b"
+)
+#: O que nao e assunto: a propria pergunta, pronomes e verbos de conversa.
+_NAO_E_ASSUNTO = frozenset(
+    "voce lembra recorda quando aquele aquela aqueles aquelas daquele daquela vez "
+    "gente nossa nosso nossos nossas minha meu meus minhas sobre isso essa esse "
+    "aquilo dele dela deles delas falou falamos falei falaram conversamos conversou "
+    "disse disseram dizer contou contei contamos aconteceu fizemos fez fiz estava "
+    "estavamos tinha tinhamos teve foram agora entao depois antes ainda tambem muito "
+    "pouco coisa coisas alguma algum alguem quem qual quais onde como porque pra para "
+    "pelo pela com sem que uma umas uns isto este esta".split()
+)
+
+
+def assunto_lembrado(texto: str) -> list[str] | None:
+    """As palavras do ASSUNTO de uma pergunta de lembranca, ou None.
+
+    So as que dizem algo (4+ letras, fora a propria pergunta), as 3 mais longas:
+    nomes e coisas costumam ser as palavras compridas da frase.
+    """
+    # Palavra a palavra, para devolver a forma ORIGINAL ("música"): e ela que
+    # aparece no bloco. O acento nao atrapalha a busca - o Pi compara sem ele.
+    originais = re.findall(r"[^\W_]+", (texto or "").lower())
+    normais = [_sem_acento(p) for p in originais]
+    if (achou := _PERGUNTA_LEMBRANCA.search(" ".join(normais))) is None:
+        return None
+    depois = len(" ".join(normais)[: achou.end()].split())
+    palavras = [
+        original
+        for original, normal in zip(originais[depois:], normais[depois:], strict=True)
+        if len(normal) >= 4 and normal not in _NAO_E_ASSUNTO
+    ]
+    unicas = list(dict.fromkeys(palavras))
+    return sorted(unicas, key=len, reverse=True)[:3] or None
+
+
+
 #: Dias da semana como se fala, sem acento (segunda = 0, como `date.weekday`).
 DIAS_DA_SEMANA = ("segunda", "terca", "quarta", "quinta", "sexta", "sabado", "domingo")
 _DIA_DA_SEMANA = re.compile(

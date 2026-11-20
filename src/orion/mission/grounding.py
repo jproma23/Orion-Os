@@ -295,6 +295,31 @@ def bloco_lembranca(lembranca: dict[str, Any], hoje: Any) -> str:
 DIARIO_ILEGIVEL = object()
 
 
+def bloco_assunto(lembranca: dict[str, Any]) -> str:
+    """Lembranças de um ASSUNTO, de qualquer dia (diario.lembrar_assunto, 19/11)."""
+    sobre = ", ".join(lembranca.get("palavras") or [])
+    cabeca = f"O QUE ACHEI NA MINHA MEMÓRIA SOBRE \"{sobre}\" (busca pelas palavras):"
+    if not lembranca.get("ok", True):
+        return (
+            f"{cabeca}\n- NÃO CONSEGUI LER minha memória agora. Diga isso: não é que "
+            "não aconteceu, é que agora eu não sei."
+        )
+    achados = lembranca.get("achados") or []
+    if not achados:
+        return (
+            f"{cabeca}\n- não achei NADA sobre isso. Se perguntarem se você lembra, diga "
+            "que não se lembra - não crie uma lembrança para preencher."
+        )
+    return "\n".join(
+        [cabeca]
+        + [f"- em {a['quando']}: {a['o_que']}" for a in achados]
+        + [
+            "- a busca é por palavra: confira se algum destes é MESMO o que a pessoa "
+            "pergunta. Se nenhum for, diga que não se lembra."
+        ]
+    )
+
+
 def bloco_observacoes(
     observacoes: list[dict[str, Any]] | None, ilegivel: bool = False
 ) -> str:

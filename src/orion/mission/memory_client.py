@@ -58,11 +58,14 @@ class MemoryClient:
         filtro: dict | None = None,
         limite: int = 20,
         periodo: list[str] | None = None,
+        contem: dict[str, list[str]] | None = None,
     ) -> list[dict]:
         """`periodo` = [desde, ate) em ISO-UTC (ver MemoryAPI.recall). So vai no
         pedido quando dado: um Pi de versao velha ignora a chave e devolve os
         mais recentes - por isso quem pede por periodo confere as datas de novo."""
-        extra = {"periodo": list(periodo)} if periodo is not None else {}
+        extra: dict = {"periodo": list(periodo)} if periodo is not None else {}
+        if contem:
+            extra["contem"] = {coluna: list(palavras) for coluna, palavras in contem.items()}
         return await self._chamar(
             "recall", categoria=categoria, filtro=filtro, limite=limite, **extra
         )

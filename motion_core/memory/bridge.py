@@ -115,6 +115,7 @@ class PonteMemoria:
                 payload.get("filtro"),
                 payload.get("limite", 20),
                 periodo=payload.get("periodo"),
+                contem=payload.get("contem"),
             )
         if operacao == "update":
             dados = _decodificar_binarios(payload["dados"])
