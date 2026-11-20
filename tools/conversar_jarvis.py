@@ -921,6 +921,9 @@ async def principal() -> None:
         falar=voz.falar,
         horario_silencio=tuple(silencio_da_casa) if silencio_da_casa else None,
     )
+    # A fala contra a medida (consciencia nivel 2, 19/11): "virei 90 graus" com
+    # a bussola medindo 25 vira a correcao, dita no lugar.
+    planner.registrar_ultimo_movimento(corpo_agora.ultimo_conferido)
     # O que ele mediu de si vai a cada conversa (consciencia nivel 1, 19/11)
     planner.registrar_autopercepcao(sistema["controle"].autopercepcao)
 

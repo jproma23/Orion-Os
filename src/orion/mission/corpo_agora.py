@@ -35,7 +35,9 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 import time
+import unicodedata
 import urllib.request
 from typing import Any
 
@@ -109,6 +111,11 @@ class CorpoAgora:
         self._ler = ler or self._ler_http
         self._ultimo: str | None = None
         self._ultimo_em = 0.0
+        #: comando e desfecho do ultimo conferido - para `contradiz` (19/11)
+        self._ultimo_comando: str | None = None
+        self._ultimo_desfecho: str | None = None
+        #: movimentos mandados e ainda nao conferidos
+        self._conferindo = 0
 
     def _ler_http(self) -> dict | None:
         try:
@@ -170,6 +177,7 @@ class CorpoAgora:
         """
         antes = await self._estado()
         await enviar()
+        self._conferindo += 1
         disparar(self._terminar(comando, dict(parametros), antes), f"conferir_{comando}")
 
     async def _terminar(self, comando: str, parametros: dict, antes: dict | None) -> None:
@@ -179,8 +187,11 @@ class CorpoAgora:
         except Exception:  # noqa: BLE001 - a conferencia nunca derruba nada
             logger.exception("falha ao conferir o movimento %s", comando)
             return
+        finally:
+            self._conferindo -= 1
         self._ultimo = resultado
         self._ultimo_em = time.monotonic()
+        self._ultimo_comando, self._ultimo_desfecho = comando, desfecho
         logger.info(
             "movimento conferido: %s %s -> %s (%s)", comando, parametros, resultado, desfecho
         )
@@ -189,6 +200,22 @@ class CorpoAgora:
                 await self._ao_conferir(experiencia(comando, parametros, resultado, desfecho))
             except Exception:  # noqa: BLE001 - perder uma experiencia e barato
                 logger.warning("falha ao guardar a experiencia de %s", comando, exc_info=True)
+
+    def ultimo_conferido(self) -> dict[str, Any] | None:
+        """O ultimo movimento JA conferido, ou None.
+
+        None tambem com um movimento a caminho: a frase "virei" provavelmente
+        e sobre ele, e compara-la com o anterior acusaria contradicao falsa.
+        """
+        if self._conferindo > 0 or self._ultimo is None or self._ultimo_comando is None:
+            return None
+        if time.monotonic() - self._ultimo_em >= _VALIDADE_ULTIMO_S:
+            return None
+        return {
+            "comando": self._ultimo_comando,
+            "texto": self._ultimo,
+            "desfecho": self._ultimo_desfecho,
+        }
 
     async def ultimo_movimento(self) -> str | None:
         """So o "o que acabei de fazer", para o prompt (o mapa vem do retrato)."""
@@ -309,3 +336,46 @@ def experiencia(comando: str, parametros: dict, resultado: str, desfecho: str) -
         "resultado": desfecho,
         "contexto": "acao falada, conferida pelo LiDAR/bussola",
     }
+
+
+#: Afirmacao NO PASSADO de um movimento, por tipo. "Vou virar" e "virando" sao
+#: intencao - ditas antes da medida, e nao contradizem nada.
+_AFIRMOU = {
+    "MOVE_DISTANCE": r"andei|avancei|recuei|me movi|me mexi|dei re|fui para (?:a )?(?:frente|tras)",
+    "TURN": r"virei|girei|me virei|dei (?:a|uma) volta",
+    "CALIBRATE_COMPASS": r"calibrei",
+}
+_NEGADO = r"(?:nao|nem|ainda nao)\s+(?:\w+\s+)?"
+
+
+def contradiz(frase: str, ultimo: dict[str, Any] | None) -> str | None:
+    """A frase que corrige a fala, se ela afirma um movimento que a MEDIDA desmente.
+
+    Consciencia nivel 2, "reconhecer contradicao" (19/11): o bloco do ultimo
+    movimento ja ia ao prompt, e o modelo podia dizer "virei 90 graus" mesmo
+    assim - nada conferia a FALA contra a MEDIDA. Aqui confere, e so no caso
+    certo: mesma especie de movimento, afirmado no passado, sem negacao, e com
+    o desfecho medido diferente de "funcionou" (falhou, ou nao deu para medir).
+    """
+    if not ultimo or ultimo.get("desfecho") == FUNCIONOU:
+        return None
+    comando = str(ultimo.get("comando") or "")
+    especie = "TURN" if comando in ("TURN_LEFT", "TURN_RIGHT") else comando
+    padrao = _AFIRMOU.get(especie)
+    if padrao is None:
+        return None
+    texto = _sem_acento(frase)
+    afirmou = re.search(rf"\b(?:{padrao})\b", texto)
+    if afirmou is None or re.search(rf"{_NEGADO}$", texto[: afirmou.start()]):
+        return None
+    medido = str(ultimo.get("texto") or "").rstrip(".")
+    if ultimo.get("desfecho") == FALHOU:
+        return f"Corrigindo o que eu ia dizer: conferi, e {medido}."
+    return f"Na verdade eu nao sei se deu certo: {medido}."
+
+
+def _sem_acento(texto: str) -> str:
+    return "".join(
+        c for c in unicodedata.normalize("NFD", (texto or "").lower())
+        if unicodedata.category(c) != "Mn"
+    )

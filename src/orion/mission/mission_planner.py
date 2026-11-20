@@ -44,6 +44,7 @@ from orion.mission.comando_local import casar as _casar_comando_local
 from orion.mission.comando_local import combina_com_acao as _combina_com_acao
 from orion.mission.comando_local import pediu_de_fato as _pediu_de_fato
 from orion.mission.comando_local import pediu_para_guardar as _pediu_para_guardar
+from orion.mission.corpo_agora import contradiz as _contradiz
 from orion.mission.diario import assunto_lembrado, dia_lembrado
 from orion.mission.grounding import DIARIO_ILEGIVEL, bloco_assunto
 from orion.mission.extrator_fatos import ExtratorFatos
@@ -575,7 +576,10 @@ class MissionPlanner:
                 resposta = local
                 foi_a_ia = False  # a IA nao respondeu: o extrator tambem falharia
             else:
+                mandou_mover = _extrair_acao(bruta)[0] is not None
                 resposta = await self._cumprir_acao_pedida(bruta, texto_usuario)
+                if not mandou_mover:
+                    resposta = self._conferir_a_fala(resposta)
 
         await self._registrar_interacao(pessoa_id, texto_usuario, resposta, extrair=foi_a_ia)
         return resposta
@@ -607,6 +611,10 @@ class MissionPlanner:
         # fragmentos e quebraria o "conversas_recentes" que volta no contexto.
         partes = []
         primeira = True
+        #: a resposta que MANDA um movimento nao e conferida: a medida dele
+        #: ainda nao existe, e a "ultima" seria de outro movimento
+        conferir_fala = True
+        corrigiu = False
         await self._contar_consulta_ia()
         async for frase in self._ai_manager.responder_em_frases(
             texto_usuario, contexto, imagem_jpeg=self._foto_se_visual(texto_usuario)
@@ -632,6 +640,7 @@ class MissionPlanner:
                 # `pode_calar`: aqui sobrar nada e aceitavel, porque as frases
                 # seguintes ainda vem. Era exatamente nesta primeira frase que
                 # a narracao nao pedida saia no alto-falante.
+                conferir_fala = _extrair_acao(frase)[0] is None
                 frase = await self._cumprir_acao_pedida(
                     frase, texto_usuario, pode_calar=True
                 )
@@ -648,6 +657,12 @@ class MissionPlanner:
                 frase = _sem_marcador(frase)
                 if not frase:
                     continue
+            if conferir_fala and (corrigida := self._conferir_a_fala(frase)) != frase:
+                if corrigiu:
+                    # a medida ja foi dita: repetir a afirmacao errada depois
+                    # dela seria o robo se contradizendo na mesma resposta
+                    continue
+                frase, corrigiu = corrigida, True
             partes.append(frase)
             yield frase
         if partes:
@@ -1563,6 +1578,25 @@ class MissionPlanner:
         (o RetratoDoMundo de la) ou None quando nao ha leitura.
         """
         self._ler_retrato = ler_retrato
+
+    def registrar_ultimo_movimento(self, ler) -> None:
+        """`ler()` -> o ultimo movimento conferido (CorpoAgora.ultimo_conferido)."""
+        self._ler_ultimo_movimento = ler
+
+    def _conferir_a_fala(self, frase: str) -> str:
+        """A fala contra a MEDIDA (consciencia nivel 2, 19/11). Nunca levanta."""
+        ler = getattr(self, "_ler_ultimo_movimento", None)
+        if ler is None or not frase:
+            return frase
+        try:
+            correcao = _contradiz(frase, ler())
+        except Exception:
+            logger.debug("falha ao conferir a fala", exc_info=True)
+            return frase
+        if correcao is None:
+            return frase
+        logger.warning("contradicao: a fala %r foi trocada pela medida: %r", frase, correcao)
+        return correcao
 
     def registrar_autopercepcao(self, ler) -> None:
         """O que o robo MEDIU de si (`ControleSistema.autopercepcao`, 19/11)."""
