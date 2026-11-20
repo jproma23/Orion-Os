@@ -227,7 +227,9 @@ class DiarioObservacoes:
 
     # ----- leitura -----
 
-    async def observacoes_de_hoje(self, sem_o_pedido: str = "") -> list[dict[str, str]]:
+    async def observacoes_de_hoje(
+        self, sem_o_pedido: str = "", levantar_se_falhar: bool = False
+    ) -> list[dict[str, str]]:
         """Registros de hoje, no formato que o grounding espera.
 
         Devolve lista vazia quando não há nada - e isso É informação: o
@@ -246,6 +248,10 @@ class DiarioObservacoes:
             )
         except Exception:
             logger.warning("falha ao ler o diário", exc_info=True)
+            if levantar_se_falhar:
+                # A conversa precisa SABER que falhou (19/11): lista vazia vira
+                # "nada aconteceu hoje", e isso e mentir sobre o proprio dia.
+                raise
             return []
 
         inicio_do_dia = self._agora().replace(hour=0, minute=0, second=0, microsecond=0)

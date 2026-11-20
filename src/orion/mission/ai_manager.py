@@ -464,6 +464,7 @@ class AiManager:
             retrato=contexto.get("retrato"),
             familia=familia,
             observacoes=contexto.get("observacoes"),
+            diario_ilegivel=bool(contexto.get("diario_ilegivel")),
             conversas_recentes=contexto.get("conversas_recentes"),
             visao_agora=contexto.get("visao_agora"),
             sentidos=contexto.get("sentidos"),

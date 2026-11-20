@@ -68,6 +68,6 @@ O que faltava de verdade:
 
 ## Fora daqui (próximos passos do N2, em ordem)
 
-1. **O hoje tem o mesmo buraco que o outro dia tinha:** `observacoes_de_hoje` devolve lista vazia quando a memória falha, e o bloco diz "nada aconteceu hoje". Precisa da mesma separação entre "não consegui ler" e "não houve".
+1. ~~O hoje tinha o mesmo buraco~~ **feito em 19/11:** com a memória fora do ar, `observacoes_de_hoje` dizia "nada aconteceu hoje" (lista vazia). Agora a conversa pede com `levantar_se_falhar=True`, e o bloco diz "não consegui ler meu diário". Quem não pede (iniciativa, saudação) continua recebendo lista vazia, como antes.
 2. **"Lembra quando...?" sem data:** buscar a lembrança por assunto (FTS5, que já existe no `saber.db`), não por dia.
 3. **Reflexão:** depois de cada ação falada com desfecho medido (`corpo_agora.conferir`), guardar o que deu certo ou errado como experiência. Hoje só a navegação do Pi grava experiência.

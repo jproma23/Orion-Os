@@ -45,6 +45,7 @@ from orion.mission.comando_local import combina_com_acao as _combina_com_acao
 from orion.mission.comando_local import pediu_de_fato as _pediu_de_fato
 from orion.mission.comando_local import pediu_para_guardar as _pediu_para_guardar
 from orion.mission.diario import dia_lembrado
+from orion.mission.grounding import DIARIO_ILEGIVEL
 from orion.mission.extrator_fatos import ExtratorFatos
 from orion.mission.grounding import bloco_lembranca
 from orion.mission.memory_client import MemoryClient
@@ -748,14 +749,20 @@ class MissionPlanner:
             logger.exception("Falha ao consultar contexto da memoria")
             return {}
 
-    async def _consulta_diario(self, texto_usuario: str) -> list | None:
+    async def _consulta_diario(self, texto_usuario: str) -> list | object | None:
         if self._diario is None:
             return None
         try:
+            return await self._diario.observacoes_de_hoje(
+                sem_o_pedido=texto_usuario, levantar_se_falhar=True
+            )
+        except TypeError:
+            # diario sem o parametro novo (testes antigos, versao velha)
             return await self._diario.observacoes_de_hoje(sem_o_pedido=texto_usuario)
         except Exception:
             logger.exception("Falha ao ler o diario de observacoes")
-            return []
+            # NAO e lista vazia (19/11): vazia diria "nada aconteceu hoje"
+            return DIARIO_ILEGIVEL
 
     async def _consulta_lembranca(self, texto_usuario: str) -> str | None:
         """O bloco de OUTRO dia, quando a frase fala de um (consciencia nivel 2).
@@ -853,7 +860,9 @@ class MissionPlanner:
         # lista vazia e o que o grounding transforma em "nao tenho NENHUM
         # registro hoje", e e justamente isso que impede a IA de inventar
         # uma visita. Omitir o campo faria o silencio voltar.
-        if observacoes is not None:
+        if observacoes is DIARIO_ILEGIVEL:
+            contexto["diario_ilegivel"] = True
+        elif observacoes is not None:
             contexto["observacoes"] = observacoes
 
         if notas is not None:

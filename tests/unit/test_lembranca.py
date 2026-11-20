@@ -214,3 +214,38 @@ def test_prompt_leva_a_lembranca(tmp_path):
     bloco = bloco_lembranca({"dia": date(2026, 11, 18), "ok": True}, HOJE)
     prompt = AiManager(caminho_prompt_sistema=caminho)._montar_prompt_sistema({"lembranca": bloco})
     assert "O QUE EU REGISTREI ONTEM" in prompt
+
+
+# ---------------------------------------------------------------- e o hoje
+
+
+class _DiarioQueFalha:
+    async def observacoes_de_hoje(self, sem_o_pedido="", levantar_se_falhar=False):
+        if levantar_se_falhar:
+            raise RuntimeError("Pi fora do ar")
+        return []
+
+
+@pytest.mark.asyncio
+async def test_hoje_com_a_memoria_fora_nao_vira_nada_aconteceu(tmp_path):
+    """O mesmo buraco no HOJE: memoria fora do ar dizia "nada aconteceu hoje"."""
+    from orion.mission.ai_manager import AiManager
+
+    planner = MissionPlanner(ai_manager=None, diario=_DiarioQueFalha())
+    contexto = await planner._consultar_contexto(None, "quem veio aqui hoje?")
+    assert contexto.get("diario_ilegivel") is True and "observacoes" not in contexto
+
+    caminho = tmp_path / "prompt.txt"
+    caminho.write_text("Voce e o Atom.", encoding="utf-8")
+    prompt = AiManager(caminho_prompt_sistema=caminho)._montar_prompt_sistema(contexto)
+    assert "NÃO CONSEGUI LER meu diário" in prompt
+    assert "nada aconteceu hoje" not in prompt
+
+
+@pytest.mark.asyncio
+async def test_diario_de_verdade_levanta_so_quando_pedem():
+    memoria = _MemoriaVelha([], [], explodir=True)
+    diario = DiarioObservacoes(EventBus(), memoria)
+    assert await diario.observacoes_de_hoje() == []  # quem nao pede continua igual
+    with pytest.raises(RuntimeError):
+        await diario.observacoes_de_hoje(levantar_se_falhar=True)

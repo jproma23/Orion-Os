@@ -291,12 +291,27 @@ def bloco_lembranca(lembranca: dict[str, Any], hoje: Any) -> str:
     return "\n".join(linhas)
 
 
-def bloco_observacoes(observacoes: list[dict[str, Any]] | None) -> str:
+#: O diário não respondeu (19/11) - diferente de "não houve nada".
+DIARIO_ILEGIVEL = object()
+
+
+def bloco_observacoes(
+    observacoes: list[dict[str, Any]] | None, ilegivel: bool = False
+) -> str:
     """Registros do que o robô realmente observou (vindos da memória).
 
     Lista vazia é informação, não ausência de informação: significa "olhei e
-    não vi nada". Por isso ela é dita em voz alta em vez de omitida.
+    não vi nada". Por isso ela é dita em voz alta em vez de omitida. Mas só
+    quando a memória RESPONDEU: com ela fora do ar, "nada aconteceu" seria
+    mentir sobre o próprio dia (19/11).
     """
+    if ilegivel:
+        return (
+            "TUDO O QUE EU VI HOJE (meu diário do dia):\n"
+            "- NÃO CONSEGUI LER meu diário agora (a memória não respondeu). Se "
+            "perguntarem sobre hoje, diga isso: não é que nada aconteceu, é que "
+            "agora eu não sei."
+        )
     if not observacoes:
         return (
             "TUDO O QUE EU VI HOJE (meu diário completo do dia):\n"
@@ -418,6 +433,7 @@ def montar_contexto(
     visao_agora: str | None = None,
     limiar_obstaculo_cm: float = LIMIAR_OBSTACULO_CM,
     sentidos: str | None = None,
+    diario_ilegivel: bool = False,
 ) -> str:
     """Junta tudo num bloco pronto para colar no prompt de sistema."""
     partes = [
@@ -430,7 +446,7 @@ def montar_contexto(
         # Logo depois do corpo: o que ele sente so vale se o sentido esta vivo.
         *([sentidos] if sentidos else []),
         bloco_pessoas(retrato, familia),
-        bloco_observacoes(observacoes),
+        bloco_observacoes(observacoes, ilegivel=diario_ilegivel),
     ]
 
     # O AGORA (visão atual) entra DEPOIS do diário, marcado como presente:

@@ -9825,3 +9825,26 @@ A revisão independente do consolidado foi dividida em duas. A primeira, inteira
 - Lint: 12 avisos antes e depois, nenhum novo.
 
 **Ainda não revisado por ninguém:** as interações entre funcionalidades (música x conversa, chegar perto x me siga), que eram a parte da revisão A.
+## 19/11 (robô desligado) — consciência, níveis 1 e 2: ele sabe de si pelo que mediu, e lembra só do que registrou
+
+Pedido do dono: *"agora quero implantar nele a consciência"*, primeiro o Nível 1 e depois o 2. Ele fez questão de registrar: *"quando faltar uma lembrança, Atom poderá dizer que não se recorda. Não deverá inventar uma experiência... emoções serão estados computacionais simulados"*. Feito no branch **`consciencia`** (do consolidado), com as regras na **EDR-0040**. **Nada no robô, nada aprovado:** a tabela de "como se prova" da EDR lista o número que falta medir.
+
+**Antes de escrever, o parecer de outra ferramenta foi conferido no código.** Das 4 lacunas que ele apontava, 3 já existiam desde 15/11, e o "órfão" que mandava remover (`decisao_estrategica.py`) está em uso. Ele tinha lido o GitHub, parado em `17de5a6`. Seguir o parecer teria criado o segundo cérebro que o dono quer evitar.
+
+**Nível 1, autopercepção:**
+- O inventário do Pi chegava ao Notebook a cada 5 min e não ia ao prompt. Agora vai em toda conversa, com a idade da medição; sem medição, vai o "não sei" escrito.
+- O humor se declara estado calculado.
+- O "não invente" do prompt passou a valer para ele mesmo.
+
+**Nível 2, continuidade:**
+- O diário só entregava hoje. Os dias anteriores estavam no banco, mas a leitura pegava os mais recentes.
+- O `recall` ganhou `periodo`, o diário ganhou `lembrar_dia`, e o planejador reconhece ontem, anteontem, dia da semana e data.
+- Três respostas diferentes: lembro disto, não tenho registro (não me lembro), não consegui ler.
+- **O hoje tinha o mesmo buraco:** com a memória fora do ar, dizia "nada aconteceu hoje". Agora diz que não conseguiu ler.
+
+**Números (Windows):**
+- 9 testes na autopercepção e 31 na lembrança.
+- 292 passam nos módulos vizinhos.
+- Conferidos falhando com cada proteção desligada: Pi que ignora o período, Notebook que não confere a data, falha virando "nada aconteceu" (no outro dia e no hoje).
+- Lint sem aviso novo.
+- Um erro meu no teste: escrevi que 17/11/2026 era quarta. O código acertou e o teste errou.
