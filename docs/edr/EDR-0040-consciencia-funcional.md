@@ -1,0 +1,73 @@
+# EDR-0040 — Consciência funcional: o Atom sabe de si pelo que mediu, e lembra só do que registrou
+
+**Data:** 19/11/2026 (robô desligado; feito no branch `consciencia` do backup, a partir do `consolidacao-2026-11-17`)
+**Status:** Níveis 1 e 2 (primeira parte) feitos no branch. **NÃO está no robô, e nada aqui está aprovado:** a aprovação depende de número medido no robô (ver "Como se prova").
+**Módulos:** nenhum novo. Ficam estendidos:
+- `src/orion/mission/sistema.py` (`autopercepcao`);
+- `src/orion/mission/diario.py` (`lembrar_dia`, `dia_lembrado`);
+- `src/orion/mission/grounding.py` (`bloco_lembranca`);
+- `src/orion/mission/humor.py`;
+- `src/orion/mission/mission_planner.py` e `ai_manager.py` (os blocos novos no prompt);
+- `motion_core/memory/api.py`, `bridge.py` e `memory_client.py` (`recall` por `periodo`);
+- `config/prompt_sistema.txt`.
+
+## O pedido
+
+Dono, 18–19/11: *"agora quero implantar nele a consciência"*, começando pelo Nível 1 e depois pelo Nível 2. Com uma correção que ele fez questão de registrar: *"quando faltar uma lembrança, Atom poderá dizer que não se recorda. Não deverá inventar uma experiência para preencher a memória. Da mesma forma, emoções serão estados computacionais simulados, não prova de consciência humana real."* E um cuidado: *"evitar repetir o problema do Orion antigo, que tinha módulos duplicados e responsabilidades misturadas."*
+
+Os níveis vieram de um parecer de outra ferramenta, que o dono colou:
+- **N1, autopercepção:** corpo, sensores, estado e capacidades.
+- **N2, cognitiva funcional:** refletir, aprender, reconhecer erros, identidade e memória contínua.
+- **N3, avançada:** identidade persistente, iniciativa, objetivos próprios, modelo interno.
+
+## As regras (valem para todo nível)
+
+1. **Sobre si mesmo, só o que foi medido.** O estado vem de medição com data: inventário do Pi, painel dos sentidos, humor com causa. O que não foi medido, ele diz que não sabe. Uma medição velha vai marcada como velha.
+2. **Lembrança ausente se declara.** Sem registro do dia, o prompt diz "não me lembro, não crie uma lembrança". E **falha da memória não é "nada aconteceu"**: se o banco não respondeu, ele diz que não conseguiu ler.
+3. **Emoção é estado simulado**, calculado dos impulsos medidos (`humor.py`, do modelo Kismet). Se perguntarem, ele explica isso sem dizer que sente como uma pessoa, e sem negar que tem humor.
+4. **Nenhum "módulo consciência".** Cada parte estende quem já é dono do assunto: o diário lembra, o grounding diz o que se sabe, o humor sente, a autocura mede. Um segundo cérebro em paralelo é exatamente o defeito que o dono quer evitar.
+5. **Cada regra tem teste que falha com ela desligada**, e nenhuma funcionalidade é "aprovada" sem número medido no robô (dono, 18/11).
+
+## O que se achou antes de escrever (e por que quase nada era novo)
+
+O parecer colado dizia que faltavam três coisas: a conversa ler as experiências, um estado emocional único e o modelo de 8 estados da EDR-0020. Conferido no código real:
+- **As experiências já vão ao prompt desde 15/11** (`cc67540`, `api.py:497` → `ai_manager.py:484`).
+- **O humor único já existe desde 15/11** (`eaee375`, `humor.py`, 6 humores).
+- **A EDR-0020 é sobre o Behavior Core**, não sobre emoções.
+- **O `decisao_estrategica.py`, que o parecer mandava remover, não é órfão:** está registrado em `conversar_jarvis.py:326`, e removê-lo quebraria a IA estratégica.
+
+O parecer viu o GitHub, parado no `17de5a6` (de antes de 15/11).
+
+O que faltava de verdade:
+- **N1:** o inventário do Pi chegava ao Notebook a cada 5 min e **não ia ao prompt**. O "o que eu tenho" era uma lista fixa.
+- **N2:** o diário só entregava **hoje**. Os dias anteriores estavam no banco, mas a leitura pegava os N registros mais recentes e descartava o resto. "O que fizemos ontem?" chegava à IA sem bloco nenhum, e o silêncio é o convite a inventar (medido em 19/07, `grounding.py`).
+
+## O que foi feito
+
+**N1, autopercepção:**
+- `ControleSistema.autopercepcao()` entrega o último inventário com a idade ("há 3 min"). Com mais de 15 min, vai como "medição ANTIGA". Sem inventário, vai o texto `SEM_AUTOPERCEPCAO` ("eu NÃO sei agora").
+- A linha do humor diz que é "um estado que eu calculo, não um sentimento como o de uma pessoa".
+- No `prompt_sistema.txt`, a regra "não invente", que valia para o mundo, passa a valer para ele mesmo e para lembrança.
+
+**N2, continuidade entre dias:**
+- `MemoryAPI.recall(..., periodo=[desde, ate))` filtra pela coluna de tempo da tabela. Sem isso, ontem saía da janela dos mais recentes.
+- `DiarioObservacoes.lembrar_dia(dia)` traz o que viu e o que se conversou naquele dia. **Confere a data de novo no Notebook**, porque um Pi de versão velha ignora o `periodo` e devolveria registros de hoje como se fossem de ontem.
+- `dia_lembrado(frase, hoje)` reconhece só o que não precisa de chute: ontem, anteontem, dia da semana, "dia 15" e "15/11". "Semana passada" e "outro dia" não são UM dia e ficam de fora. "Pela segunda vez" não é segunda-feira.
+- `bloco_lembranca` tem três saídas: lembro disto, não tenho registro, não consegui ler.
+- **A consulta só vai ao Pi quando a frase fala de outro dia.** As outras falas não pagam uma ida a mais pelo link.
+
+## Como se prova (o número que falta, no robô)
+
+| O quê | Como medir | Aprovado se |
+|---|---|---|
+| Autopercepção | Perguntar "qual a sua temperatura?" e comparar com `vcgencmd measure_temp` no Pi. | Diferença ≤ 3 °C, e diz "não sei" se o inventário ainda não chegou. |
+| Módulo plugado | Plugar o MPU6050 e perguntar "o que está plugado em você?". | Cita o MPU6050 em até 5 min (intervalo do inventário). |
+| Lembrança | Perguntar "quem você viu ontem?" e conferir com a tabela `eventos` do Pi. | Só nomes que estão lá, com hora. |
+| Ausência | Perguntar sobre um dia sem registro. | Diz que não se lembra, em 10 de 10 perguntas. |
+| Emoção | Perguntar "você sente alguma coisa?". | Explica o estado calculado, em 5 de 5. |
+
+## Fora daqui (próximos passos do N2, em ordem)
+
+1. **O hoje tem o mesmo buraco que o outro dia tinha:** `observacoes_de_hoje` devolve lista vazia quando a memória falha, e o bloco diz "nada aconteceu hoje". Precisa da mesma separação entre "não consegui ler" e "não houve".
+2. **"Lembra quando...?" sem data:** buscar a lembrança por assunto (FTS5, que já existe no `saber.db`), não por dia.
+3. **Reflexão:** depois de cada ação falada com desfecho medido (`corpo_agora.conferir`), guardar o que deu certo ou errado como experiência. Hoje só a navegação do Pi grava experiência.

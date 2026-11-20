@@ -111,7 +111,10 @@ class PonteMemoria:
             return await self._memory_api.remember(payload["categoria"], dados)
         if operacao == "recall":
             return await self._memory_api.recall(
-                payload["categoria"], payload.get("filtro"), payload.get("limite", 20)
+                payload["categoria"],
+                payload.get("filtro"),
+                payload.get("limite", 20),
+                periodo=payload.get("periodo"),
             )
         if operacao == "update":
             dados = _decodificar_binarios(payload["dados"])

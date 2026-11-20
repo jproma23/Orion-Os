@@ -254,6 +254,43 @@ def bloco_pessoas(retrato: dict[str, Any] | None, familia: list[str] | None) -> 
     return "QUEM EU VEJO:\n" + "\n".join(linhas)
 
 
+_NOMES_DOS_DIAS = ("segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo")
+
+
+def bloco_lembranca(lembranca: dict[str, Any], hoje: Any) -> str:
+    """O que ficou registrado de OUTRO dia (diario.lembrar_dia, 19/11).
+
+    Três casos, e cada um diz uma coisa diferente à IA: lembro disto; não
+    tenho registro (diga que não se lembra); não consegui ler (diga isso -
+    falha da memória não é "nada aconteceu").
+    """
+    dia = lembranca["dia"]
+    atras = (hoje - dia).days
+    nome = {1: "ONTEM", 2: "ANTEONTEM"}.get(atras, f"HÁ {atras} DIAS")
+    cabeca = f"O QUE EU REGISTREI {nome} ({_NOMES_DOS_DIAS[dia.weekday()]}, {dia:%d/%m}):"
+    if not lembranca.get("ok", True):
+        return (
+            f"{cabeca}\n- NÃO CONSEGUI LER minhas lembranças desse dia agora (a memória "
+            "não respondeu). Diga isso: não é que nada aconteceu, é que agora eu não sei."
+        )
+    vistas, conversas = lembranca.get("vistas") or [], lembranca.get("conversas") or []
+    if not vistas and not conversas:
+        return (
+            f"{cabeca}\n- não tenho NENHUM registro desse dia. Se perguntarem, diga que não "
+            "se lembra - não crie uma lembrança para preencher."
+        )
+    linhas = [cabeca]
+    linhas += [f"- às {v['quando']}: {v['o_que']}" for v in vistas]
+    if conversas:
+        linhas.append("- o que se conversou comigo nesse dia:")
+        linhas += [f"  - às {c['quando']}, {c['o_que']}" for c in conversas]
+    linhas.append(
+        "- isto é TUDO o que ficou registrado desse dia. O que não está aqui, eu não "
+        "lembro - e digo isso, em vez de completar."
+    )
+    return "\n".join(linhas)
+
+
 def bloco_observacoes(observacoes: list[dict[str, Any]] | None) -> str:
     """Registros do que o robô realmente observou (vindos da memória).
 

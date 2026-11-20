@@ -29,7 +29,9 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import datetime, timedelta
+import re
+import unicodedata
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 
 from orion.kernel.event_bus import EventBus, Evento
@@ -81,6 +83,8 @@ CONFIANCA_MINIMA_OBJETO = 0.60
 #: registros recentes e legíveis do que um despejo que empurra o resto para
 #: fora da janela.
 MAX_OBSERVACOES_CONTEXTO = 8
+#: De um dia que passou, quantas lembrancas de cada tipo (vi / conversei).
+MAX_LEMBRANCAS_DIA = 8
 
 
 class DiarioObservacoes:
@@ -266,6 +270,121 @@ class DiarioObservacoes:
         # cronológica é mais natural de ler (e de a IA narrar).
         observacoes.reverse()
         return observacoes
+
+
+    # ----- outro dia (consciencia, nivel 2: continuidade) -----
+
+    async def lembrar_dia(self, dia: date) -> dict[str, Any]:
+        """O que ficou registrado de um dia que NAO e hoje: o que vi e o que conversei.
+
+        Pedido do dono (19/11): *"quando faltar uma lembranca, Atom podera
+        dizer que nao se recorda. Nao devera inventar uma experiencia"*. Ate
+        aqui so existia o hoje: "o que fizemos ontem?" chegava a IA sem bloco
+        nenhum sobre ontem - e o silencio e o convite a inventar.
+
+        Tres respostas diferentes, e a diferenca e o ponto:
+        `ok` com listas = lembro disto; `ok` sem nada = nao ha registro (nao me
+        lembro); `ok=False` = nao consegui LER (memoria fora do ar), que nao e
+        o mesmo que "nada aconteceu".
+        """
+        inicio = datetime.combine(dia, time.min).astimezone(UTC)
+        fim = inicio + timedelta(days=1)
+        periodo = [inicio.isoformat(), fim.isoformat()]
+        lembranca: dict[str, Any] = {"dia": dia, "ok": True, "vistas": [], "conversas": []}
+        try:
+            eventos = await self._memoria.recall(
+                CATEGORIA, filtro={"origem": ORIGEM}, limite=MAX_LEMBRANCAS_DIA * 3,
+                periodo=periodo,
+            )
+            conversas = await self._memoria.recall(
+                "conversas", limite=MAX_LEMBRANCAS_DIA * 2, periodo=periodo
+            )
+        except Exception:
+            logger.warning("falha ao ler as lembrancas de %s", dia, exc_info=True)
+            lembranca["ok"] = False
+            return lembranca
+
+        def _do_dia(registro: dict[str, Any]) -> datetime | None:
+            # confere de novo: um Pi de versao velha ignora o periodo
+            quando = _parse_timestamp(registro.get("timestamp"))
+            if quando is None:
+                return None
+            if quando.tzinfo is not None:
+                quando = quando.astimezone().replace(tzinfo=None)
+            return quando if quando.date() == dia else None
+
+        for registro in eventos:
+            if registro.get("tipo") == TIPO_PEDIDO_OUVIDO:
+                continue  # o que pediram ja vem, inteiro, nas conversas
+            if (quando := _do_dia(registro)) is not None:
+                lembranca["vistas"].append(
+                    {"quando": quando.strftime("%H:%M"), "o_que": _descrever(registro)}
+                )
+        for registro in conversas:
+            if (quando := _do_dia(registro)) is not None:
+                quem = "eu disse" if registro.get("papel") == "robo" else "me disseram"
+                texto = " ".join(str(registro.get("texto") or "").split())[:160]
+                if texto:
+                    lembranca["conversas"].append(
+                        {"quando": quando.strftime("%H:%M"), "o_que": f'{quem}: "{texto}"'}
+                    )
+        for chave in ("vistas", "conversas"):
+            # recall vem do mais recente; lembrar e na ordem em que aconteceu
+            lembranca[chave] = list(reversed(lembranca[chave]))[-MAX_LEMBRANCAS_DIA:]
+        return lembranca
+
+
+#: Dias da semana como se fala, sem acento (segunda = 0, como `date.weekday`).
+DIAS_DA_SEMANA = ("segunda", "terca", "quarta", "quinta", "sexta", "sabado", "domingo")
+_DIA_DA_SEMANA = re.compile(
+    # "segunda" sozinha e ordinal ("pela segunda vez"): so vale com "-feira",
+    # com "na/no/ultima/ultimo" antes, ou com "passada/passado" depois.
+    r"\b(?:(?:na|no|nesta|neste|ultima|ultimo)\s+(segunda|terca|quarta|quinta|sexta|sabado|domingo)"
+    r"|(segunda|terca|quarta|quinta|sexta)[ -]feira"
+    r"|(segunda|terca|quarta|quinta|sexta|sabado|domingo)\s+passad[oa])\b"
+)
+_DATA = re.compile(r"\b(\d{1,2})/(\d{1,2})\b|\bdia\s+(\d{1,2})\b")
+
+
+def _sem_acento(texto: str) -> str:
+    return "".join(
+        c for c in unicodedata.normalize("NFD", (texto or "").lower())
+        if unicodedata.category(c) != "Mn"
+    )
+
+
+def dia_lembrado(texto: str, hoje: date) -> date | None:
+    """De que dia ANTERIOR a frase fala, ou None ("hoje" e o diario do dia).
+
+    So o que da para saber sem chute: ontem, anteontem, um dia da semana (o
+    mais recente que ja passou), "dia 15" e "15/11". "Semana passada" ou
+    "outro dia" nao sao UM dia - esses ficam de fora em vez de virar palpite.
+    """
+    frase = _sem_acento(texto)
+    if "anteontem" in frase:
+        return hoje - timedelta(days=2)
+    if re.search(r"\bontem\b", frase):
+        return hoje - timedelta(days=1)
+    if (achou := _DIA_DA_SEMANA.search(frase)) is not None:
+        nome = next(g for g in achou.groups() if g)
+        atras = (hoje.weekday() - DIAS_DA_SEMANA.index(nome)) % 7 or 7
+        return hoje - timedelta(days=atras)
+    if (achou := _DATA.search(frase)) is not None:
+        dia_txt, mes_txt, so_dia = achou.groups()
+        try:
+            if so_dia is not None:
+                alvo = hoje.replace(day=int(so_dia))
+                if alvo >= hoje:  # "dia 25" no dia 19: o do mes passado
+                    mes_passado = hoje.replace(day=1) - timedelta(days=1)
+                    alvo = mes_passado.replace(day=int(so_dia))
+            else:
+                alvo = date(hoje.year, int(mes_txt), int(dia_txt))
+                if alvo >= hoje:
+                    alvo = alvo.replace(year=hoje.year - 1)
+        except ValueError:
+            return None  # "31/02", "dia 31" em mes curto: nao e data
+        return alvo if alvo < hoje else None
+    return None
 
 
 def _comparavel_com(quando: datetime | None, referencia: datetime) -> datetime | None:

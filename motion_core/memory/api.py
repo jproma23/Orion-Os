@@ -108,10 +108,20 @@ class MemoryAPI:
         return novo_id
 
     async def recall(
-        self, categoria: str, filtro: dict[str, Any] | None = None, limite: int = 20
+        self,
+        categoria: str,
+        filtro: dict[str, Any] | None = None,
+        limite: int = 20,
+        periodo: list[str] | tuple[str, str] | None = None,
     ) -> list[dict[str, Any]]:
         """Busca registros da categoria, filtrando por igualdade nas colunas
         de `filtro`, mais recentes primeiro, limitados a `limite`.
+
+        `periodo` = [desde, ate) em ISO-UTC, na coluna de tempo da tabela
+        (2026-11-19, consciencia nivel 2: "o que fizemos ontem?"). Sem ele, o
+        diario so conseguia os N registros MAIS RECENTES - e ontem ja tinha
+        saido da janela antes de alguem perguntar. A comparacao de strings e
+        correta porque tudo e gravado com `agora_iso()`.
 
         FILTRAR POR `None` SIGNIFICA "COLUNA VAZIA" (corrigido em 2026-08-04).
 
@@ -145,6 +155,13 @@ class MemoryAPI:
                 else:
                     condicoes.append(f"{coluna} = ?")
                     valores.append(valor)
+            if periodo is not None:
+                coluna_tempo = (_CAMPOS_CRIACAO_AUTOMATICOS.get(tabela) or (None,))[0]
+                if coluna_tempo is None:
+                    raise ErroColunaInvalida(f"'{tabela}' nao tem coluna de tempo para periodo")
+                desde, ate = periodo
+                condicoes.append(f"{coluna_tempo} >= ? AND {coluna_tempo} < ?")
+                valores.extend([str(desde), str(ate)])
             condicao = " AND ".join(condicoes) or "1=1"
             sql = f"SELECT * FROM {tabela} WHERE {condicao} ORDER BY id DESC LIMIT ?"
             linhas = self._db.conexao.execute(sql, (*valores, limite)).fetchall()

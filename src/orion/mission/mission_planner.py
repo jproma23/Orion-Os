@@ -27,7 +27,7 @@ import re
 import unicodedata
 import time
 from collections.abc import Awaitable, Callable
-from datetime import datetime
+from datetime import date, datetime
 
 from orion.ensino.banco_aulas import normalizar_nivel as _normalizar_nivel
 from orion.mission.acoes_faladas import MARCADOR, AcaoFalada
@@ -44,7 +44,9 @@ from orion.mission.comando_local import casar as _casar_comando_local
 from orion.mission.comando_local import combina_com_acao as _combina_com_acao
 from orion.mission.comando_local import pediu_de_fato as _pediu_de_fato
 from orion.mission.comando_local import pediu_para_guardar as _pediu_para_guardar
+from orion.mission.diario import dia_lembrado
 from orion.mission.extrator_fatos import ExtratorFatos
+from orion.mission.grounding import bloco_lembranca
 from orion.mission.memory_client import MemoryClient
 
 from orion.mission.jarvis_plugins import get_registry, execute_plugin
@@ -544,6 +546,8 @@ class MissionPlanner:
         # lista vazia e o robo responde "nao tenho registro de hoje" - que
         # e correto, so que ele nunca teria registro de nada.
         self._diario = diario
+        #: o "hoje" de quem pergunta "e ontem?" - trocavel nos testes
+        self._hoje: Callable[[], date] = date.today
         #: Quem sao as pessoas da casa e o que elas sao PARA ELE - vem da secao
         #: `familia` do orion.yaml (Joao Paulo e o criador, Kamal e como um
         #: irmao de 3 anos, Marah e como uma mae cuidadora).
@@ -753,6 +757,24 @@ class MissionPlanner:
             logger.exception("Falha ao ler o diario de observacoes")
             return []
 
+    async def _consulta_lembranca(self, texto_usuario: str) -> str | None:
+        """O bloco de OUTRO dia, quando a frase fala de um (consciencia nivel 2).
+
+        Sem dia na frase nao vai ao Pi: e a maioria das falas, e a conversa
+        nao pode pagar uma ida a mais pelo link por nada.
+        """
+        lembrar = getattr(self._diario, "lembrar_dia", None)
+        if lembrar is None:
+            return None
+        hoje = self._hoje()
+        if (dia := dia_lembrado(texto_usuario, hoje)) is None:
+            return None
+        try:
+            return bloco_lembranca(await lembrar(dia), hoje)
+        except Exception:
+            logger.exception("falha ao montar a lembranca de %s", dia)
+            return bloco_lembranca({"dia": dia, "ok": False}, hoje)
+
     async def _consulta_notas(self, texto_usuario: str) -> list | None:
         # Vault de conhecimento (EDR-0021) - opcional, tolera SSD ausente.
         if self._memory_client is None:
@@ -801,13 +823,16 @@ class MissionPlanner:
         # dependem umas das outras, entao agora a espera e a da mais lenta.
         # Cada uma continua falhando sozinha: falhar so tira a informacao,
         # nunca a conversa.
-        corpo, memoria, observacoes, notas, achados = await asyncio.gather(
+        corpo, memoria, observacoes, notas, achados, lembranca = await asyncio.gather(
             self._consulta_corpo(),
             self._consulta_memoria(pessoa_id, texto_usuario),
             self._consulta_diario(texto_usuario),
             self._consulta_notas(texto_usuario),
             self._consulta_acervo(texto_usuario),
+            self._consulta_lembranca(texto_usuario),
         )
+        if lembranca:
+            contexto["lembranca"] = lembranca
 
         # O CORPO AGORA vai colado ao catalogo, e nao num bloco proprio: e
         # onde o modelo decide se vai agir, e o mapa e o que faz essa decisao

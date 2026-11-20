@@ -484,6 +484,10 @@ class AiManager:
         if experiencias := (contexto.get("experiencias") or "").strip():
             partes.append(experiencias)
 
+        # OUTRO DIA (2026-11-19): o que ficou registrado - ou o "nao me lembro".
+        if lembranca := (contexto.get("lembranca") or "").strip():
+            partes.append(lembranca)
+
         # O QUE ELE MEDIU DE SI (2026-11-19): ver ControleSistema.autopercepcao.
         if autopercepcao := (contexto.get("autopercepcao") or "").strip():
             partes.append(autopercepcao)

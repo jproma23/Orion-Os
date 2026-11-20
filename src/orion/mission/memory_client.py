@@ -52,8 +52,20 @@ class MemoryClient:
     async def remember(self, categoria: str, dados: dict) -> int:
         return await self._chamar("remember", categoria=categoria, dados=dados)
 
-    async def recall(self, categoria: str, filtro: dict | None = None, limite: int = 20) -> list[dict]:
-        return await self._chamar("recall", categoria=categoria, filtro=filtro, limite=limite)
+    async def recall(
+        self,
+        categoria: str,
+        filtro: dict | None = None,
+        limite: int = 20,
+        periodo: list[str] | None = None,
+    ) -> list[dict]:
+        """`periodo` = [desde, ate) em ISO-UTC (ver MemoryAPI.recall). So vai no
+        pedido quando dado: um Pi de versao velha ignora a chave e devolve os
+        mais recentes - por isso quem pede por periodo confere as datas de novo."""
+        extra = {"periodo": list(periodo)} if periodo is not None else {}
+        return await self._chamar(
+            "recall", categoria=categoria, filtro=filtro, limite=limite, **extra
+        )
 
     async def update(self, categoria: str, id: int, dados: dict) -> bool:
         return await self._chamar("update", categoria=categoria, id=id, dados=dados)
