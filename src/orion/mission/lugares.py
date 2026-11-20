@@ -169,12 +169,12 @@ class Lugares:
             if nome.startswith(artigo):
                 nome = nome[len(artigo):]
         if not nome:
-            return "Qual e o nome deste lugar?"
+            return "Qual é o nome deste lugar?"
         vistos = set(self._recentes())
         if not vistos:
             return (
-                f"Ainda nao vejo nada aqui que me ajude a reconhecer {o_ou_a(nome)} depois. "
-                "Me mostra o lugar com a camera e me diz de novo."
+                f"Ainda não vejo nada aqui que me ajude a reconhecer {o_ou_a(nome)} depois. "
+                "Me mostra o lugar com a câmera e me diz de novo."
             )
         self._assinaturas[nome] = vistos
         self._ultimo_lugar = nome
@@ -185,9 +185,9 @@ class Lugares:
                 )
             except Exception:
                 logger.warning("lugares: nao consegui guardar %s", nome, exc_info=True)
-                return f"Entendi que aqui e {o_ou_a(nome)}, mas nao consegui guardar na memoria."
+                return f"Entendi que aqui é {o_ou_a(nome)}, mas não consegui guardar na memória."
         coisas = ", ".join(_em_portugues(c) for c in sorted(vistos))
-        return f"Guardei: aqui e {o_ou_a(nome)}. Vou reconhecer pelo que vejo agora: {coisas}."
+        return f"Guardei: aqui é {o_ou_a(nome)}. Vou reconhecer pelo que vejo agora: {coisas}."
 
     async def _para_o_diario(self, nome: str) -> None:
         agora = self._agora()

@@ -33,7 +33,7 @@ def test_o_arquivo_de_verdade_e_valido():
         ("como voce anda?", "motores"),
         ("quantas rodas voce tem?", "rodas"),
         ("como voce mexe a sua cabeca?", "servos"),
-        ("voce tem bracos?", "nao tenho bracos"),
+        ("voce tem bracos?", "não tenho braços"),  # pergunta sem acento, resposta falada com
         ("como voce me escuta?", "microfones"),
         ("qual e o seu corpo?", "ESP32"),
         ("voce tem memoria?", "guardo"),

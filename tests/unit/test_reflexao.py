@@ -98,16 +98,16 @@ def test_giro_curto_vira_experiencia_de_falha(rapido):
     assert guardadas == [
         {
             "situacao": "virar_esquerda",
-            "o_que_aconteceu": "pedi 90 graus para a esquerda e a bussola mediu 25 graus "
+            "o_que_aconteceu": "pedi 90 graus para a esquerda e a bússola mediu 25 graus "
             "para a esquerda.",
             "o_que_funcionou": "",
-            "o_que_falhou": "pedi 90 graus para a esquerda e a bussola mediu 25 graus "
+            "o_que_falhou": "pedi 90 graus para a esquerda e a bússola mediu 25 graus "
             "para a esquerda.",
             "resultado": "falhou",
-            "contexto": "acao falada, conferida pelo LiDAR/bussola",
+            "contexto": "ação falada, conferida pelo LiDAR/bússola",
         }
     ]
-    assert ultimo.startswith("Seu ultimo movimento, conferido: pedi 90 graus")
+    assert ultimo.startswith("Seu último movimento, conferido: pedi 90 graus")
 
 
 def test_sem_bussola_nada_e_guardado(rapido):

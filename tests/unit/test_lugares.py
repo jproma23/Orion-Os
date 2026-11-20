@@ -85,7 +85,7 @@ async def test_o_dono_ensina_e_ele_reconhece_depois():
     lugares, relogio = _lugares(memoria)
     await _ve(lugares, "laptop", "book")
     resposta = await lugares.aprender("o escritório")
-    assert resposta.startswith("Guardei: aqui e o escritório.")
+    assert resposta.startswith("Guardei: aqui é o escritório.")
     assert memoria.gravados[0][0] == "ambientes"
     assert json.loads(memoria.gravados[0][1]["descricao"]) == ["book", "laptop"]
 
@@ -98,7 +98,7 @@ async def test_o_dono_ensina_e_ele_reconhece_depois():
 async def test_ensinar_sem_ver_nada_nao_guarda_vazio():
     memoria = _Memoria()
     lugares, _ = _lugares(memoria)
-    assert "Ainda nao vejo nada aqui" in await lugares.aprender("cozinha")
+    assert "Ainda não vejo nada aqui" in await lugares.aprender("cozinha")
     assert memoria.gravados == []
 
 
@@ -142,7 +142,7 @@ async def test_planner_leva_onde_estou_ao_prompt_e_nomeia_pela_fala(tmp_path):
     assert "ONDE ESTOU (pelo que a câmera vê): provavelmente na sala" in prompt
 
     resposta = await planner.processar("aqui é a sala de tv")
-    assert resposta.startswith("Guardei: aqui e a sala de tv.")
+    assert resposta.startswith("Guardei: aqui é a sala de tv.")
     assert ("ambientes", {"nome": "sala de tv", "descricao": json.dumps(["couch", "tv"])}) in (
         memoria.gravados
     )

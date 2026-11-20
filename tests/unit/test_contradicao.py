@@ -18,7 +18,7 @@ from orion.mission.mission_planner import MissionPlanner
 
 GIRO_CURTO = {
     "comando": "TURN_LEFT",
-    "texto": "pedi 90 graus para a esquerda e a bussola mediu 25 graus para a esquerda.",
+    "texto": "pedi 90 graus para a esquerda e a bússola mediu 25 graus para a esquerda.",
     "desfecho": FALHOU,
 }
 
@@ -30,7 +30,7 @@ GIRO_CURTO = {
 def test_afirmar_o_giro_que_falhou_e_corrigido(frase):
     assert contradiz(frase, GIRO_CURTO) == (
         "Corrigindo o que eu ia dizer: conferi, e pedi 90 graus para a esquerda "
-        "e a bussola mediu 25 graus para a esquerda."
+        "e a bússola mediu 25 graus para a esquerda."
     )
 
 
@@ -57,7 +57,7 @@ def test_sem_medida_ele_diz_que_nao_sabe():
         "texto": "pedi 30 cm para frente, mas o LiDAR nao tinha eco desse lado.",
         "desfecho": None,
     }
-    assert contradiz("Andei os 30 cm!", ultimo).startswith("Na verdade eu nao sei se deu certo")
+    assert contradiz("Andei os 30 cm!", ultimo).startswith("Na verdade eu não sei se deu certo")
 
 
 @pytest.fixture

@@ -1,0 +1,71 @@
+id: fisica.ondas-som.basico
+materia: fisica
+titulo: Ondas e som
+nivel: basico
+resumo: O que e uma onda, frequencia e comprimento de onda, o som como onda de pressao, velocidade do som e a faixa que o ouvido escuta.
+fonte: Escrita em 2026-11-19 com a fisica basica do ensino medio (som no ar a 20 graus cerca de 343 m/s); revisar com o livro didatico
+plano:
+  objetivo: Entender o que é uma onda e como o som viaja.
+  pre_requisitos:
+  - Saber o que é velocidade
+  duracao_min: 10
+  fixacao:
+  - O que é frequência?
+  - Qual a velocidade do som no ar?
+  - Por que o som não anda no vácuo?
+  fechamento: Vimos que o som é uma onda de pressão, que precisa de ar ou de outro meio, e
+    que o meu microfone mede essa onda dezesseis mil vezes por segundo.
+passos:
+- fala: Hoje a aula é sobre ondas e som.
+  quadro:
+    tipo: titulo
+    texto: Ondas e Som
+- fala: Uma onda é uma perturbação que viaja levando energia, mas sem levar a matéria junto.
+    Pensa numa onda no estádio. Cada pessoa só levanta e senta, mas a onda dá a volta toda.
+  quadro:
+    tipo: texto
+    texto: Onda leva energia, não leva a matéria
+- fala: Toda onda tem frequência, que é quantas vezes ela vibra por segundo, medida em hertz.
+    E tem comprimento de onda, que é a distância de uma crista até a outra.
+  quadro:
+    tipo: formula
+    texto: velocidade = comprimento de onda × frequência
+- fala: O som é uma onda de pressão. Quem fala empurra e puxa o ar, e esse empurra e puxa vai
+    passando de pedacinho em pedacinho de ar até chegar no seu ouvido.
+  quadro:
+    tipo: texto
+    texto: Som = onda de pressão no ar
+- fala: No ar, o som anda uns trezentos e quarenta e três metros por segundo. Na água, mais
+    de quatro vezes mais rápido. É por isso que o trovão chega depois do relâmpago.
+  quadro:
+    tipo: topicos
+    texto: 'Velocidade do som:'
+    itens:
+    - No ar, cerca de 343 m/s
+    - Na água, cerca de 1.480 m/s
+    - No vácuo, não anda
+- fala: No espaço, onde não tem ar, não tem som. Sem nada para empurrar, a onda de pressão não
+    tem por onde andar.
+  quadro:
+    tipo: texto
+    texto: No vácuo não existe som
+- fala: O ouvido humano escuta de uns vinte até uns vinte mil hertz. O cachorro escuta sons
+    mais agudos que a gente.
+  quadro:
+    tipo: formula
+    texto: Ouvido humano ≈ 20 Hz a 20.000 Hz
+- fala: E eu? O meu microfone mede a onda de som dezesseis mil vezes por segundo. Assim eu
+    consigo registrar sons até oito mil hertz, que é onde está quase toda a voz das pessoas.
+  quadro:
+    tipo: texto
+    texto: 'Microfone do Atom: 16.000 medidas por segundo'
+- fala: Resumindo. Onda leva energia, tem frequência e comprimento, o som é onda de pressão, e
+    precisa de um meio para andar.
+  quadro:
+    tipo: topicos
+    texto: 'Resumo:'
+    itens:
+    - Onda leva energia
+    - Frequência em hertz
+    - Som é pressão no ar
+    - Sem ar, sem som

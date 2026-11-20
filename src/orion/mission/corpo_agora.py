@@ -140,29 +140,29 @@ class CorpoAgora:
                     cm = distancia_no_lado(lidar.get("setores") or [], centro)
                     partes.append(f"{lado} {cm:.0f} cm" if cm is not None else f"{lado} sem eco")
                 linhas.append(
-                    "Espaco livre em volta, medido agora pelo LiDAR: " + ", ".join(partes) + "."
+                    "Espaço livre em volta, medido agora pelo LiDAR: " + ", ".join(partes) + "."
                 )
             else:
-                linhas.append("O LiDAR nao esta medindo agora: voce NAO sabe o que ha em volta.")
+                linhas.append("O LiDAR não está medindo agora: você NÃO sabe o que há em volta.")
             hw = estado.get("hardware") or {}
             if not hw.get("bussola_conectada"):
-                linhas.append("Bussola: desconectada.")
+                linhas.append("Bússola: desconectada.")
             elif hw.get("rumo_valido"):
                 rumo = float(hw.get("rumo_graus", 0))
-                linhas.append(f"Bussola calibrada, rumo {rumo:.0f} graus.")
+                linhas.append(f"Bússola calibrada, rumo {rumo:.0f} graus.")
             else:
                 linhas.append(
-                    "Bussola SEM calibracao: voce anda reto so pelos encoders. "
-                    "Se for andar bastante, ofereca calibrar_bussola antes."
+                    "Bússola SEM calibração: você anda reto só pelos encoders. "
+                    "Se for andar bastante, ofereça calibrar_bussola antes."
                 )
         if self._ultimo and time.monotonic() - self._ultimo_em < _VALIDADE_ULTIMO_S:
-            linhas.append("Seu ultimo movimento, conferido: " + self._ultimo)
+            linhas.append("Seu último movimento, conferido: " + self._ultimo)
         if not linhas:
             return None
         return (
-            "SEU CORPO AGORA (medido, nao suposto):\n- " + "\n- ".join(linhas) + "\n"
-            "Antes de andar, confira o espaco livre do lado para onde vai. Se "
-            "o espaco for menor que a distancia pedida, ande menos e diga por que."
+            "SEU CORPO AGORA (medido, não suposto):\n- " + "\n- ".join(linhas) + "\n"
+            "Antes de andar, confira o espaço livre do lado para onde vai. Se "
+            "o espaço for menor que a distância pedida, ande menos e diga por quê."
         )
 
     def e_movimento(self, comando: str) -> bool:
@@ -220,7 +220,7 @@ class CorpoAgora:
     async def ultimo_movimento(self) -> str | None:
         """So o "o que acabei de fazer", para o prompt (o mapa vem do retrato)."""
         if self._ultimo and time.monotonic() - self._ultimo_em < _VALIDADE_ULTIMO_S:
-            return "Seu ultimo movimento, conferido: " + self._ultimo
+            return "Seu último movimento, conferido: " + self._ultimo
         return None
 
     async def _esperar_parar(self, comando: str) -> dict | None:
@@ -254,15 +254,15 @@ class CorpoAgora:
         (EDR-0040, regra 1).
         """
         if antes is None or depois is None:
-            return "nao consegui ler o corpo antes e depois, entao nao sei se aconteceu.", None
+            return "não consegui ler o corpo antes e depois, então não sei se aconteceu.", None
         hw_antes = antes.get("hardware") or {}
         hw_depois = depois.get("hardware") or {}
 
         if comando == "CALIBRATE_COMPASS":
             if hw_depois.get("bussola_calibrada"):
-                return "calibrei a bussola, e ela ficou valida.", FUNCIONOU
+                return "calibrei a bússola, e ela ficou válida.", FUNCIONOU
             return (
-                "tentei calibrar a bussola e ela NAO ficou valida - talvez eu nao tenha girado.",
+                "tentei calibrar a bússola e ela NÃO ficou válida - talvez eu não tenha girado.",
                 FALHOU,
             )
 
@@ -273,13 +273,13 @@ class CorpoAgora:
             d_depois = distancia_no_lado(_setores(depois), LADOS[lado])
             if d_antes is None or d_depois is None:
                 return (
-                    f"pedi {abs(pedido):.0f} cm para {lado}, mas o LiDAR nao tinha eco "
-                    f"desse lado, entao nao da para conferir."
+                    f"pedi {abs(pedido):.0f} cm para {lado}, mas o LiDAR não tinha eco "
+                    f"desse lado, então não dá para conferir."
                 ), None
             andou = d_antes - d_depois
             if abs(andou) < _RUIDO_CM:
                 return (
-                    f"pedi {abs(pedido):.0f} cm para {lado} e o LiDAR NAO viu eu sair do "
+                    f"pedi {abs(pedido):.0f} cm para {lado} e o LiDAR NÃO viu eu sair do "
                     f"lugar ({d_antes:.0f} cm antes, {d_depois:.0f} depois). As rodas "
                     f"podem estar no ar, travadas ou sem energia."
                 ), FALHOU
@@ -295,15 +295,15 @@ class CorpoAgora:
         sentido = "direita" if comando == "TURN_RIGHT" else "esquerda"
         if not (hw_antes.get("rumo_valido") and hw_depois.get("rumo_valido")):
             return (
-                f"pedi {pedido:.0f} graus para a {sentido}, mas a bussola nao esta "
-                f"calibrada, entao nao sei quanto girei de verdade."
+                f"pedi {pedido:.0f} graus para a {sentido}, mas a bússola não está "
+                f"calibrada, então não sei quanto girei de verdade."
             ), None
         girou = _diferenca_angular(float(hw_depois["rumo_graus"]), float(hw_antes["rumo_graus"]))
         if abs(girou) < 3.0:
-            return f"pedi {pedido:.0f} graus para a {sentido} e a bussola NAO viu eu girar.", FALHOU
+            return f"pedi {pedido:.0f} graus para a {sentido} e a bússola NÃO viu eu girar.", FALHOU
         lado_real = "direita" if girou > 0 else "esquerda"
         texto = (
-            f"pedi {pedido:.0f} graus para a {sentido} e a bussola mediu "
+            f"pedi {pedido:.0f} graus para a {sentido} e a bússola mediu "
             f"{abs(girou):.0f} graus para a {lado_real}."
         )
         certo = (
@@ -334,7 +334,7 @@ def experiencia(comando: str, parametros: dict, resultado: str, desfecho: str) -
         "o_que_funcionou": resultado if desfecho == FUNCIONOU else "",
         "o_que_falhou": resultado if desfecho == FALHOU else "",
         "resultado": desfecho,
-        "contexto": "acao falada, conferida pelo LiDAR/bussola",
+        "contexto": "ação falada, conferida pelo LiDAR/bússola",
     }
 
 
@@ -371,7 +371,7 @@ def contradiz(frase: str, ultimo: dict[str, Any] | None) -> str | None:
     medido = str(ultimo.get("texto") or "").rstrip(".")
     if ultimo.get("desfecho") == FALHOU:
         return f"Corrigindo o que eu ia dizer: conferi, e {medido}."
-    return f"Na verdade eu nao sei se deu certo: {medido}."
+    return f"Na verdade eu não sei se deu certo: {medido}."
 
 
 def _sem_acento(texto: str) -> str:

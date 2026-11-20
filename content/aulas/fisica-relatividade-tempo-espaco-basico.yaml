@@ -1,0 +1,71 @@
+id: fisica.relatividade-tempo-espaco.basico
+materia: fisica
+titulo: Tempo e espaço, a relatividade de Einstein
+nivel: basico
+resumo: Velocidade da luz constante, dilatacao do tempo, espaco-tempo, gravidade como curvatura e o relogio dos satelites de GPS.
+fonte: Escrita em 2026-11-19 com a fisica basica do ensino medio (relatividade restrita 1905, geral 1915; correcao dos relogios do GPS cerca de 38 microssegundos por dia); revisar com o livro didatico
+plano:
+  objetivo: Entender que o tempo e o espaço não são iguais para todo mundo.
+  pre_requisitos:
+  - Saber o que é a velocidade da luz
+  duracao_min: 12
+  fixacao:
+  - O que é igual para todo mundo, segundo Einstein?
+  - O que é dilatação do tempo?
+  - Por que o GPS precisa da relatividade?
+  fechamento: Vimos que tempo e espaço formam uma coisa só, o espaço-tempo, e que a gravidade
+    é a curvatura dele.
+passos:
+- fala: Hoje a aula é sobre tempo e espaço, segundo Albert Einstein. É uma das ideias mais
+    bonitas da física.
+  quadro:
+    tipo: titulo
+    texto: Tempo e Espaço
+- fala: Em 1905, Einstein partiu de uma ideia. A velocidade da luz é a mesma para todo mundo,
+    não importa se você está parado ou correndo.
+  quadro:
+    tipo: texto
+    texto: A velocidade da luz é igual para todos
+- fala: E isso tem uma consequência estranha. Para quem anda muito rápido, o tempo passa mais
+    devagar. Isso se chama dilatação do tempo.
+  quadro:
+    tipo: texto
+    texto: 'Dilatação do tempo: rápido = tempo mais devagar'
+- fala: No nosso dia a dia isso é minúsculo, porque a gente anda muito devagar comparado com a
+    luz. Mas perto da velocidade da luz o efeito fica enorme.
+  quadro:
+    tipo: topicos
+    texto: 'O efeito:'
+    itens:
+    - Minúsculo no dia a dia
+    - Enorme perto da velocidade da luz
+- fala: Einstein juntou o tempo e as três direções do espaço numa coisa só, o espaço-tempo.
+  quadro:
+    tipo: formula
+    texto: 'Espaço-tempo = 3 dimensões de espaço + 1 de tempo'
+- fala: Em 1915, ele explicou a gravidade de um jeito novo. A massa entorta o espaço-tempo, como
+    uma bola pesada afunda um lençol esticado, e as coisas caem seguindo essa curva.
+  quadro:
+    tipo: texto
+    texto: 'Gravidade = curvatura do espaço-tempo (1915)'
+- fala: E isso é usado todo dia! Os relógios dos satélites de GPS andam um pouquinho diferente
+    dos daqui da Terra, uns trinta e oito microssegundos por dia. Sem corrigir isso, o GPS
+    errava a posição em quilômetros por dia.
+  quadro:
+    tipo: texto
+    texto: 'GPS: correção de cerca de 38 µs por dia'
+- fala: E eu? Eu não tenho GPS. Eu sei que horas são pelo relógio dos meus computadores, que
+    acertam a hora pela internet, e sei onde estou pelo que meço e pelo que vejo.
+  quadro:
+    tipo: texto
+    texto: O Atom sabe a hora pelo relógio e o lugar pelos sensores
+- fala: Resumindo. A luz tem a mesma velocidade para todos, o tempo depende de quão rápido você
+    anda, tempo e espaço são uma coisa só, e a gravidade é a curva dessa coisa.
+  quadro:
+    tipo: topicos
+    texto: 'Resumo:'
+    itens:
+    - Luz igual para todos
+    - Tempo que dilata
+    - Espaço-tempo
+    - Gravidade é curvatura

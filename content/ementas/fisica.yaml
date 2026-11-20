@@ -58,12 +58,14 @@ niveis:
     - id: fis.ondas
       titulo: Ondas
       conteudo: Frequencia, comprimento, reflexao, refracao, interferencia e ressonancia.
+      aula: fisica.ondas-som.basico
     - id: fis.acustica
       titulo: Acústica
       conteudo: Som, altura e intensidade, efeito Doppler, e como o robo escuta com dois microfones.
     - id: fis.optica-geometrica
       titulo: Óptica geométrica
       conteudo: Reflexao, espelhos, refracao, lentes, e como o olho e a camera formam imagem.
+      aula: fisica.luz.basico
     - id: fis.eletrostatica
       titulo: Eletrostática
       conteudo: Carga, lei de Coulomb, campo e potencial eletrico.
@@ -77,6 +79,7 @@ niveis:
       titulo: Magnetismo e eletromagnetismo
       conteudo: Campo magnetico, forca sobre carga e fio, motor eletrico - o que move as rodas
         do robo.
+      aula: fisica.eletromagnetismo.basico
     - id: fis.inducao
       titulo: Indução eletromagnética
       conteudo: Lei de Faraday e Lenz, gerador, transformador e a rede eletrica.
@@ -86,9 +89,11 @@ niveis:
     - id: fis.fisica-moderna
       titulo: Física moderna
       conteudo: Efeito fotoeletrico, quantizacao, dualidade onda-particula.
+      aula: fisica.quantica.basico
     - id: fis.relatividade
       titulo: Relatividade
       conteudo: Postulados de Einstein, dilatacao do tempo, e por que o GPS precisa disso.
+      aula: fisica.relatividade-tempo-espaco.basico
     - id: fis.fisica-nuclear
       titulo: Física nuclear
       conteudo: Radioatividade, meia-vida, fissao e fusao, e o uso em medicina e energia.

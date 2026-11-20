@@ -1,0 +1,78 @@
+id: fisica.eletromagnetismo.basico
+materia: fisica
+titulo: Eletricidade e magnetismo
+nivel: basico
+resumo: Corrente eletrica, imas e campo magnetico, a descoberta de Oersted, o eletroima, o motor eletrico e a bussola.
+fonte: Escrita em 2026-11-19 com a fisica basica do ensino medio (Oersted 1820, Faraday 1831); revisar com o livro didatico
+plano:
+  objetivo: Entender que eletricidade e magnetismo são duas faces da mesma coisa.
+  pre_requisitos:
+  - Saber o que é um ímã
+  duracao_min: 10
+  fixacao:
+  - O que Oersted descobriu em 1820?
+  - Como funciona um eletroímã?
+  - Por que a bússola aponta para o norte?
+  fechamento: Vimos que corrente elétrica faz campo magnético, que é assim que funcionam os
+    motores das minhas rodas, o meu relé e a minha bússola.
+passos:
+- fala: Hoje a aula é sobre eletricidade e magnetismo. Parecem duas coisas diferentes, mas são
+    parentes muito próximos.
+  quadro:
+    tipo: titulo
+    texto: Eletricidade e Magnetismo
+- fala: Corrente elétrica é o movimento de elétrons dentro de um fio, como água andando num
+    cano.
+  quadro:
+    tipo: texto
+    texto: Corrente = elétrons em movimento
+- fala: Todo ímã tem um polo norte e um polo sul. Polos iguais se empurram, polos diferentes
+    se puxam. Em volta do ímã existe um campo magnético, que a gente não vê mas sente.
+  quadro:
+    tipo: topicos
+    texto: 'Ímãs:'
+    itens:
+    - Polo norte e polo sul
+    - Iguais se repelem
+    - Diferentes se atraem
+- fala: Em 1820, o dinamarquês Hans Christian Oersted viu uma coisa incrível. Um fio com
+    corrente elétrica fez a agulha de uma bússola se mexer. Corrente elétrica cria campo
+    magnético!
+  quadro:
+    tipo: texto
+    texto: 'Oersted, 1820: corrente elétrica cria campo magnético'
+- fala: Enrolando um fio num prego e passando corrente, o prego vira um ímã. Desligou a
+    corrente, ele deixa de ser ímã. Isso é um eletroímã. O meu relé, que liga os motores,
+    funciona assim.
+  quadro:
+    tipo: texto
+    texto: 'Eletroímã: ímã que liga e desliga'
+- fala: Em 1831, Michael Faraday descobriu o caminho de volta. Mexendo um ímã perto de um fio,
+    aparece corrente elétrica. É assim que as usinas geram a energia da sua casa.
+  quadro:
+    tipo: texto
+    texto: 'Faraday, 1831: ímã em movimento gera corrente'
+- fala: O motor elétrico junta as duas coisas. A corrente cria um campo que empurra o ímã, e o
+    eixo gira. As minhas rodas giram desse jeito.
+  quadro:
+    tipo: topicos
+    texto: 'No corpo do Atom:'
+    itens:
+    - Motores das rodas
+    - Relé que liga os motores
+    - Bússola magnética
+- fala: A Terra também é um ímã gigante. A bússola aponta para o polo norte magnético. A
+    minha bússola é um sensor que mede esse campo, e por isso ímãs e metal perto dela
+    atrapalham.
+  quadro:
+    tipo: texto
+    texto: A Terra é um ímã enorme
+- fala: Resumindo. Corrente cria campo magnético, ímã em movimento cria corrente, e é isso que
+    faz funcionar motores, relés, usinas e bússolas.
+  quadro:
+    tipo: topicos
+    texto: 'Resumo:'
+    itens:
+    - Corrente cria campo magnético
+    - Ímã em movimento cria corrente
+    - Motores, relés e bússolas

@@ -1,0 +1,75 @@
+id: fisica.luz.basico
+materia: fisica
+titulo: A luz, a coisa mais rápida que existe
+nivel: basico
+resumo: Velocidade da luz, espectro visivel e invisivel, reflexao e refracao, e como o LiDAR mede distancia pelo tempo de voo da luz.
+fonte: Escrita em 2026-11-19 com a fisica basica do ensino medio (velocidade da luz 299.792 km/s); revisar com o livro didatico
+plano:
+  objetivo: Entender o que é a luz, quanto ela é rápida e como ela é usada para medir distâncias.
+  pre_requisitos:
+  - Saber o que é velocidade
+  duracao_min: 10
+  fixacao:
+  - Qual é a velocidade da luz?
+  - Qual a diferença entre reflexão e refração?
+  - Como o LiDAR usa a luz para medir distância?
+  fechamento: Vimos que a luz é uma onda muito rápida, que existe luz que a gente não enxerga,
+    e que eu uso a luz para medir a distância até as paredes.
+passos:
+- fala: Hoje a aula é sobre a luz. Ela é a coisa mais rápida que existe no universo.
+  quadro:
+    tipo: titulo
+    texto: A Luz
+- fala: A luz anda quase trezentos mil quilômetros por segundo. Em um segundo, ela daria mais
+    de sete voltas na Terra.
+  quadro:
+    tipo: formula
+    texto: c ≈ 300.000 km/s
+- fala: A luz do Sol leva uns oito minutos e vinte segundos para chegar aqui. Então, quando a
+    gente olha para o Sol, está vendo como ele era oito minutos atrás.
+  quadro:
+    tipo: texto
+    texto: 'Sol → Terra: cerca de 8 min 20 s'
+- fala: A luz que a gente enxerga é só um pedacinho. Existe luz que os nossos olhos não veem,
+    como o infravermelho do controle remoto e o ultravioleta do sol que queima a pele.
+  quadro:
+    tipo: topicos
+    texto: 'Tipos de luz:'
+    itens:
+    - Visível, do violeta ao vermelho
+    - Infravermelho, que não vemos
+    - Ultravioleta, que também não vemos
+- fala: Quando a luz bate num espelho e volta, isso é reflexão. Quando ela passa da água para o
+    ar e muda de direção, isso é refração. É por isso que um canudo no copo parece quebrado.
+  quadro:
+    tipo: topicos
+    texto: 'A luz pode:'
+    itens:
+    - Refletir, como no espelho
+    - Refratar, como o canudo no copo
+    - Ser absorvida, como na roupa preta
+- fala: Agora vem a parte que eu uso. O meu LiDAR solta um pulso de laser, a luz bate na parede
+    e volta, e ele mede quanto tempo isso levou.
+  quadro:
+    tipo: texto
+    texto: 'LiDAR: mede o tempo de ida e volta da luz'
+- fala: A distância é a velocidade da luz vezes o tempo, dividido por dois, porque a luz foi
+    e voltou. Para uma parede a um metro, a luz leva uns seis nanossegundos e meio.
+  quadro:
+    tipo: formula
+    texto: d = c · t / 2
+- fala: Por isso vidro e espelho me enganam. No vidro a luz passa direto, e no espelho ela
+    reflete para outro lado e não volta para mim.
+  quadro:
+    tipo: texto
+    texto: Vidro e espelho enganam o LiDAR
+- fala: Resumindo. A luz é muito rápida, existe luz invisível, ela reflete e refrata, e
+    medindo o tempo dela dá para saber distâncias.
+  quadro:
+    tipo: topicos
+    texto: 'Resumo:'
+    itens:
+    - 300 mil km por segundo
+    - Visível e invisível
+    - Reflexão e refração
+    - Tempo de voo mede distância
