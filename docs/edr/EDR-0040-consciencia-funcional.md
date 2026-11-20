@@ -89,3 +89,20 @@ O que faltava de verdade:
 - **Medir no robô** a tabela "Como se prova", mais duas linhas novas:
   - "lembra quando falamos do X?", com um assunto que existe e um que não existe;
   - mandar virar 90° à esquerda 3 vezes e perguntar "como você está virando?". Deve citar a falha com o número.
+
+## Tempo, espaço e a física do corpo (19/11)
+
+- **Tempo:** `grounding.bloco_tempo`. Data por extenso com ano, hora, período, há quanto está ligado e a última conversa pelo calendário. Sem registro, vai "não diga que se lembra". A conversa recente e as lembranças levam data completa.
+- **Espaço:** `mission/lugares.py`, um módulo novo porque o assunto não tinha dono.
+  - O cômodo vem pelo que a câmera vê, nunca por coordenada.
+  - O dono ensina com "aqui é a ...", e isso vai à tabela `ambientes`.
+  - A passagem pelo cômodo vai ao diário.
+- **Física do corpo:** fichas no `sobre_mim.yaml` (sem IA) e 5 aulas no banco que já existia.
+- **Regra nova:** texto falado leva acento, til e cedilha. O FTS5 unicode61 ignora acento na busca.
+- **Como se prova (no robô):**
+  - "que dia é hoje?" deve dar a data certa com o ano;
+  - "faz quanto tempo que a gente conversou?" deve bater com o banco;
+  - "onde você está?" na sala, na cozinha e num lugar sem pista ("não sei");
+  - "aqui é o escritório", sair, voltar e perguntar de novo;
+  - "como o seu LiDAR funciona?" deve responder do arquivo, sem IA.
+

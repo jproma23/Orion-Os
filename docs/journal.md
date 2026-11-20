@@ -9868,3 +9868,38 @@ Pedido do dono: *"agora quero implantar nele a consciência"*, primeiro o Nível
   - o outro não tinha corpo para executar a ação, e a fala nunca chegava ao filtro.
 - Os dois foram refeitos.
 
+## 19/11 (robô desligado, depois) — tempo, espaço e a física do próprio corpo
+
+Pedido do dono: *"noção de tempo e espaço, conceitos físicos e entendimento do mundo natural físico, químico e quântico"*, depois *"1, 2 e 3, com dia, mês e ano, lembrar de tudo"* e *"põe acentos nas palavras, til principalmente"*. Feito no branch `consciencia`. **Nada no robô.**
+
+**1. Tempo (`eb86e39`).**
+- **O prompt não levava data nem hora.** O próprio planner anotava "o modelo não sabe que horas são".
+- Agora o bloco AGORA vem logo depois de "quem sou". Ele traz a data por extenso com o ano, a hora, o período do dia e há quanto tempo está ligado.
+- A última conversa vem pelo calendário (hoje, ontem, anteontem, há N dias). Sem conversa anterior, vai "não diga que se lembra".
+- Cada fala da conversa recente e cada lembrança levam dia, mês e ano.
+- **Dois defeitos achados pelos testes:** "há 43 h" não é fala de gente, e "agora pouco" saía de um `replace` mal feito.
+
+**2. Espaço (`dddeca3`).**
+- Cômodo por coordenada seria chute: o encoder zera a cada boot e o Nav2 só localiza ligado.
+- Agora o cômodo vem pelo que a câmera vê nos últimos 90 s. Empate é "não sei", e o motivo vai sempre junto.
+- "Aqui é a cozinha" guarda o que ele vê na tabela `ambientes`, que existia desde o começo e nunca tinha sido usada.
+- A passagem pelo cômodo vai ao diário, e o "ontem" a encontra.
+- `nomear_lugar` não tem gatilho local, porque "aqui é o João Paulo" apresenta uma pessoa.
+
+**3. A física do corpo e o mundo natural.**
+- **8 fichas no `sobre_mim.yaml`:**
+  - LiDAR por tempo de voo (DTOF, conferido no datasheet);
+  - câmera pelo efeito fotoelétrico;
+  - bússola pelo campo da Terra;
+  - rodas: 60 mm, 3696 pulsos, bitola 27 cm, com as contas conferidas;
+  - som a 16 kHz;
+  - MPU6050 só condicional, porque não está instalado;
+  - como sabe a hora;
+  - como sabe o lugar.
+- **5 aulas novas:** quântica, luz, ondas e som, eletromagnetismo, relatividade (tempo e espaço). A ementa de física passou de 8 para 13 de 24 tópicos com aula.
+- **Acentos:** o `sobre_mim.yaml` inteiro e as falas do código novo agora têm acento, til e cedilha. É texto FALADO: sem acento, a voz lê "e" onde é "é".
+  - O índice FTS5 (unicode61) ignora acento, então a busca continua igual; o teste pergunta "voce tem bracos?" e acha.
+  - Corrigido junto um erro antigo: "eu nao sai do lugar" virou "eu não saí".
+
+**Números:** 20 testes de tempo, 9 de espaço e 10 da física do corpo. 521 passam nos módulos vizinhos. Cada proteção nova falha quando desligada. Lint limpo.
+
