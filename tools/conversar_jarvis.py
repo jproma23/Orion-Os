@@ -880,9 +880,9 @@ async def principal() -> None:
     )
 
     # AUTOCURA (2026-11-17, dono: "quero lhe dar poderes sobre seus
-    # sistemas"). O Pi pede o conserto a IA daqui, e daqui ele fala os avisos
-    # e confere quem aprova (o criador, visto pela camera). Ver
-    # orion/mission/sistema.py e orion/autocura/.
+    # sistemas"). O Pi pede o conserto a IA daqui, e daqui ele fala os avisos.
+    # NADA aprova por aqui: aprovar e `tools/autocura.py` no Pi, por SSH (ou o
+    # bug pequeno, sozinho). Ver orion/mission/sistema.py e orion/autocura/.
     PonteConserto(ia.completar, comm).registrar(bus)
 
     async def _pedir_ao_pi(topico: str, dados: dict) -> None:

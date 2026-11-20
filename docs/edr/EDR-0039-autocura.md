@@ -17,7 +17,7 @@ Dono, 17/11: *"vamos fazer auto cura, ele mesmo poderá mexer em seus códigos p
 | 3a. Se consertar (`medico.py`, `oficina.py`) | lê tracebacks do próprio código, pede um diff à IA (com o mapa do código), testa numa cópia; **bug pequeno aplica sozinho, com o robô parado** | conserto que não é pequeno: `tools/autocura.py aprovar <id>`, no Pi |
 | 3b. Se melhorar | a experiência que falha ≥ 5 vezes (do banco) vira pedido de melhoria, com o código que a decide; testada igual | **toda** melhoria: `tools/autocura.py aprovar <id>` |
 
-**Bug pequeno** = um arquivo, até 15 linhas, tipo "conserto" (não melhoria), sem mexer em teste e **fora de** `motion_core/navigation/`, `motion_core/behavior/`, `motion_core/__main__.py`, `src/orion/communication/`, `src/orion/kernel/`, `tools/conversar_jarvis.py`. Liga/desliga em `autocura.aplicar_pequenos_sozinho` (padrão: ligado, a pedido do dono).
+**Bug pequeno** = um arquivo, até 15 linhas, tipo "conserto" (não melhoria), sem mexer em teste e **só dentro de** `src/orion/ensino/`, `src/orion/display/` e `src/orion/mission/`, menos o planejador, os gatilhos, o catálogo de ações, a mídia, a ponta da autocura e o tocador (`PEQUENO_SO_EM` e `NUNCA_SOZINHO` em `oficina.py`). Até 18/11 era uma lista do que **não** podia, e ela esqueceu o LiDAR, a webui e o desligamento (revisão B1): lista do que pode não envelhece com pasta nova. "Parado" = navegação em HOLD **e** nenhum comando de rodas repassado ao corpo no último minuto (B2). E só aplica com o guarda **instalado** no systemd, não só carregado (B3). Liga/desliga em `autocura.aplicar_pequenos_sozinho` (padrão: ligado, a pedido do dono).
 
 ## A revisão independente de 17/11 e o que mudou
 

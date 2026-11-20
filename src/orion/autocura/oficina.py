@@ -57,15 +57,27 @@ MAX_ARQUIVOS = 4
 MAX_LINHAS = 120
 #: Bug PEQUENO, que ele aplica sozinho: um arquivo, poucas linhas, sem teste.
 MAX_LINHAS_PEQUENO = 15
-#: ...e nunca nestes, mesmo pequeno: mover, frear, falar com o corpo e o
-#: link. Erro aqui vira robo batendo, e quem decide e gente.
-SENSIVEIS = (
-    "motion_core/navigation/",
-    "motion_core/behavior/",
-    "motion_core/__main__.py",
-    "src/orion/communication/",
-    "src/orion/kernel/",
-    "tools/conversar_jarvis.py",
+#: ...e SO nestes lugares (revisao 18/11, B1). Ate ali era uma lista do que
+#: NAO podia, e ela esqueceu o LiDAR, a webui (joystick, limites da cabeca) e
+#: o desligamento, que vieram depois: um ValueError no leitor do LiDAR virava
+#: conserto aplicado sozinho. Lista do que PODE nao envelhece assim - pasta
+#: nova fica de fora ate gente decidir. Nada aqui move roda, freia, fala com
+#: o corpo ou guarda dado da familia.
+PEQUENO_SO_EM = (
+    "src/orion/ensino/",
+    "src/orion/display/",
+    "src/orion/mission/",
+)
+#: ...e, mesmo dentro deles, nunca estes: o "para" de emergencia e as acoes
+#: que mexem no corpo (planner, gatilhos, catalogo), o que a crianca pode ver
+#: (midia, tocador) e a ponta da propria autocura.
+NUNCA_SOZINHO = (
+    "src/orion/mission/mission_planner.py",
+    "src/orion/mission/comando_local.py",
+    "src/orion/mission/acoes_faladas.py",
+    "src/orion/mission/midia.py",
+    "src/orion/mission/sistema.py",
+    "src/orion/display/tocador.py",
 )
 #: Palavras que, num teste, desligam ou enganam a prova.
 _TRAPACA_EM_TESTE = re.compile(r"\b(skip|skipif|xfail|importorskip|pytest\.exit|sys\.exit)\b")
@@ -176,7 +188,8 @@ def pequeno(proposta: Proposta) -> bool:
         proposta.tipo == "conserto"
         and len(proposta.arquivos) == 1
         and proposta.linhas <= MAX_LINHAS_PEQUENO
-        and not proposta.arquivos[0].startswith(("tests/", *SENSIVEIS))
+        and proposta.arquivos[0].startswith(PEQUENO_SO_EM)
+        and proposta.arquivos[0] not in NUNCA_SOZINHO
     )
 
 
@@ -224,8 +237,11 @@ class Oficina:
         executar=executar_de_verdade,
         python: str = sys.executable,
         guarda=None,
+        unidades_systemd: Path | None = None,
     ) -> None:
         self._raiz = Path(raiz)
+        #: onde o systemd do usuario guarda as unidades (None = o padrao do guarda)
+        self._unidades_systemd = unidades_systemd
         self._dados = Path(pasta_dados)
         self._copias = Path(pasta_copias)
         #: (comando, prazo_s, env=None) -> (codigo, saida)
@@ -415,6 +431,10 @@ class Oficina:
             return f"Esse conserto nao foi aprovado ({proposta.estado})."
         if self._guarda is None:
             return "Sem o guarda carregado eu nao aplico nada."
+        # Carregado nao e instalado (revisao 18/11, B3): sem o ExecStartPre e
+        # o timer, um conserto que impede o robo de subir nunca e desfeito.
+        if (falta := self._guarda.falta_instalar(self._unidades_systemd)) is not None:
+            return f"Nao aplico: falta instalar {falta}."
         _, agora = self._git("rev-parse", "HEAD")
         if agora.strip() != proposta.base:
             proposta.estado = "falhou"

@@ -283,7 +283,7 @@ _CATALOGO: tuple[AcaoFalada, ...] = (
         ),
         entrega="midia",
         acao_midia="mostrar_desenho",
-        # sem argumento tambem vale ("toca uma musica"): midia.py escolhe
+        # sem argumento tambem vale ("bota um desenho"): midia.py sorteia da lista
         argumento_em_duas_partes=False,
         resposta="Vamos ver um desenho!",
     ),
