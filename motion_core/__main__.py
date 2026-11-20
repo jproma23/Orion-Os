@@ -832,7 +832,8 @@ async def principal() -> None:
     # poderes sobre seus sistemas", "um modulo tipo MPU6050 ele reconhecer e
     # configurar sozinho"). Mora aqui porque aqui estao o codigo de verdade,
     # o I2C, o ESP32 e o LiDAR. Os avisos vao ao Notebook, que fala; os
-    # pedidos (inventario, consertar, aplicar) vem de la. O conserto e escrito
+    # pedidos (inventario, capacidades, consertar, melhorar) vem de la - e
+    # aplicar NUNCA vem: e `tools/autocura.py aprovar`, aqui, por SSH. O conserto e escrito
     # pela IA do Notebook - ver orion/autocura/ e EDR-0039.
     async def _pedir_conserto_a_ia(prompt_sistema: str, texto: str) -> str:
         resposta = await comm.request(
@@ -1060,6 +1061,8 @@ async def principal() -> None:
         """Comando que o Pi REPASSOU ao corpo (o Notebook move a cabeca direto)."""
         payload = mensagem.payload or {}
         if payload.get("comando") != "SET_PAN_TILT":
+            # rodas mandadas pelo Notebook: a autocura nao reinicia agora (B2)
+            autocura.corpo_comandado()
             return
         try:
             pan = float(payload.get("pan_graus", 0.0))

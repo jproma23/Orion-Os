@@ -470,7 +470,7 @@ class MissionPlanner:
         estado_corpo: CallbackEstadoCorpo | None = None,
         controlar_midia=None,
         mostrar_expressao=None,
-            pedir_ao_sistema=None,
+        pedir_ao_sistema=None,
     ) -> None:
         #: Musica e desenho (2026-11-17): um `ControleMidia` (orion/mission/
         #: midia.py). `executar(acao, argumento)` faz e devolve o que ele FALA;
@@ -1278,8 +1278,8 @@ class MissionPlanner:
                 # narracao a trocaria pela frase pronta.
                 return falado or acao.resposta
             elif acao.entrega == "sistema":
-                # A resposta e o que de fato foi pedido ao Pi (ou por que nao:
-                # aplicar sem o criador a vista), e nao a frase do modelo.
+                # A resposta e o que de fato foi pedido ao Pi, e nao a frase do
+                # modelo. Aplicar nao existe aqui (so no Pi, por SSH).
                 if self._pedir_ao_sistema is None:
                     raise _SemCaminho("sem acesso aos meus sistemas")
                 return await self._pedir_ao_sistema(acao.acao_sistema)

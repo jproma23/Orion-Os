@@ -9801,3 +9801,27 @@ Pedido do dono: *"não juntar os sete branches diretamente no robô. Primeiro co
 - **Etapa 3:** uma funcionalidade por vez, **nenhuma aprovada sem número medido** (regra do dono, 18/11).
 
 O que fica de fora do consolidado: o keepalive do ESP32 durante giro (precisa de bancada), o giro à esquerda, o tremor da cabeça e o "me siga" (falta o sintoma).
+## 19/11 (robô desligado) — revisão B do consolidado: a autocura prometia o que não cumpria
+
+A revisão independente do consolidado foi dividida em duas. A primeira, inteira, travou duas vezes, e a revisão A também travou sem entregar nada. A **revisão B** (junção, segurança, testes) terminou:
+- **A junção está limpa.** Ela comparou cada linha de cada branch com o HEAD: nada se perdeu, nada ficou duplicado.
+- **Nenhum tópico novo cai no vazio.**
+- **Dois achados graves, conferidos no código antes de consertar.** Corrigidos no `consolidacao-2026-11-17`, cada um com teste conferido falhando com o conserto desligado:
+
+- **B1, alto: o "bug pequeno" podia mexer em arquivo de segurança.**
+  - A lista do que NÃO podia (`SENSIVEIS`) esqueceu `motion_core/lidar/`, a webui (joystick, limites da cabeça) e o desligamento, que vieram depois. Um ValueError no leitor do LiDAR virava conserto aplicado sozinho.
+  - Agora é uma lista do que PODE: `PEQUENO_SO_EM` = `ensino/`, `display/` e `mission/`, menos `NUNCA_SOZINHO` (planejador, gatilhos, catálogo, mídia, autocura e tocador). Pasta nova fica de fora até gente decidir.
+  - Teste com 14 arquivos proibidos: com a lista velha, **9 passavam**.
+  - **Consequência, dita ao dono:** os erros que o Pi lê vêm quase todos do código de movimento, então o "pequeno sozinho" quase nunca vai disparar no Pi. É o preço de a promessa ("fora de movimento, segurança e comunicação") ser verdade.
+- **B2, alto: "parado" não via as rodas.** Era só "navegação em HOLD", mas "anda 20 cm" e "calibra a bússola" vão do Notebook direto ao corpo, e o modo continua HOLD. Reiniciar ali tirava a trava do LiDAR com as rodas girando. Agora o gancho de repasse do Pi (`_repasse_ao_corpo`) avisa a autocura, e parado = HOLD **e** 60 s sem comando de rodas.
+- **B3, médio: aplicava sem o guarda instalado.** Só conferia se o arquivo carregou. Agora `falta_instalar()` exige o ExecStartPre e o timer no systemd. **Na Etapa 2 eles precisam ser instalados, senão nada é aplicado.**
+- **B4, médio: o guarda desistia ao falhar.** O `reset --keep` falhava e ele marcava "revertido" mesmo assim, para sempre. Agora tenta de novo e avisa só na primeira falha.
+- **B5, não aplicado, e o porquê:** a IA pode pedir "tentar se consertar" sem ninguém pedir. Pela regra do dono ("agir sem pedir pode", 09/08), e com o B1 fechado, isso só gera proposta: aplicar sozinho fica restrito às pastas sem risco, e o resto espera SSH.
+- **B8, os textos que mentiam:** o `conversar_jarvis` ("confere quem aprova pela câmera"), o `__main__` ("aplicar" vindo do Notebook), um comentário copiado da música, a indentação do conflito no planejador, o `orion.yaml` e a regra do bug pequeno na EDR-0039. A seção da autocura de 17/11 neste journal dizia "aplica só com o criador na câmera": isso foi **superado** pela revisão de 17/11 e por esta.
+
+**Números:**
+- **62 testes da autocura passam;** 257 nos módulos afetados.
+- As 4 falhas do `test_motion_core_main` são das 14 conhecidas de Windows.
+- Lint: 12 avisos antes e depois, nenhum novo.
+
+**Ainda não revisado por ninguém:** as interações entre funcionalidades (música x conversa, chegar perto x me siga), que eram a parte da revisão A.

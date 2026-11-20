@@ -128,6 +128,26 @@ def _reiniciar(servico: str) -> None:
         pass
 
 
+#: As unidades do systemd do usuario (deploy/systemd/ e copiado para ca).
+UNIDADES = Path.home() / ".config" / "systemd" / "user"
+
+
+def falta_instalar(unidades: Path | None = None) -> str | None:
+    """O que falta do guarda no systemd, ou None (revisao 18/11, B3).
+
+    O arquivo deste guarda carregar nao prova nada: quem o roda ANTES de cada
+    partida e o ExecStartPre, e quem o roda com o servico em laco de falha e
+    o timer. Os dois sao copia manual - e sem eles um conserto que impede o
+    robo de subir nunca e desfeito.
+    """
+    unidades = Path(unidades) if unidades is not None else UNIDADES
+    if not (unidades / "orion-motion.service.d" / "autocura.conf").is_file():
+        return "o guarda antes de cada partida (orion-motion.service.d/autocura.conf)"
+    if not (unidades / "timers.target.wants" / "orion-autocura-guarda.timer").exists():
+        return "o timer do guarda (systemctl --user enable --now orion-autocura-guarda.timer)"
+    return None
+
+
 def reverter(raiz: Path, dados: Path, motivo: str, git=_git) -> str:
     pendente = _ler(dados) or {}
     anterior, novo, qual = pendente.get("anterior"), pendente.get("novo"), pendente.get("proposta")
@@ -141,12 +161,20 @@ def reverter(raiz: Path, dados: Path, motivo: str, git=_git) -> str:
         )
     else:
         codigo, saida = git(raiz, "reset", "--keep", anterior)
-        if codigo == 0:
+        if codigo != 0:
+            # NAO marca revertido (revisao 18/11, B4): marcado, o guarda nunca
+            # mais tentava e o codigo ruim ficava. Tenta de novo na proxima
+            # partida e na proxima volta do timer; avisa so na primeira.
+            pendente["falhas_ao_voltar"] = int(pendente.get("falhas_ao_voltar") or 0) + 1
+            _gravar(dados, pendente)
             texto = (
-                f"Voltei para a versao anterior: o conserto {qual} nao me deixou bem ({motivo})."
+                f"O conserto {qual} deu problema e NAO consegui voltar "
+                f"(tento de novo): {saida[-200:]}"
             )
-        else:
-            texto = f"O conserto {qual} deu problema e NAO consegui voltar: {saida[-200:]}"
+            if pendente["falhas_ao_voltar"] == 1:
+                avisar(dados, texto)
+            return texto
+        texto = f"Voltei para a versao anterior: o conserto {qual} nao me deixou bem ({motivo})."
     pendente["revertido"] = True
     _gravar(dados, pendente)
     avisar(dados, texto)

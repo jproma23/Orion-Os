@@ -64,6 +64,11 @@ ESPERA_SAUDE_S = 300.0
 FIM_DO_LOG = 2_000_000
 #: Modo da navegacao em que pode reiniciar (A9).
 MODOS_PARADOS = frozenset({"HOLD"})
+#: ...e sem comando ao corpo ha pelo menos isto (revisao 18/11, B2). "Anda 20
+#: cm" e "calibra a bussola" (25 s girando) vao do Notebook DIRETO ao corpo,
+#: e a navegacao continua em HOLD: reiniciar ali tirava a trava do LiDAR com
+#: as rodas girando.
+CALMA_DO_CORPO_S = 60.0
 #: Uma experiencia so vira pedido de melhoria se falhou ao menos isto.
 FALHAS_PARA_MELHORAR = 5
 
@@ -130,6 +135,7 @@ class ServicoAutocura:
         self.leituras: dict[str, dict] = {}
         self._trabalhando = False
         self._modo_navegacao = "HOLD"
+        self._ultimo_comando_corpo = float("-inf")
         self.ultimo_inventario = ""
         for topico in TOPICOS_PEDIDO:
             event_bus.subscribe(topico, self._ao_pedirem)
@@ -158,9 +164,16 @@ class ServicoAutocura:
     async def _ao_mudar_modo(self, evento) -> None:
         self._modo_navegacao = str((evento.dados or {}).get("modo") or "")
 
+    def corpo_comandado(self) -> None:
+        """O Pi repassou um comando de movimento ao corpo (__main__.py)."""
+        self._ultimo_comando_corpo = self._agora()
+
     @property
     def parado(self) -> bool:
-        return self._modo_navegacao in MODOS_PARADOS
+        return (
+            self._modo_navegacao in MODOS_PARADOS
+            and self._agora() - self._ultimo_comando_corpo >= CALMA_DO_CORPO_S
+        )
 
     # ------------------------------------------------------------ degrau 1
 

@@ -262,7 +262,20 @@ def _oficina(projeto, tmp_path, guarda, reinicios=None):
         executar,
         python=sys.executable,
         guarda=guarda,
+        unidades_systemd=_unidades_instaladas(tmp_path),
     )
+
+
+def _unidades_instaladas(tmp_path):
+    """O guarda instalado no systemd, como no Pi depois da Etapa 2 (B3)."""
+    unidades = tmp_path / "systemd-user"
+    (unidades / "orion-motion.service.d").mkdir(parents=True, exist_ok=True)
+    (unidades / "orion-motion.service.d" / "autocura.conf").write_text("x", encoding="utf-8")
+    (unidades / "timers.target.wants").mkdir(parents=True, exist_ok=True)
+    (unidades / "timers.target.wants" / "orion-autocura-guarda.timer").write_text(
+        "x", encoding="utf-8"
+    )
+    return unidades
 
 
 def _preparar(projeto, tmp_path, guarda, diff, id_="p1"):
@@ -388,6 +401,76 @@ def test_bug_pequeno_e_o_que_ele_aplica_sozinho():
     assert not pequeno(p(arquivos=["motion_core/navigation/navigation_core.py"], linhas=2))
     assert not pequeno(p(arquivos=["motion_core/behavior/impulsos.py"], linhas=2))
     assert not pequeno(p(arquivos=["src/orion/mission/x.py"], linhas=2, tipo="melhoria"))
+
+
+@pytest.mark.parametrize(
+    "arquivo",
+    [
+        # os que a lista de proibidos esqueceu (revisao 18/11, B1)
+        "motion_core/lidar/stl50b2.py",
+        "motion_core/webui/server.py",
+        "motion_core/desligamento.py",
+        "motion_core/memory/database.py",
+        "motion_core/vision/qualquer.py",
+        "motion_core/__init__.py",
+        # pasta que ainda nem existe: fica de fora ate gente decidir
+        "motion_core/pasta_nova/x.py",
+        # dentro das pastas liberadas, os que mexem no corpo ou na crianca
+        "src/orion/mission/mission_planner.py",
+        "src/orion/mission/comando_local.py",
+        "src/orion/mission/acoes_faladas.py",
+        "src/orion/mission/midia.py",
+        "src/orion/display/tocador.py",
+        "src/orion/kernel/event_bus.py",
+        "tools/guarda_autocura.py",
+    ],
+)
+def test_bug_pequeno_so_onde_nada_move_o_robo(arquivo):
+    from orion.autocura.oficina import pequeno
+
+    assert not pequeno(Proposta("x", "m", "", arquivos=[arquivo], linhas=2))
+
+
+def test_bug_pequeno_vale_nas_pastas_liberadas():
+    from orion.autocura.oficina import pequeno
+
+    for arquivo in ("src/orion/ensino/aulas.py", "src/orion/display/rosto_desenho.py"):
+        assert pequeno(Proposta("x", "m", "", arquivos=[arquivo], linhas=2)), arquivo
+
+
+def test_sem_o_guarda_no_systemd_nao_aplica(projeto, tmp_path, guarda):
+    """B3: o arquivo do guarda carregar nao prova que o systemd o roda."""
+    oficina = _oficina(projeto, tmp_path, guarda)
+    oficina.preparar(Proposta("p9", "dobro", CONSERTO))
+    oficina.aprovar("p9", "dono")
+    (tmp_path / "systemd-user" / "timers.target.wants" / "orion-autocura-guarda.timer").unlink()
+    fala = oficina.aplicar(oficina.ler("p9"), "orion-motion")
+    assert "falta instalar o timer do guarda" in fala
+    assert "x + 2" in (projeto / "src" / "contas.py").read_text(encoding="utf-8")
+
+
+def test_guarda_que_nao_consegue_voltar_tenta_de_novo(projeto, tmp_path, guarda):
+    """B4: o reset falhou e ele marcava "revertido" - nunca mais tentava."""
+    antes = _aplicado(projeto, tmp_path, guarda)
+    dados = projeto / "data" / "autocura"
+    falhar = {"sim": True}
+
+    def git(raiz, *args):
+        if args[0] == "reset" and falhar["sim"]:
+            return 1, "fatal: index.lock existe"
+        return guarda._git(raiz, *args)
+
+    assert "NAO consegui voltar" in guarda.reverter(projeto, dados, "teste", git=git)
+    assert guarda.em_observacao(dados) is not None, "desistiu depois de uma falha"
+    guarda.reverter(projeto, dados, "teste", git=git)
+    avisos = dados / "avisos.jsonl"
+    texto_avisos = avisos.read_text(encoding="utf-8") if avisos.exists() else ""
+    assert texto_avisos.count("NAO consegui voltar") == 1, "avisa so na primeira falha"
+
+    falhar["sim"] = False
+    assert "Voltei" in guarda.reverter(projeto, dados, "teste", git=git)
+    assert _git(projeto, "rev-parse", "HEAD").stdout.strip() == antes
+    assert guarda.em_observacao(dados) is None
 
 
 # --- aprovar, aplicar e voltar ---------------------------------------------
@@ -667,13 +750,21 @@ def _servico(projeto, tmp_path, guarda, **kwargs):
 
 
 @pytest.mark.asyncio
-async def test_bug_pequeno_ele_aplica_sozinho_mas_so_parado(projeto, tmp_path, guarda):
+async def test_bug_pequeno_ele_aplica_sozinho_mas_so_parado(
+    projeto, tmp_path, guarda, monkeypatch
+):
     """Dono, 17/11: "auto atualizacao de pequenos bugs" - e A9: so parado."""
 
     async def ia(prompt_sistema, texto):
         return "Aqui esta:\n```diff\n" + CONSERTO + "```"
 
-    servico, bus = _servico(projeto, tmp_path, guarda, pedir_ia=ia)
+    # O projeto de teste conserta `src/contas.py`; o que se prova aqui e o "so
+    # parado", e nao a lista de pastas (essa tem teste proprio, B1).
+    from orion.autocura import oficina as modulo_oficina
+
+    monkeypatch.setattr(modulo_oficina, "PEQUENO_SO_EM", ("src/contas.py",))
+    relogio = [1000.0]
+    servico, bus = _servico(projeto, tmp_path, guarda, pedir_ia=ia, agora=lambda: relogio[0])
     fala = await servico.consertar()
     assert "bug pequeno" in fala, fala
 
@@ -683,6 +774,13 @@ async def test_bug_pequeno_ele_aplica_sozinho_mas_so_parado(projeto, tmp_path, g
         "andando, ele nao reinicia"
     )
     await servico._ao_mudar_modo(Evento("navigation.mode_changed", {"modo": "HOLD"}))
+    # B2: em HOLD, mas o Notebook acabou de mandar as rodas girarem direto
+    servico.corpo_comandado()
+    await servico.aplicar_aprovadas()
+    assert "x + 2" in (projeto / "src" / "contas.py").read_text(encoding="utf-8"), (
+        "as rodas acabaram de receber comando: ele nao reinicia"
+    )
+    relogio[0] += 60.0
     await servico.aplicar_aprovadas()
     assert "x * 2" in (projeto / "src" / "contas.py").read_text(encoding="utf-8")
     assert any("Apliquei" in d.get("texto", "") for _, d in bus.publicados)
