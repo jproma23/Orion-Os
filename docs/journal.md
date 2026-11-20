@@ -9903,3 +9903,22 @@ Pedido do dono: *"noção de tempo e espaço, conceitos físicos e entendimento 
 
 **Números:** 20 testes de tempo, 9 de espaço e 10 da física do corpo. 521 passam nos módulos vizinhos. Cada proteção nova falha quando desligada. Lint limpo.
 
+
+## 20/11 (robô desligado) — as falas antigas com acento, e o plano da atualização desta noite
+
+- **Acentos** (`673b73f`, `6f50db0`). Pedido do dono: *"pode acentuar as falas antigas também"*.
+  - **126 frases** foram acentuadas por um script que lê o código pela AST e só toca FRASE. Ficam de fora:
+    - gatilhos (o `comando_local` inteiro, listas e tuplas);
+    - regex, SQL, chaves e comparações;
+    - logs, valores de protocolo e marcadores (`#acao:`).
+  - **A prévia pegou três perigos antes de gravar:**
+    - um `INSERT ... descricao` que viraria "descrição" e quebraria a coluna no banco;
+    - nomes com sublinhado (`acao_midia`);
+    - o catálogo de ações, que ficou sem acento por estar numa lista. Ele foi refeito pelos campos `resposta=` e `descricao=`.
+  - "É" e "está" foram corrigidos à mão, e "Virando à esquerda" ganhou crase.
+  - **Um erro meu:** a primeira correção dos testes acentuou os `assert` dos arquivos inteiros, inclusive valores de protocolo como `"acao"` e `"video"`. Desfeito, e refeito só nas funções que falharam.
+  - **Resultado:** 2079 passam, com as mesmas 14 falhas da base (só Windows). Lint igual.
+- **Plano da atualização** de 20/11 à noite: `Desktop/ORION_plano_atualizacao_2026-11-20.md`.
+  - Etapas 0 (copiar o banco, voltar o Pi ao `553f6c9`), 1 (levar o branch `consciencia` por git e instalar mpv, yt-dlp, smbus2 e o guarda) e 2 (suíte nas duas máquinas, com os serviços parados).
+  - Etapa 3: validar uma por uma, das rápidas para as de movimento.
+  - Etapa 4: o que precisa de correção (giro à esquerda, watchdog, tremor, "me siga", links dos desenhos).
