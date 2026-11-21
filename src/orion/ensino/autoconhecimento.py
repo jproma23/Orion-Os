@@ -74,6 +74,11 @@ _PALAVRAS_DE_PERGUNTA = frozenset({
     # TITULO "O que eu NAO tenho" (uso real, 08/08): negar nao diz sobre o
     # que se fala, e fez o fato dos BRACOS vencer sem a frase falar de braco.
     "nao",
+    # Os NOMES DELE (2026-11-21, D9): "Atom, voce tem bracos?" ia para a IA
+    # (45,8 s) e sem o "Atom" saia da ficha. Pela voz o nome ja sai antes;
+    # pelo chat nao, e "atom" contava como um segundo assunto que nenhum fato
+    # cobre. Chamar pelo nome e como dizer "voce".
+    "atom", "jarvis", "fofao", "orion",
 })
 
 _ESQUEMA = """
