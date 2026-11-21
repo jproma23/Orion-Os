@@ -30,12 +30,52 @@ from orion.voice.pronuncia import acentuar
 
 logger = logging.getLogger("orion.voice.sintese")
 
-#: Serializa o `sd.play()` da thread de fala com o `sd.stop()` do
-#: cancelamento (2026-11-10, achado C6-03). O stream do sounddevice e GLOBAL
-#: no processo, entao a trava tambem e global (e nao por instancia). Sem ela,
-#: um `sd.stop()` chamado do laco asyncio no meio de um `sd.play()` ainda
-#: abrindo o stream e a mesma corrida nativa que dava o SEGV de 05/08.
+#: Serializa a ABERTURA do stream de cada fala (C6-03 em 2026-11-10;
+#: reescrita em 2026-11-21, D12/D13). Global e nao por instancia porque o
+#: PortAudio e um so no processo. Desde 21/11 so a propria thread da fala
+#: toca no stream dela - ver `_tocar_cancelavel`.
 _trava_sd = threading.Lock()
+
+#: Pedaco de audio escrito por vez no stream da fala (2026-11-21, D12/D13).
+#: E de quanto em quanto a thread confere se cancelaram: 50 ms e curto o
+#: bastante para o "para" calar na hora e longo o bastante para nao picotar.
+BLOCO_REPRODUCAO_S = 0.05
+
+
+def _tocar_cancelavel(audio, taxa: int, dispositivo, cancelada: threading.Event, ao_comecar=None) -> None:
+    """Toca `audio` num stream SO DESTA FALA, aberto e fechado nesta thread.
+
+    POR QUE NAO `sd.play`/`sd.wait`/`sd.stop` (2026-11-21, D12 e D13): os tres
+    agem sobre o stream GLOBAL do sounddevice. Cancelar chamava `sd.stop()` do
+    laco asyncio - que faz `stream.stop()` + `stream.close()` - enquanto a
+    thread da fala, acordada justamente por essa parada, fechava o MESMO
+    stream no `finally` do `sd.wait()`. Dois `Pa_CloseStream` ao mesmo tempo:
+    `double free or corruption` (D12, aula nova por cima de outra) ou todas as
+    threads em futex (D13, "para" pelo chat no meio de uma fala). A
+    `_trava_sd` nao cobria, porque o `sd.wait()` fica fora dela.
+
+    Aqui quem cancela so levanta `cancelada`; o stream nunca sai desta thread.
+    """
+    with _trava_sd:
+        if cancelada.is_set():
+            return  # cancelaram durante a sintese: nem comeca a tocar
+        canais = 1 if audio.ndim == 1 else audio.shape[1]
+        stream = sd.OutputStream(
+            samplerate=taxa, channels=canais, dtype=audio.dtype.name, device=dispositivo
+        )
+    try:
+        stream.start()
+        if ao_comecar is not None:
+            ao_comecar()
+        bloco = max(1, int(taxa * BLOCO_REPRODUCAO_S))
+        for inicio in range(0, len(audio), bloco):
+            if cancelada.is_set():
+                stream.abort()  # descarta o que esta no buffer: cala ja
+                return
+            stream.write(audio[inicio : inicio + bloco])
+        stream.stop()  # espera o fim do buffer tocar
+    finally:
+        stream.close()
 
 
 def _recarregar_portaudio() -> None:
@@ -47,7 +87,7 @@ def _recarregar_portaudio() -> None:
     primeira fala levantava ValueError, derrubando conversa, camera e chat
     juntos (01/11 e 08/11). E o caminho que o proprio sounddevice indica para
     reler os dispositivos. Seguro aqui porque o unico stream do processo e o
-    `sd.play` desta classe, que roda sob `_trava_fala`.
+    stream de `_tocar_cancelavel`, que roda sob `_trava_fala`.
     """
     sd._terminate()
     sd._initialize()
@@ -110,10 +150,11 @@ class Sintetizador:
         #:
         #:   - `PiperVoice.synthesize_wav` - objeto C++/ONNX unico e
         #:     compartilhado, sem reentrancia;
-        #:   - `sd.play()`/`sd.wait()` - o sounddevice guarda UM stream
-        #:     global. A segunda `play` derruba o stream enquanto a primeira
-        #:     thread ainda esta dentro do `wait`, e a leitura do que ja foi
-        #:     liberado e o segfault.
+        #:   - a saida de audio - ate 21/11 era o stream GLOBAL do
+        #:     `sd.play()`/`sd.wait()`; a segunda `play` derrubava o stream com
+        #:     a primeira thread ainda no `wait` (o segfault). Hoje cada fala
+        #:     tem o seu (`_tocar_cancelavel`), mas duas ao mesmo tempo ainda
+        #:     seriam duas vozes por cima uma da outra.
         #:
         #: A trava serializa: a segunda fala espera a primeira terminar.
         #: Ela ATRASA, nunca descarta - era exatamente a ressalva escrita em
@@ -192,8 +233,8 @@ class Sintetizador:
 
     async def falar(self, texto: str) -> None:
         #: Pedido de cancelamento vindo do laco asyncio (2026-11-10, C6-03).
-        #: A thread olha antes de tocar; se ja estiver tocando, o `sd.stop()`
-        #: do cancelamento interrompe o `sd.wait()`.
+        #: A thread olha antes de tocar e a cada BLOCO_REPRODUCAO_S tocando
+        #: (`_tocar_cancelavel`); ninguem de fora mexe no stream.
         cancelada = threading.Event()
 
         def _sintetizar_e_reproduzir() -> None:
@@ -229,19 +270,17 @@ class Sintetizador:
                 except Exception:  # noqa: BLE001
                     # rosto e enfeite: nunca impede a fala
                     logger.debug("envelope da fala falhou", exc_info=True)
-            with _trava_sd:
-                if cancelada.is_set():
-                    return  # cancelaram durante a sintese: nem comeca a tocar
+            def _marcar_inicio() -> None:
                 # Quando o SOM comeca (2026-11-17): a voz mede "fim da fala da
                 # pessoa -> primeiro som" com isto, e a sintese do Piper fica
                 # dentro da conta - que e o que quem fala com ele sente.
                 self.inicio_ultimo_som = time.monotonic()
-                sd.play(audio, samplerate=taxa, device=self._indice_dispositivo_saida)
-            sd.wait()
+
+            _tocar_cancelavel(audio, taxa, self._indice_dispositivo_saida, cancelada, _marcar_inicio)
 
         # A trava cobre a sintese E a reproducao: soltar depois do
-        # `synthesize_wav` deixaria dois `sd.play()` se cruzarem, que e a
-        # metade do problema que mata o processo. Ver `_trava_fala`.
+        # `synthesize_wav` deixaria duas falas tocando por cima uma da outra
+        # nos recursos nativos. Ver `_trava_fala`.
         async with self._trava_fala:
             self.falando = True
             tarefa = asyncio.ensure_future(asyncio.to_thread(_sintetizar_e_reproduzir))
@@ -255,12 +294,9 @@ class Sintetizador:
                 # e ouvia a propria voz).
                 await asyncio.shield(tarefa)
             except asyncio.CancelledError:
+                # So a bandeira: quem para o audio e a propria thread, em ate
+                # BLOCO_REPRODUCAO_S (D12/D13 - ver `_tocar_cancelavel`).
                 cancelada.set()
-                with _trava_sd:
-                    try:
-                        sd.stop()
-                    except Exception:
-                        logger.exception("sd.stop() falhou ao cancelar a fala")
                 # So solta a trava (e o `falando`) depois que a thread acabou
                 # de verdade. Outro cancel nesse meio-tempo nao encurta isso.
                 # (`asyncio.wait` nao cancela nem relanca o erro da tarefa.)

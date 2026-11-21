@@ -143,13 +143,25 @@ def _sintetizador_com_saida_falsa(monkeypatch, presente_depois_de_recarregar):
     def _recarregar():
         estado["recarregou"] = True
 
-    def _tocar(*args, **kwargs):
-        estado["tocou"] = True
+    class _Stream:
+        def __init__(self, **kwargs):
+            pass
+
+        def start(self):
+            estado["tocou"] = True
+
+        def write(self, bloco):
+            pass
+
+        def stop(self):
+            pass
+
+        def close(self):
+            pass
 
     monkeypatch.setattr("orion.voice.sintese.sd.query_devices", _query)
     monkeypatch.setattr("orion.voice.sintese._recarregar_portaudio", _recarregar)
-    monkeypatch.setattr("orion.voice.sintese.sd.play", _tocar)
-    monkeypatch.setattr("orion.voice.sintese.sd.wait", lambda: None)
+    monkeypatch.setattr("orion.voice.sintese.sd.OutputStream", _Stream, raising=False)
 
     sintetizador = _sintetizador_sem_hardware()
     sintetizador._indice_dispositivo_saida = "USB Audio Device"
