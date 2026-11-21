@@ -8,12 +8,20 @@ biblioteca `face_recognition` recomenda para seus proprios encodings.
 from __future__ import annotations
 
 import asyncio
+import logging
+import time
 from dataclasses import dataclass
 
 import face_recognition
 import numpy as np
 
+logger = logging.getLogger("orion.vision.reconhecimento_facial")
+
 LIMIAR_DISTANCIA_PADRAO = 0.6
+
+#: Uma linha de "nao reconheci" a cada tantos segundos, no maximo (D7): a
+#: visao tenta a cada 1,5 s e o log viraria isso.
+INTERVALO_LOG_NAO_RECONHECIDO_S = 10.0
 
 
 @dataclass
@@ -28,6 +36,7 @@ class ReconhecedorFacial:
     def __init__(self, limiar_distancia: float = LIMIAR_DISTANCIA_PADRAO) -> None:
         self._limiar = limiar_distancia
         self._pessoas_conhecidas: list[tuple[int, str, np.ndarray]] = []
+        self._ultimo_log_nao_reconhecido = float("-inf")
 
     def carregar_pessoas_conhecidas(self, pessoas: list[dict]) -> None:
         """`pessoas`: lista de dicts com id, nome, embedding_face (bytes,
@@ -48,6 +57,10 @@ class ReconhecedorFacial:
             resultados = []
             for (topo, direita, base, esquerda), embedding in zip(localizacoes, embeddings):
                 pessoa_id, nome, confianca = self._melhor_correspondencia(embedding)
+                if pessoa_id is None:
+                    self._registrar_nao_reconhecido(
+                        embedding, frame_rgb[topo:base, esquerda:direita], direita - esquerda
+                    )
                 resultados.append(
                     RostoReconhecido(
                         pessoa_id=pessoa_id,
@@ -59,6 +72,28 @@ class ReconhecedorFacial:
             return resultados
 
         return await asyncio.to_thread(_processar)
+
+    def _registrar_nao_reconhecido(self, embedding: np.ndarray, recorte: np.ndarray, largura_px: int) -> None:
+        """O NUMERO QUE FALTAVA (2026-11-21, D7). De frente e a noite, em 20/11
+        ele levou ~29 tentativas para reconhecer o dono, e o log nao dizia por
+        que: a distancia era calculada e jogada fora. Com ela, o tamanho do
+        rosto e o brilho dele, da para separar limiar apertado, rosto longe e
+        falta de luz - antes de mexer em qualquer coisa."""
+        agora = time.monotonic()
+        if agora - self._ultimo_log_nao_reconhecido < INTERVALO_LOG_NAO_RECONHECIDO_S:
+            return
+        self._ultimo_log_nao_reconhecido = agora
+        if self._pessoas_conhecidas:
+            distancias = [float(np.linalg.norm(embedding - c[2])) for c in self._pessoas_conhecidas]
+            i = int(np.argmin(distancias))
+            mais_perto = f"o mais parecido e {self._pessoas_conhecidas[i][1]} a {distancias[i]:.3f}"
+        else:
+            mais_perto = "nenhum rosto cadastrado"
+        brilho = float(recorte.mean()) if recorte.size else -1.0
+        logger.info(
+            "rosto nao reconhecido: %s (limiar %.2f), rosto de %d px, brilho %.0f/255",
+            mais_perto, self._limiar, largura_px, brilho,
+        )
 
     def _melhor_correspondencia(
         self, embedding: np.ndarray
