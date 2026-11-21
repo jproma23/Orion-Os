@@ -9922,3 +9922,59 @@ Pedido do dono: *"noção de tempo e espaço, conceitos físicos e entendimento 
   - Etapas 0 (copiar o banco, voltar o Pi ao `553f6c9`), 1 (levar o branch `consciencia` por git e instalar mpv, yt-dlp, smbus2 e o guarda) e 2 (suíte nas duas máquinas, com os serviços parados).
   - Etapa 3: validar uma por uma, das rápidas para as de movimento.
   - Etapa 4: o que precisa de correção (giro à esquerda, watchdog, tremor, "me siga", links dos desenhos).
+
+
+## 20/11 (noite, robô LIGADO) — a atualização: Etapas 0 a 2 aprovadas, Etapa 3 até o A6, e parou com o Notebook sem bateria
+
+**Onde parou (22:00):** a bateria do Notebook descarregou às 21:57. O Pi segue no ar em `f134be3`. **Para voltar:** ligar o Notebook na tomada, conferir a subida (rostos, ouvidos, enlace) e mandar o passo de teste dos motores com o dono olhando os LEDs da L298N e as rodas. Depois fechar o A6 e seguir para o A7.
+
+**Etapa 0 (21:00–21:03).**
+- Serviços parados. O `tools/rosto.py` do autostart ficou no ar, sem atrapalhar.
+- Banco copiado de forma consistente (o WAL tinha dados ainda fora do arquivo principal): `/mnt/ssd/orion/backups/orion_antes_20-11_completo.db`, integridade ok, com 2401 conversas, 323 eventos, 356 experiências e 11 recados. Outra cópia em `ORION_backup/banco/`.
+- Tag `antes-20-11` no Pi (aponta `05a8cc9`) e no Notebook (`553f6c9`).
+- O Pi saiu do `05a8cc9` (nunca testado) para o `553f6c9` por `git reset --keep`. O `05a8cc9` continua no `revisao-15-11`.
+
+**Etapa 1 (21:04–21:10).**
+- Pi e Notebook no `consciencia` **`f134be3`**. Commit novo nesta noite: `autocura.aplicar_pequenos_sozinho: false` na primeira noite. Conferido que o `motion_core/__main__.py` lê a chave.
+- Pi: smbus2 0.6.1; I2C estava DESLIGADO e foi ligado (`/dev/i2c-1`); guarda da autocura instalado (timer + drop-in `ExecStartPre` do orion-motion), rodou uma vez.
+- Notebook: yt-dlp 2026.10.26 e mpv 0.40.0.
+- O dono passou a senha do sudo do Notebook no chat. Usada só no apt e no reboot, NÃO gravada. Sugerido trocar.
+
+**Etapa 2 (21:05–21:12), com os serviços parados.**
+- **Pi: 2118 passam, 2 pulados, 0 falhas.** **Notebook: 2154 passam, 0 falhas.** As 14 falhas que só existem no Windows passam no Linux.
+- Subida: Pi 21:13, Notebook 21:14. Os 3 rostos carregaram, e o enlace caiu na 1ª tentativa e pegou na 2ª.
+
+**Etapa 3 — resultados com número.**
+
+| Item | Resultado | Número |
+|---|---|---|
+| A1 Tempo | ✅ | "Sexta-feira, 20 de novembro de 2026"; "21 horas e 19 minutos" às 21:19:44. O 3º acerto foi pela palavra do dono (não está no log). |
+| A2 Última conversa | ⚠️ metade | "há quanto tempo" certo (21:19); "antes de hoje" ERRADO: o banco diz 15/11 21:42, ele disse "minutos" e depois "meus registros cobrem só hoje... se perdeu em alguma atualização" (motivo inventado) |
+| A3 Temperatura | ✅ | ele 42 °C, `vcgencmd` 43,3 e 42,8; `throttled=0x0`. O "não sei logo depois de ligar" não foi testado. |
+| A4 Física do corpo | ⚠️ | LiDAR e quântica da ficha em 0,1 s; "Atom, você tem braços?" foi à IA (45,8 s), e sem o "Atom" foi da ficha. A pronúncia não foi confirmada pelo dono. |
+| A5 Aulas | ✅ depois do conserto | o índice de aulas do Notebook tinha 139 de 144 (as 5 novas FORA); pediu quântica e deu atrito. `tools/aulas.py construir` (cópia antes em `data/saber_antes_20-11.db`) → 144, e o dono viu a quântica no quadro. **Falta este passo no plano de deploy.** |
+| A6 Caras e gestos | ⏳ | `fazer_cara` bravo/triste/feliz chegou nas 3. Falta o dono confirmar na tela, e testar o "!" do tchau e o "?". |
+| C1 Reflexão | ✅ (sem querer) | "pedi 30 cm para frente e o LiDAR NÃO viu eu sair do lugar (123 cm antes, 123 depois)... (falhou)" |
+| C2 Contradição | ✅ (sem querer) | avisado que as rodas não giraram, ele admitiu: "o comando foi emitido, mas as rodas parecem..." |
+
+**Fala: onde vai o tempo** (linha `tempo da resposta`, medida no robô pela primeira vez).
+- Sem IA (hora, olhar, ficha): **0,6 a 1,2 s** até o 1º som.
+- Com a IA: **3,2 / 6,0 / 7,2 / 8,5 / 14 / 16,1 s**. Duas delas tinham a foto da câmera anexada (37 KB).
+- Transcrever: sempre ~1,5 s. Trocar o Whisper NÃO resolveria. O alvo é a chamada da IA, e a foto anexada sem necessidade.
+
+**Motores: as rodas não giram.**
+- O ESP32 dá ACK e o encoder fica em 0. Cada passo durou 1,5 s, que é a proteção de RODA TRAVADA do firmware (`TEMPO_RODA_TRAVADA_MS`): com o PID subindo até 100%, ela corta.
+- O relé não existe mais desde 25/10 (dono: "isso era quando usava o driver"), e a L298N fica direto na fonte.
+- O dono diz que a bateria está ok, o LED da L298N acende e os **LEDs dos motores acendem**. Ele apertou os fios.
+- Os motores andaram em 14/11, o firmware não foi regravado, e o robô foi transportado em 17/11. A suspeita nº 1 é o caminho do borne OUT até o motor. Falta saber se os LEDs dos motores ficam acesos parado ou só no passo.
+
+**Defeitos novos, para o branch de correções:**
+- **D12 (grave):** às 21:35:33, `double free or corruption (out)` → ABRT, e o systemd reiniciou o avatar. Aconteceu ao pedir uma aula nova com a de atrito ainda falando: a mesma família do SEGV de 05/08 (duas falas).
+- **D13 (grave):** às 21:39:16, um "para" pelo chat chegou no meio de uma fala → **o processo travou** (as 42 threads em `futex_wait_queue`, nada no log por 1,5 min). O dono pediu para reiniciar as máquinas: Pi primeiro, Notebook +2 min. Subiram às 21:44/21:45.
+- **D7:** reconhecimento facial de frente, à noite. A câmera achou a pessoa às 21:15:07 e só reconheceu às 21:15:51 (~29 tentativas, uma a cada 1,5 s), e depois falhou várias vezes. O log não grava a distância do rosto: sem isso, não há número para decidir. Suspeita: luz e cadastro antigo.
+- **D8:** falta o "último dia antes de hoje" no `bloco_tempo`, e a busca de dias anteriores não pega "último dia em que conversamos".
+- **D9:** `autoconhecimento.responder` conta "atom" como palavra de conteúdo, e a cobertura derruba a ficha. Pela voz o nome sai antes; pelo chat, não. Conserto: ignorar os nomes do robô.
+- **D10:** "chega de aula por hoje" vira pedido de aula ("dessa eu ainda não tenho aula").
+- **D11:** a lista de matérias falada sai sem acento ("fisica, historia, matematica...").
+- Não é defeito: a saudação não cumprimentou o dono porque ele já estava conversando antes de ser reconhecido (regra de 09/08). A causa real é o D7.
+- Processo: a outra IA do dono mandou pelo chat ("ande 30 cm", "para") no meio dos testes. Combinado: ela só lê e audita no fim.
