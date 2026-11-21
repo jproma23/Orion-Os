@@ -1640,7 +1640,11 @@ class MissionPlanner:
         # de AGORA so e gravada depois da resposta, entao nao esta aqui)
         ultima = quando_local(conversas[-1].get("timestamp")) if conversas else None
         nome = (contexto.get("pessoa") or {}).get("nome")
-        return bloco_tempo(self._agora_local(), self._ligado_em, ultima, nome)
+        # D8 (21/11): o Pi antigo nao manda a chave -> `...` (nada e dito)
+        antes_de_hoje: object = ...
+        if "ultima_conversa_antes_de_hoje" in contexto:
+            antes_de_hoje = quando_local(contexto["ultima_conversa_antes_de_hoje"])
+        return bloco_tempo(self._agora_local(), self._ligado_em, ultima, nome, antes_de_hoje)
 
     def registrar_lugares(self, lugares) -> None:
         """Onde estou, pelo que a camera ve (orion/mission/lugares.py, 19/11)."""

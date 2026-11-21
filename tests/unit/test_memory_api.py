@@ -374,3 +374,31 @@ async def test_recall_mistura_none_com_valor_normal(contexto):
     )
 
     assert [r["texto"] for r in achados] == ["para o Kamal"]
+
+
+@pytest.mark.asyncio
+async def test_context_traz_a_ultima_conversa_antes_de_hoje(contexto):
+    """D8 (2026-11-21): num dia de papo as N recentes sao todas de hoje, e o
+    dia anterior sumia do contexto - a IA inventou que os registros se
+    perderam."""
+    from datetime import UTC, datetime, timedelta
+
+    api, _bus = contexto
+    meia_noite = datetime.now().astimezone().replace(hour=0, minute=0, second=0, microsecond=0)
+    antes = (meia_noite - timedelta(days=5, hours=2)).astimezone(UTC).isoformat()
+    await api.remember("conversas", {"papel": "usuario", "texto": "boa noite", "timestamp": antes})
+    for i in range(12):  # hoje, mais que o limite de recentes
+        await api.remember("conversas", {"papel": "usuario", "texto": f"fala {i}"})
+
+    contexto_ia = await api.context(None, limite_conversas=10)
+
+    assert all(c["texto"] != "boa noite" for c in contexto_ia["conversas_recentes"])
+    assert contexto_ia["ultima_conversa_antes_de_hoje"] == antes
+
+
+@pytest.mark.asyncio
+async def test_context_sem_conversa_antes_de_hoje_manda_none(contexto):
+    api, _bus = contexto
+    await api.remember("conversas", {"papel": "usuario", "texto": "oi"})
+    contexto_ia = await api.context(None)
+    assert contexto_ia["ultima_conversa_antes_de_hoje"] is None

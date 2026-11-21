@@ -330,8 +330,13 @@ def bloco_tempo(
     ligado_desde: datetime | None = None,
     ultima_conversa: datetime | None = None,
     com_quem: str | None = None,
+    antes_de_hoje: datetime | None | object = ...,
 ) -> str:
     """O AGORA (consciencia, noção de tempo - 19/11).
+
+    `antes_de_hoje` (21/11, D8): a última conversa de um dia ANTERIOR, que a
+    memória do Pi passou a mandar. `...` = o Pi não mandou (versão antiga):
+    nada é dito; `None` = mandou e não há nenhuma.
 
     Até aqui o modelo não sabia que dia nem que horas eram (o próprio planner
     anota: "o modelo não sabe que horas são"). O diário dizia "às 09:12 vi o
@@ -361,6 +366,14 @@ def bloco_tempo(
             + (f" com {com_quem}" if com_quem else "")
             + ": não diga que se lembra de uma"
         )
+    if isinstance(antes_de_hoje, datetime):
+        if antes_de_hoje <= agora and antes_de_hoje != ultima_conversa:
+            linhas.append(
+                f"- antes de hoje, a última conversa foi {ha_quantos_dias(agora, antes_de_hoje)}"
+                f" ({antes_de_hoje:%d/%m/%Y %H:%M})"
+            )
+    elif antes_de_hoje is None:
+        linhas.append("- antes de hoje não há nenhuma conversa registrada")
     return "AGORA (relógio do sistema):\n" + "\n".join(linhas)
 
 

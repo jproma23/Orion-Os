@@ -108,3 +108,40 @@ async def test_planner_leva_o_agora_ate_o_prompt(tmp_path):
 
 def test_montar_contexto_sem_tempo_continua_igual():
     assert "AGORA (relógio" not in montar_contexto()
+
+
+# D8 (2026-11-21): "qual foi o ultimo dia antes de hoje?" - as conversas
+# recentes eram todas de hoje, e a IA inventou que os registros se perderam.
+
+
+def test_ultima_conversa_antes_de_hoje_entra_no_agora():
+    bloco = bloco_tempo(
+        AGORA,
+        ultima_conversa=datetime(2026, 11, 19, 14, 0),
+        antes_de_hoje=datetime(2026, 11, 15, 21, 42),
+    )
+    assert "antes de hoje, a última conversa foi há 4 dias (15/11/2026 21:42)" in bloco
+
+
+def test_sem_conversa_antes_de_hoje_ele_diz_que_nao_ha():
+    bloco = bloco_tempo(AGORA, ultima_conversa=datetime(2026, 11, 19, 14, 0), antes_de_hoje=None)
+    assert "antes de hoje não há nenhuma conversa registrada" in bloco
+
+
+def test_pi_antigo_sem_a_chave_nao_inventa_linha():
+    bloco = bloco_tempo(AGORA, ultima_conversa=datetime(2026, 11, 19, 14, 0))
+    assert "antes de hoje" not in bloco
+
+
+@pytest.mark.asyncio
+async def test_planner_leva_o_dia_anterior_do_pi_ao_agora():
+    memoria = MemoryClientFalso(contexto={
+        "conversas_recentes": [
+            {"papel": "usuario", "texto": "oi", "timestamp": _utc(datetime(2026, 11, 19, 14, 0))},
+        ],
+        "ultima_conversa_antes_de_hoje": _utc(datetime(2026, 11, 15, 21, 42)),
+    })
+    planner = MissionPlanner(ai_manager=AiManagerFalso(), memory_client=memoria)
+    planner._agora_local = lambda: AGORA
+    contexto = await planner._consultar_contexto(None, "qual foi o último dia antes de hoje?")
+    assert "antes de hoje, a última conversa foi há 4 dias (15/11/2026 21:42)" in contexto["tempo"]

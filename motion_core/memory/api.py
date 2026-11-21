@@ -13,7 +13,7 @@ from __future__ import annotations
 import asyncio
 import sqlite3
 import unicodedata
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from motion_core.memory import saber
@@ -541,10 +541,28 @@ class MemoryAPI:
             # robo nunca ficar sem nenhum fato so porque a pergunta nao casou
             # com palavra nenhuma.
             conhecimento = self._conhecimento_relevante(sobre)
+
+            # O ULTIMO DIA ANTES DE HOJE (2026-11-21, D8). As conversas acima
+            # sao as N ultimas - num dia de papo, todas de hoje -, entao "qual
+            # foi a ultima vez antes de hoje que conversamos?" nao tinha
+            # resposta no contexto, e a IA inventou que "os registros se
+            # perderam numa atualizacao" com o 15/11 21:42 no banco.
+            # A meia-noite e a LOCAL; o banco grava em UTC ISO.
+            meia_noite_utc = (
+                datetime.now().astimezone()
+                .replace(hour=0, minute=0, second=0, microsecond=0)
+                .astimezone(UTC)
+                .isoformat()
+            )
+            anterior = self._db.conexao.execute(
+                "SELECT timestamp FROM conversas WHERE timestamp < ? ORDER BY timestamp DESC LIMIT 1",
+                (meia_noite_utc,),
+            ).fetchone()
             return {
                 "pessoa": pessoa,
                 "conversas_recentes": list(reversed(conversas)),
                 "conhecimento_relevante": conhecimento,
+                "ultima_conversa_antes_de_hoje": anterior[0] if anterior else None,
             }
 
         async with self._db.lock:
