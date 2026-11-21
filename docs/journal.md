@@ -9978,3 +9978,33 @@ Pedido do dono: *"noção de tempo e espaço, conceitos físicos e entendimento 
 - **D11:** a lista de matérias falada sai sem acento ("fisica, historia, matematica...").
 - Não é defeito: a saudação não cumprimentou o dono porque ele já estava conversando antes de ser reconhecido (regra de 09/08). A causa real é o D7.
 - Processo: a outra IA do dono mandou pelo chat ("ande 30 cm", "para") no meio dos testes. Combinado: ela só lê e audita no fim.
+
+
+## 21/11 (tarde, robô LIGADO) — git do Pi consertado, a roda esquerda medida, e o branch `correcoes-21-11`
+
+**O git do Pi estava corrompido.** O Pi foi desligado ~22h de 20/11 logo depois do `merge --ff` do journal. Ficaram 4 objetos VAZIOS: o commit `0f41cf6`, duas árvores e o blob do journal. O `docs/journal.md` no disco ficou com **0 bytes**. Os objetos foram repostos a partir do backup do Windows (`git cat-file` → `git hash-object -w`; os hashes bateram e o `fsck` saiu limpo), e depois `git checkout -- docs/journal.md`. Os 5 bancos passaram no `quick_check`. O Notebook foi levado ao `0f41cf6` por fetch+ff.
+Lição: depois de mexer no git do Pi, `sync` antes de deixar desligar. Ao ligar, o primeiro comando é `git fsck`.
+
+**Por que ele não anda (medido, `tools/testar_roda.py`, rodas no ar, 40% por 0,8 s):**
+
+| roda | IN | sinal no pino | encoder |
+|---|---|---|---|
+| esquerda frente | 32 | 39,6% | 0 bordas (fios parados em 1) |
+| esquerda ré | 33 | 39,6% | 0 bordas |
+| direita frente | 25 | 39,6% | 79 bordas |
+| direita ré | 26 | 39,6% | 60 bordas, o sentido inverte certo |
+
+- Os pinos do ESP32 estão bons. O firmware gravado é o `1e1b891` (perguntado por WHO_ARE_YOU) e bate com o repo.
+- O encoder ESQUERDO (GPIO 14/27) está mudo. O `MOVE_DISTANCE` espera as duas rodas (`motor_manager.h:308`), e a proteção de roda travada corta em 1,5 s. O FOLLOW anda porque é velocidade, sem alvo de distância. Ontem eram as duas rodas; o aperto dos fios que o dono fez resolveu a direita.
+- **Falta saber** se a roda esquerda GIRA no teste. Se não gira: L298N, OUT1/OUT2 ou o motor. Se gira: o fio do encoder.
+- Aberto: às 17:34 o Pi viu EXECUTING por 10 s, apesar de a proteção cortar em 1,5 s. O Pi não loga as transições de estado do corpo; isso fecha num teste no ar com log.
+
+**Branch `correcoes-21-11`** (base `0f41cf6`, backup do Windows, NADA no robô). Cada teste novo foi provado FALHANDO no código antigo:
+- `4729dfb` **D14** (novo): o firmware publica `roda_travada` e ninguém no Pi lia (publicar no vazio, 4ª vez). O trecho virava "mover - funcionou" com o robô parado. Agora o `segment_completed` leva `resultado`/`motivo`, e a experiência grava FALHOU.
+- `d11d972` **D15** (novo): a versão do firmware vai para o log na conexão.
+- `fb4b7da` **D12/D13**: cancelar a fala chamava `sd.stop()` (stop + close do stream GLOBAL) enquanto a thread da fala fechava o MESMO stream no `finally` do `sd.wait()`. Dois `Pa_CloseStream` ao mesmo tempo: double free (D12) ou futex (D13). Agora cada fala tem o próprio `OutputStream`, escrito em blocos de 50 ms, e só a thread dela aborta e fecha. O duble de áudio antigo deixava passar; o novo explode em `sd.play/stop/wait`.
+- `3abf3fe` **D10**: "chega de aula por hoje" encerra a aula ("quando acaba a aula?" continua sendo pergunta).
+- `0e4d40e` **D11**: matérias faladas com acento (`NOME_FALADO_MATERIA`).
+- `1955c85` **D9**: os nomes do robô não contam como assunto na ficha.
+- `e657e3e` **D8**: o Pi manda `ultima_conversa_antes_de_hoje`, e o AGORA ganha a linha "antes de hoje, a última conversa foi...".
+- D7 não foi mexido: falta logar a distância do rosto para ter número.
