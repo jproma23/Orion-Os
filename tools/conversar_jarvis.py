@@ -927,7 +927,11 @@ async def principal() -> None:
     lugares = Lugares(
         bus, (config.bruto().get("lugares") or None), memoria=MemoryClient(comm)
     )
-    disparar(lugares.carregar(), "lugares_carregar")
+    # Insiste como as vozes e os rostos: o enlace com o Pi sobe junto (D16).
+    disparar(
+        lugares.carregar(tentativas=MAX_TENTATIVAS_FAMILIA, intervalo_s=INTERVALO_RETENTATIVA_FAMILIA_S),
+        "lugares_carregar",
+    )
     planner.registrar_lugares(lugares)
     # A fala contra a medida (consciencia nivel 2, 19/11): "virei 90 graus" com
     # a bussola medindo 25 vira a correcao, dita no lugar.

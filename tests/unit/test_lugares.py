@@ -148,3 +148,38 @@ async def test_planner_leva_onde_estou_ao_prompt_e_nomeia_pela_fala(tmp_path):
     )
     bus.parar()
     await tarefa
+
+
+class _MemoriaQueSobeDepois(_Memoria):
+    """O enlace com o Pi ainda subindo: as primeiras leituras falham."""
+
+    def __init__(self, falhas, ambientes):
+        super().__init__(ambientes=ambientes)
+        self.falhas = falhas
+        self.chamadas = 0
+
+    async def recall(self, categoria, filtro=None, limite=20, **_):
+        self.chamadas += 1
+        if self.chamadas <= self.falhas:
+            raise RuntimeError("Sem rota conhecida para 'motion_core'")
+        return await super().recall(categoria, filtro, limite)
+
+
+@pytest.mark.asyncio
+async def test_lugares_insistem_ate_o_enlace_subir():
+    """D16 (2026-11-21): uma tentativa so, no segundo em que o enlace subia -
+    5 falhas em dois dias, e ele esquecia a cozinha ate reiniciar de novo."""
+    memoria = _MemoriaQueSobeDepois(2, [{"nome": "garagem", "descricao": json.dumps(["car"])}])
+    lugares, _ = _lugares(memoria)
+    assert await lugares.carregar(tentativas=5, intervalo_s=0.0) is True
+    assert memoria.chamadas == 3
+    await _ve(lugares, "car")
+    assert lugares.onde_estou()["lugar"] == "garagem"
+
+
+@pytest.mark.asyncio
+async def test_lugares_desistem_sem_derrubar_nada():
+    memoria = _MemoriaQueSobeDepois(99, [])
+    lugares, _ = _lugares(memoria)
+    assert await lugares.carregar(tentativas=3, intervalo_s=0.0) is False
+    assert memoria.chamadas == 3

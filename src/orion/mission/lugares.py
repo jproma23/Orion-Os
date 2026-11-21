@@ -29,6 +29,7 @@ e hora - e o "o que voce fez ontem?" do nivel 2 a encontra.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import time
@@ -107,17 +108,36 @@ class Lugares:
         self._lugar_no_diario: dict[str, float] = {}
         event_bus.subscribe("vision.object_detected", self._ao_ver)
 
-    async def carregar(self) -> None:
-        """Os lugares ensinados, guardados no Pi (tabela `ambientes`)."""
+    async def carregar(self, tentativas: int = 1, intervalo_s: float = 0.0) -> bool:
+        """Os lugares ensinados, guardados no Pi (tabela `ambientes`).
+
+        INSISTE NO BOOT (2026-11-21, D16): a carga era UMA tentativa, no mesmo
+        segundo em que o enlace com o Pi subia - 5 falhas em 20-21/11, e o
+        robo passava o dia sem saber que "aqui e a cozinha". Mesma corrida
+        que ja tinha mordido as vozes da familia e os rostos. True = leu.
+        """
         if self._memoria is None:
-            return
-        try:
-            for linha in await self._memoria.recall("ambientes", limite=50):
+            return False
+        for tentativa in range(1, max(1, tentativas) + 1):
+            try:
+                linhas = await self._memoria.recall("ambientes", limite=50)
+            except Exception:
+                if tentativa == tentativas:
+                    logger.warning(
+                        "lugares: nao consegui ler os lugares ensinados (%d tentativa(s))",
+                        tentativa, exc_info=True,
+                    )
+                    return False
+                await asyncio.sleep(intervalo_s)
+                continue
+            for linha in linhas:
                 objetos = json.loads(linha.get("descricao") or "[]")
                 if linha.get("nome") and isinstance(objetos, list):
                     self._assinaturas[str(linha["nome"])] = {str(o) for o in objetos}
-        except Exception:
-            logger.warning("lugares: nao consegui ler os lugares ensinados", exc_info=True)
+            if tentativa > 1:
+                logger.info("lugares ensinados carregados na tentativa %d", tentativa)
+            return True
+        return False
 
     async def _ao_ver(self, evento: Evento) -> None:
         classe = str(evento.dados.get("classe") or "")
