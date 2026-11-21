@@ -179,6 +179,21 @@ class RegistradorExperiencias:
         graus = evento.dados.get("graus")
         distancia = evento.dados.get("distancia_cm")
         descricao = self._descrever_trecho(graus, distancia)
+        # O desfecho vem de quem esperou o corpo (navigation_core,
+        # `_desfecho_movimento`). Antes de 2026-11-21 todo trecho virava
+        # "funcionou", inclusive com a roda travada e o robo parado (D14).
+        # Evento sem `resultado` (publicador antigo) segue como antes.
+        if evento.dados.get("resultado") == "falhou":
+            motivo = str(evento.dados.get("motivo") or "o corpo nao confirmou o movimento")
+            await self._gravar(
+                situacao="mover",
+                o_que_aconteceu=f"{descricao} mandado, e o corpo nao andou: {motivo}",
+                o_que_funcionou="",
+                o_que_falhou=motivo,
+                resultado=RESULTADO_FALHOU,
+                contexto=f"graus:{graus};distancia_cm:{distancia}",
+            )
+            return
         await self._gravar(
             situacao="mover",
             o_que_aconteceu=f"{descricao} concluido",

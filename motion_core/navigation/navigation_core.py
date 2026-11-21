@@ -347,6 +347,10 @@ class NavigationCore:
         self._ultima_deteccao_follow_s: float = 0.0
         self._scan_pendente: asyncio.Future[list[dict[str, Any]]] | None = None
         self._estado_hardware = "IDLE"
+        #: Aviso do firmware de que a protecao de RODA TRAVADA cortou o ultimo
+        #: movimento (encoder sem pulso por TEMPO_RODA_TRAVADA_MS). Zerado a
+        #: cada MOVE_DISTANCE mandado; so a telemetria posterior o liga.
+        self._roda_travada = False
         #: Comando aguardando execucao. E UM SO, de proposito: o ULTIMO VENCE.
         #: Ver _ao_receber_comando para o porque.
         self._comando_pendente: dict[str, Any] | None = None
@@ -467,6 +471,20 @@ class NavigationCore:
         estado = payload.get("estado")
         if estado:
             self._estado_hardware = estado
+
+        # RODA TRAVADA CHEGAVA E NINGUEM LIA (2026-11-21, D14). O firmware
+        # publica `roda_travada` em todo pacote desde a protecao de 1,5 s, e o
+        # Pi tratava o movimento cortado como "trecho concluido": com o
+        # encoder esquerdo mudo, o robo nao saia do lugar e gravava "mover -
+        # funcionou". O mesmo "publicar no vazio" que ja mordeu outras vezes.
+        if "roda_travada" in payload:
+            travada = bool(payload["roda_travada"])
+            if travada and not self._roda_travada:
+                logger.warning(
+                    "corpo: RODA TRAVADA - o firmware cortou o movimento (encoder sem pulso "
+                    "por 1,5 s: roda presa, motor sem energia ou fio do encoder solto)"
+                )
+            self._roda_travada = travada
 
         # A DISTANCIA FRONTAL NAO VEM MAIS DAQUI (2026-09-19).
         #
@@ -715,7 +733,7 @@ class NavigationCore:
         if estado:
             self._estado_hardware = estado
 
-    async def _aguardar_movimento_terminar(self) -> None:
+    async def _aguardar_movimento_terminar(self) -> bool:
         """Espera o movimento recem-mandado COMECAR e depois TERMINAR.
 
         `_aguardar_ocioso` sozinho nao basta logo apos um envio: o corpo ainda
@@ -728,11 +746,13 @@ class NavigationCore:
         while self._estado_hardware != "EXECUTING_MISSION" and esperado < ESPERA_INICIO_MOVIMENTO_S:
             await asyncio.sleep(INTERVALO_CHECAGEM_OCIOSO_S)
             esperado += INTERVALO_CHECAGEM_OCIOSO_S
-        await self._aguardar_ocioso()
+        return await self._aguardar_ocioso()
 
-    async def _aguardar_ocioso(self) -> None:
+    async def _aguardar_ocioso(self) -> bool:
         """Espera o Hardware Core sair de EXECUTING_MISSION antes de mandar
-        o proximo comando de movimento (ver INTERVALO_CHECAGEM_OCIOSO_S)."""
+        o proximo comando de movimento (ver INTERVALO_CHECAGEM_OCIOSO_S).
+
+        Devolve False se o prazo acabou com o corpo ainda executando."""
         tempo_esperado_s = 0.0
         while self._estado_hardware == "EXECUTING_MISSION" and tempo_esperado_s < TIMEOUT_AGUARDAR_OCIOSO_S:
             await asyncio.sleep(INTERVALO_CHECAGEM_OCIOSO_S)
@@ -742,6 +762,20 @@ class NavigationCore:
                 "Hardware Core continua EXECUTING_MISSION apos %.1fs - prosseguindo mesmo assim",
                 TIMEOUT_AGUARDAR_OCIOSO_S,
             )
+            return False
+        return True
+
+    def _desfecho_movimento(self, terminou: bool) -> dict[str, str]:
+        """O que o corpo disse do MOVE_DISTANCE que acabou de esperar.
+
+        "funcionou" so quando ele voltou a ocioso SEM o aviso de roda travada.
+        Nao diz que andou a distancia pedida (isso e o encoder/LiDAR); diz que
+        o corpo nao confessou falha."""
+        if self._roda_travada:
+            return {"resultado": "falhou", "motivo": "roda travada (encoder sem pulso)"}
+        if not terminou:
+            return {"resultado": "falhou", "motivo": "o corpo nao terminou o movimento no prazo"}
+        return {"resultado": "funcionou", "motivo": ""}
 
     def _obstaculo_na_varredura(self, leituras: list[dict[str, Any]]) -> bool:
         distancias_validas = [
@@ -1422,6 +1456,7 @@ class NavigationCore:
         logger.info(
             "segmento: mandando MOVE_DISTANCE %.0f cm a %s%%", distancia_cm, velocidade
         )
+        self._roda_travada = False
         await self._comm.send(
             DESTINO_HARDWARE,
             {"comando": "MOVE_DISTANCE", "distancia_cm": distancia_cm, "velocidade_percent": velocidade},
@@ -1442,9 +1477,10 @@ class NavigationCore:
         # qualquer jeito (`_escanear_a_frente` espera ficar ocioso desde hoje),
         # e o PATROL ja esperava no inicio do segmento seguinte. A espera so
         # mudou de lugar - e agora o evento sai na hora certa.
-        await self._aguardar_ocioso()
+        terminou = await self._aguardar_ocioso()
         await self._event_bus.publish(
-            "navigation.segment_completed", {"graus": graus, "distancia_cm": distancia_cm}
+            "navigation.segment_completed",
+            {"graus": graus, "distancia_cm": distancia_cm, **self._desfecho_movimento(terminou)},
         )
         return True
 
@@ -2153,6 +2189,7 @@ class NavigationCore:
         logger.info(
             "explore: mandando MOVE_DISTANCE %.0f cm a %s%%", distancia_cm, self._velocidade_padrao
         )
+        self._roda_travada = False
         try:
             await self._comm.send(
                 DESTINO_HARDWARE,
@@ -2167,8 +2204,9 @@ class NavigationCore:
             # decisao e o envio. Nao insiste - devolve a decisao.
             logger.warning("explore: avanco recusado/nao entregue: %s", erro)
             return False
-        await self._aguardar_movimento_terminar()
+        terminou = await self._aguardar_movimento_terminar()
         await self._event_bus.publish(
-            "navigation.segment_completed", {"graus": 0.0, "distancia_cm": distancia_cm}
+            "navigation.segment_completed",
+            {"graus": 0.0, "distancia_cm": distancia_cm, **self._desfecho_movimento(terminou)},
         )
         return True

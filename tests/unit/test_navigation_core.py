@@ -744,6 +744,34 @@ async def test_estado_do_mega_vem_tambem_da_telemetria(cenario):
     assert cenario.nav._estado_hardware == "OBSTACLE_DETECTED"
 
 
+@pytest.mark.asyncio
+async def test_roda_travada_faz_o_trecho_do_explore_sair_como_falha(cenario):
+    """REGRESSAO D14 (2026-11-21): com o encoder esquerdo mudo, o firmware
+    cortava o MOVE_DISTANCE em 1,5 s e avisava `roda_travada` na telemetria -
+    e o Pi publicava o trecho como concluido, virando "mover - funcionou" com
+    o robo parado."""
+    tarefa = asyncio.create_task(cenario.nav._avancar_explore(30.0))
+    await asyncio.sleep(0.1)
+    await _telemetria(cenario, estado="IDLE", roda_travada=True)
+    assert await tarefa is True
+    await cenario.bus.aguardar_fila_vazia()
+
+    concluidos = [e.dados for e in cenario.eventos if e.topico == "navigation.segment_completed"]
+    assert concluidos[-1]["resultado"] == "falhou"
+    assert "roda travada" in concluidos[-1]["motivo"]
+
+
+@pytest.mark.asyncio
+async def test_aviso_velho_de_roda_travada_nao_contamina_o_proximo_trecho(cenario):
+    """O firmware zera o aviso no movimento novo; o Pi tambem, ao mandar."""
+    await _telemetria(cenario, estado="IDLE", roda_travada=True)
+    assert await cenario.nav._avancar_explore(30.0) is True
+    await cenario.bus.aguardar_fila_vazia()
+
+    concluidos = [e.dados for e in cenario.eventos if e.topico == "navigation.segment_completed"]
+    assert concluidos[-1]["resultado"] == "funcionou"
+
+
 # ---------------------------------------------------------------------------
 # DUVIDA VIRA ESTUDO DE RISCO, NUNCA TRAVA (2026-07-30)
 #

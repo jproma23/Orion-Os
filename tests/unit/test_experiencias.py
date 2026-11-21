@@ -215,6 +215,28 @@ async def test_trecho_concluido_vira_experiencia_de_sucesso() -> None:
 
 
 @pytest.mark.asyncio
+async def test_trecho_com_roda_travada_vira_experiencia_de_falha() -> None:
+    """D14 (2026-11-21): o robo parado gravava "mover - funcionou"."""
+    bus = EventBus()
+    tarefa = _rodar_bus(bus)
+    memoria = _MemoriaFalsa()
+    _registrador(bus, memoria, {"agora": AGORA})
+
+    await bus.publish(
+        "navigation.segment_completed",
+        {"graus": 0.0, "distancia_cm": 30.0, "resultado": "falhou", "motivo": "roda travada (encoder sem pulso)"},
+    )
+    await bus.aguardar_fila_vazia()
+
+    dados = memoria.gravados[0]
+    assert dados["resultado"] == RESULTADO_FALHOU
+    assert dados["o_que_falhou"] == "roda travada (encoder sem pulso)"
+    assert dados["o_que_funcionou"] == ""
+
+    await _parar(bus, tarefa)
+
+
+@pytest.mark.asyncio
 async def test_repeticao_da_mesma_familia_na_janela_nao_vira_registro_novo() -> None:
     bus = EventBus()
     tarefa = _rodar_bus(bus)
