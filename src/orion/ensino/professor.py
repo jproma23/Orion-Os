@@ -28,6 +28,24 @@ from orion.ensino.banco_aulas import Aula, BancoAulas
 
 logger = logging.getLogger("orion.ensino.professor")
 
+#: A matéria é CHAVE no banco (sem acento, para a busca) e NOME na fala
+#: (2026-11-21, D11): a lista saía "fisica, historia, ingles..." no chat e
+#: na legenda, e "ingles"/"portugues" também na voz, que o `acentuar` não
+#: conhece. Matéria nova sem entrada aqui sai com a chave mesmo.
+NOME_FALADO_MATERIA = {
+    "fisica": "física",
+    "historia": "história",
+    "ingles": "inglês",
+    "matematica": "matemática",
+    "portugues": "português",
+    "programacao": "programação",
+    "quimica": "química",
+}
+
+
+def nome_da_materia(materia: str) -> str:
+    return NOME_FALADO_MATERIA.get(materia, materia)
+
 #: Topico do pulso da aula. Existe por causa do descanso de tela: um trecho
 #: em que o robo explica sem escrever passaria dos 3 minutos e a tela
 #: apagaria no meio da aula. Ver `display/tela.py` - so a aula adia o
@@ -149,7 +167,7 @@ class Professor:
             aulas = []
         if not aulas:
             return "Ainda não tenho nenhuma aula guardada."
-        materias = sorted({aula.materia for aula in aulas})
+        materias = [nome_da_materia(m) for m in sorted({aula.materia for aula in aulas})]
         if len(materias) == 1:
             lista = materias[0]
         else:
@@ -178,11 +196,12 @@ class Professor:
         partes = []
         for materia in sorted(por_materia):
             titulos = por_materia[materia]
+            nome = nome_da_materia(materia)
             if len(titulos) <= 3:
-                partes.append(f"de {materia} eu sei {', '.join(titulos)}")
+                partes.append(f"de {nome} eu sei {', '.join(titulos)}")
             else:
                 partes.append(
-                    f"de {materia} eu sei {len(titulos)}, como {', '.join(titulos[:3])}"
+                    f"de {nome} eu sei {len(titulos)}, como {', '.join(titulos[:3])}"
                 )
         corpo = "; ".join(partes)
         return (

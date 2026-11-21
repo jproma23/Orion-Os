@@ -177,3 +177,25 @@ async def test_aula_anuncia_comeco_e_fim_mesmo_parada_no_meio(banco):
     await professor.parar()
     estados = [d.get("estado") for t, d in bus.publicados if t == TOPICO_AULA and "estado" in d]
     assert estados == ["comecou", "terminou"]
+
+
+def test_materias_faladas_saem_com_acento(banco):
+    """D11 (2026-11-21): "fisica, historia, ingles..." no chat e na voz."""
+    from orion.ensino.professor import Professor
+
+    professor = Professor(banco, _quadro.Quadro(_BusComAssinatura()), _calado, _BusComAssinatura())
+    oferta = professor.oferecer_o_que_tem()
+    cardapio = professor.apresentar_cardapio()
+
+    for texto in (oferta, cardapio):
+        assert "inglês" in texto and "matemática" in texto and "programação" in texto
+        assert "ingles" not in texto and "matematica" not in texto
+
+
+def test_toda_materia_do_conteudo_com_acento_tem_nome_falado():
+    """Materia nova com acento no nome precisa de entrada no NOME_FALADO_MATERIA."""
+    from orion.ensino.professor import NOME_FALADO_MATERIA
+
+    precisam = {"fisica", "historia", "ingles", "matematica", "portugues", "programacao", "quimica"}
+    materias = {a.materia for a in carregar_pasta(PASTA_CONTEUDO)}
+    assert precisam & materias <= set(NOME_FALADO_MATERIA)
