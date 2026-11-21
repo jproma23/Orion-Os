@@ -10008,3 +10008,9 @@ Lição: depois de mexer no git do Pi, `sync` antes de deixar desligar. Ao ligar
 - `1955c85` **D9**: os nomes do robô não contam como assunto na ficha.
 - `e657e3e` **D8**: o Pi manda `ultima_conversa_antes_de_hoje`, e o AGORA ganha a linha "antes de hoje, a última conversa foi...".
 - D7 não foi mexido: falta logar a distância do rosto para ter número.
+
+**21/11 18:20–18:26 — deploy e a roda esquerda a 75%.**
+- Banco copiado (`/mnt/ssd/orion/backups/orion_antes_21-11.db`, integridade ok, 2471 conversas). Tag `antes-21-11` = `consciencia` nas duas máquinas. Pi (18:18) e Notebook (18:24) em `correcoes-21-11`. A linha nova do D15 já sai no log: `(firmware 0.1.0-fase2+1e1b891)`.
+- `testar_roda.py --potencia 75`, rodas no ar: **esquerda frente 306 bordas, esquerda ré 0**; direita frente 388, ré 374. Os pinos dão 74,5% nos 4 IN. Conclusões: o **encoder esquerdo está BOM** (os zeros de antes eram roda parada); o motor esquerdo gira para frente só com força alta (0 a 40%, gira a 75%) e **não gira de ré nem a 75%**. Suspeita: o canal A da L298N (meia ponte) ou o fio GPIO 33 → IN2. Próximo: continuidade do fio do IN2 e trocar os motores de canal na ponte, para ver se o defeito vai com a ponte ou com o motor.
+- O tranco das rodas no restart do `orion-motion` é o reset por DTR com os IN soltos (pins.h): o conserto é o pull-down de 10k em cada IN.
+- **D16 (não é de hoje, 5x desde 20/11):** na subida do Notebook o `lugares.py` lê os lugares ensinados antes de o enlace subir, falha e não tenta de novo (as vozes da família tentam de novo). Depois de reiniciar, ele esquece os cômodos.
