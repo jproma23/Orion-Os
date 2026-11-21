@@ -123,7 +123,7 @@ async def _tentar_porta(
 
     comm.adicionar_link("hardware_core", transporte, exigir_checksum_mensagem=False)
     try:
-        await descobrir(comm, "hardware_core", event_bus, timeout_s=3.0)
+        info = await descobrir(comm, "hardware_core", event_bus, timeout_s=3.0)
     except ErroVersaoIncompativel as erro:
         # NAO e "nao achei o corpo": achei, e o firmware e de outra versao do
         # protocolo (auditoria A6). Sem esta linha o sintoma era o mesmo de
@@ -135,7 +135,13 @@ async def _tentar_porta(
         # uma proxima candidata que responda sobrescreve "hardware_core".
         return False
 
-    logger.info("Hardware Core (ESP32) conectado e confirmado em %s", porta)
+    # A versao (com o commit do .bin) chegava e era jogada fora: em 21/11
+    # custou parar o robo so para perguntar ao ESP32 o que estava gravado (D15).
+    logger.info(
+        "Hardware Core (ESP32) conectado e confirmado em %s (firmware %s)",
+        porta,
+        getattr(info, "versao_modulo", "?"),
+    )
     return True
 
 
