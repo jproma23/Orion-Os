@@ -74,6 +74,18 @@ def razao_de_compressao(texto: str) -> float:
     return len(bytes_do_texto) / len(zlib.compress(bytes_do_texto))
 
 
+#: As palavras de PARAR que, repetidas, sao pedido e nao laco do Whisper (D17).
+_PALAVRAS_DE_PARAR = frozenset({"para", "pare", "parar", "paraa", "chega", "stop"})
+
+
+def _e_para_repetido(texto: str) -> bool:
+    """"para para para" (com um pedaco de lixo na frente, como "Cadar"):
+    pelo menos 3 palavras de parar, e elas sao a maioria da frase."""
+    palavras = _sem_acento(texto).split()
+    de_parar = sum(1 for p in palavras if p in _PALAVRAS_DE_PARAR)
+    return de_parar >= 3 and de_parar >= 0.7 * len(palavras)
+
+
 def _sem_acento(texto: str) -> str:
     """Minusculas, sem acento e sem pontuacao: "Oi, Atom!" -> "oi atom"."""
     import re
@@ -196,6 +208,14 @@ class Transcritor:
                 self.descartados_por_confianca.append(s.text.strip())
                 continue
             razao = razao_de_compressao(s.text.strip())
+            if razao > self._compression_ratio_threshold and _e_para_repetido(s.text):
+                # "PARA, PARA, PARA" E PEDIDO, NAO LACO (2026-11-21, D17): o
+                # dono gritou "para" varias vezes e o portao de repeticao jogou
+                # fora ("Cadar para para para..."), justo a ordem que mais
+                # precisa passar. Sai um "para" so - o resto e o mesmo pedido.
+                logger.info("aceito: pedido de parar repetido (razao %.2f)", razao)
+                texto.append("para")
+                continue
             if razao > self._compression_ratio_threshold:
                 logger.info(
                     "descartado (repetitivo, razao %.2f acima de %.2f): %.60s...",
