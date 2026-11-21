@@ -269,6 +269,16 @@ _PADRAO_RETOMAR = re.compile(
 #: Exige uma palavra que so aparece em pedido de ensino. "me explica" ficou de
 #: FORA de proposito: e frase de conversa normal, e sequestra-la faria o robo
 #: responder com uma aula de sete minutos a quem so fez uma pergunta.
+#: "Chega de aula por hoje" (2026-11-21, D10): virava PEDIDO de aula, porque
+#: tem a palavra "aula" e nao tem "para" - e a resposta era "dessa eu ainda
+#: nao tenho aula" + a lista de materias. So vale junto com `_PADRAO_AULA` e
+#: fora de pergunta ("quando acaba a aula?" continua sendo pergunta).
+_PADRAO_ENCERRAR_AULA = re.compile(
+    r"\bchega\b|\bbasta\b|\bencerr[ae]r?\b|\btermin[ae]r?\b|\bacab[ae]r?\b"
+    r"|\bcancel[ae]r?\b|\bsem mais\b|\bn[aã]o quero mais\b"
+)
+_PERGUNTA = re.compile(r"\?|^\s*(quando|quanto|que horas|qual|como|por que)\b")
+
 _PADRAO_AULA = re.compile(
     r"\baulas?\b"
     r"|\bcursos?\b"
@@ -719,7 +729,9 @@ class MissionPlanner:
         # a hora, a aula ou o "quem sou eu" responderem sem olhar para ele.
         # Dos degraus, so o diario ("viu o Kamal?") o usa; a IA tambem.
         contexto: dict | None = None
-        if (aula_pausada := self._pausar_ou_retomar(texto_usuario)) is not None:
+        if (encerrada := await self._encerrar_aula(texto_usuario)) is not None:
+            resposta = encerrada
+        elif (aula_pausada := self._pausar_ou_retomar(texto_usuario)) is not None:
             resposta = aula_pausada
         elif (escolha := await self._escolher_aula_pendente(texto_usuario)) is not None:
             resposta = escolha
@@ -987,6 +999,20 @@ class MissionPlanner:
                 logger.debug("Falha ao consultar a visao atual para o contexto", exc_info=True)
 
         return contexto or None
+
+    async def _encerrar_aula(self, texto: str) -> str | None:
+        """"Chega de aula por hoje" encerra a aula. None = nao era isso (D10)."""
+        if self._professor is None:
+            return None
+        minusculo = texto.lower()
+        if not (_PADRAO_AULA.search(minusculo) and _PADRAO_ENCERRAR_AULA.search(minusculo)):
+            return None
+        if _PERGUNTA.search(minusculo):
+            return None
+        if self._professor.dando_aula:
+            await self._professor.parar()
+            return "Tá bom, encerrei a aula por hoje."
+        return "Tudo bem, sem aula por hoje."
 
     def _pausar_ou_retomar(self, texto: str) -> str | None:
         """Segura e solta a aula. None = a frase nao era sobre isso.
