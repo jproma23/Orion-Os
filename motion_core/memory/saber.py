@@ -78,14 +78,14 @@ _PALAVRAS_VAZIAS = frozenset(
         "para", "pelo", "pela", "como", "quando", "onde", "isso", "isto",
         "aquilo", "esse", "essa", "este", "esta", "voce", "vocie", "jarvis",
         "meu", "minha", "seu", "sua", "nosso", "nossa", "sobre", "entao",
-        "mais", "menos", "muito", "pouco", "aqui", "sabe", "tem", "esta",
+        "mais", "menos", "muito", "pouco", "aqui", "sabe", "tem",
         "estao", "sera", "foi", "era", "sao", "com", "sem", "dos", "das",
         "nos", "nas", "num", "numa", "pra", "por", "que", "mas", "porque",
         "nao", "quero", "fazer", "existe", "existem", "acha", "acha que",
         # Verbos de acao/comando: nao sao temas de conhecimento.
         "olha", "olhar", "olhe", "ve", "ver", "viu", "vai", "anda", "andar",
         "move", "mover", "mexe", "mexer", "liga", "ligar", "desliga",
-        "desligar", "acende", "apaga", "gira", "girar", "para", "parar",
+        "desligar", "acende", "apaga", "gira", "girar", "parar",
         "continua", "mostra", "mostrar", "fala", "falar", "conta", "contar",
         "diz", "dizer", "faz", "checa", "checar", "verifica", "verificar",
         # Artigos e pergunta generica (2026-10-25): "Diga em uma frase curta
