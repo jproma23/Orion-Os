@@ -831,3 +831,100 @@ async def test_comando_dentro_de_frase_maior_nao_e_resgatado():
 async def test_sem_lista_nada_e_resgatado():
     itens = [("jarvis", []), ("", []), ("", ["me siga"])]
     assert await _conversa_apos_convite(itens, ()) == []
+
+
+# ---------------------------------------------------------------------------
+# D18 e D19 (2026-11-21): ele parecia surdo. A sessao fechava em 2 s depois do
+# "Oi? Pode falar!" e "O que e o Atom?" virava so um chamado.
+# ---------------------------------------------------------------------------
+
+
+class TranscritorQueOuveMal:
+    """Como o de verdade: "" + `descartados_por_confianca` quando alguem
+    falou e o Whisper nao teve certeza. Cada item: (texto, mal_ouvido)."""
+
+    def __init__(self, falas: list[tuple[str, bool]]) -> None:
+        self._falas = list(falas)
+        self.descartados_por_confianca: list[str] = []
+
+    async def transcrever(self, audio) -> str:
+        texto, mal_ouvido = self._falas.pop(0) if self._falas else ("", False)
+        self.descartados_por_confianca = ["frase mal ouvida"] if mal_ouvido else []
+        return texto
+
+
+async def _sessao_com(falas) -> list[str]:
+    bus = EventBus()
+    tarefa = await _rodar_bus(bus)
+    processados = []
+
+    async def processar(texto):
+        processados.append(texto)
+        return "sao dez horas"
+
+    voice = VoiceCore(
+        bus,
+        indice_microfone=0,
+        transcritor=TranscritorQueOuveMal(falas),
+        sintetizador=SintetizadorFalso(),
+        processar_comando=processar,
+        gravar_audio=_gravar_audio_falso,
+    )
+    await voice.ciclo_uma_vez()
+    await bus.aguardar_fila_vazia()
+    bus.parar()
+    await tarefa
+    return processados
+
+
+@pytest.mark.asyncio
+async def test_fala_mal_ouvida_nao_fecha_a_sessao():
+    """Duas frases mal transcritas seguidas fechavam a sessao (2 silencios):
+    a pessoa falando e o robo concluindo que ela tinha ido embora."""
+    falas = [("jarvis", False), ("", False), ("", True), ("", True), ("que horas sao", False)]
+    assert await _sessao_com(falas) == ["que horas sao"]
+
+
+@pytest.mark.asyncio
+async def test_falatorio_mal_ouvido_sem_fim_ainda_fecha_a_sessao():
+    """TV ou conversa ao lado: mal ouvida para sempre nao segura a sessao."""
+    falas = [("jarvis", False), ("", False)] + [("", True)] * 6 + [("que horas sao", False)]
+    assert await _sessao_com(falas) == []
+
+
+def test_janela_curta_de_barulho_vale_meio_silencio():
+    import numpy as np
+
+    voice = VoiceCore(
+        EventBus(),
+        indice_microfone=0,
+        transcritor=TranscritorFalso([]),
+        sintetizador=SintetizadorFalso(),
+        processar_comando=None,
+        gravar_audio=_gravar_audio_falso,
+        duracao_comando_s=5.0,
+    )
+    assert voice._peso_do_silencio(np.zeros(16000, dtype="float32")) == 0.5  # 1 s de 5
+    assert voice._peso_do_silencio(np.zeros(16000 * 5, dtype="float32")) == 1.0
+    assert voice._peso_do_silencio(object()) == 1.0  # sem tamanho: como sempre
+
+
+@pytest.mark.parametrize(
+    "janela, esperado",
+    [
+        ("O que é o jarvis?", "O que é o jarvis"),  # D19: o nome no fim
+        ("jarvis que horas sao", "que horas sao"),  # o de sempre
+        ("jarvis", None),  # so o chamado
+        ("oi jarvis", None),  # cumprimento curto continua sendo chamado
+    ],
+)
+def test_pedido_com_o_nome_no_fim_nao_vira_so_chamado(janela, esperado):
+    voice = VoiceCore(
+        EventBus(),
+        indice_microfone=0,
+        transcritor=TranscritorFalso([]),
+        sintetizador=SintetizadorFalso(),
+        processar_comando=None,
+        gravar_audio=_gravar_audio_falso,
+    )
+    assert voice._comando_na_janela(janela) == esperado

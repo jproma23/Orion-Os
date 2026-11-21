@@ -56,6 +56,11 @@ class EstadoVoz(str, Enum):
 #: Espera entre tentativas quando a entrada de audio esta fora (ver `executar`).
 PAUSA_COM_AUDIO_EM_FALHA_S = 2.0
 
+#: Janelas seguidas de fala MAL OUVIDA (descartada por confianca) que nao
+#: contam como silencio na sessao (D18, 2026-11-21). Acima disso a sessao
+#: volta a contar, para TV ou falatorio nao a segurarem aberta para sempre.
+MAL_OUVIDAS_SEGUIDAS_MAX = 3
+
 
 class VoiceCore:
     def __init__(
@@ -671,7 +676,20 @@ class VoiceCore:
         propria resposta e conversar consigo mesmo em laco - que e exatamente
         o que aconteceu em 2026-08-02 antes daquele conserto.
         """
-        silencios = 0
+        # A SESSAO FECHAVA EM 2 s (2026-11-21, D18). Medido as 18:27:20: o
+        # "Oi? Pode falar!" abriu a sessao e ela fechou 2 s depois, sem uma
+        # transcricao no meio. Cada barulho curto abre a gravacao ate o fim da
+        # frase, que acaba 0,7 s depois; o `tem_som` da janela inteira diz que
+        # nao era fala e ela contava um silencio INTEIRO - dois barulhos
+        # queimavam as duas janelas de 5 s. E frase de gente mal transcrita
+        # (descartada por confianca) tambem contava como silencio.
+        #   - janela de barulho curta (menos da metade da espera) vale meio
+        #     silencio;
+        #   - janela em que o Whisper descartou fala por confianca NAO conta:
+        #     tem gente falando. No maximo MAL_OUVIDAS_SEGUIDAS_MAX seguidas,
+        #     para TV ou falatorio nao segurarem a sessao aberta para sempre.
+        silencios = 0.0
+        mal_ouvidas_seguidas = 0
         while silencios < self._silencios_para_fechar_sessao:
             await self._definir_estado(EstadoVoz.LISTENING)
             try:
@@ -683,7 +701,7 @@ class VoiceCore:
             if self._detector_atividade is not None and not self._detector_atividade.tem_som(
                 audio
             ):
-                silencios += 1
+                silencios += self._peso_do_silencio(audio)
                 continue
 
             texto, _ = await asyncio.gather(
@@ -705,19 +723,44 @@ class VoiceCore:
                 # alimentando o proprio laco.
                 if motivo == "eco":
                     logger.info("descartando eco da propria fala: %.60s...", texto)
-                silencios += 1
+                elif (
+                    motivo == "vazio"
+                    and getattr(self._transcritor, "descartados_por_confianca", None)
+                    and mal_ouvidas_seguidas < MAL_OUVIDAS_SEGUIDAS_MAX
+                ):
+                    mal_ouvidas_seguidas += 1
+                    logger.info(
+                        "sessao continua: alguem falou e eu nao entendi (%d/%d)",
+                        mal_ouvidas_seguidas, MAL_OUVIDAS_SEGUIDAS_MAX,
+                    )
+                    continue
+                silencios += self._peso_do_silencio(audio)
                 continue
 
             logger.info("sessao aberta - comando sem palavra de ativacao: %r", texto)
             await self._event_bus.publish("voice.command_received", {"texto": texto})
             await self._event_bus.publish("voice.transcription_ready", {"texto": texto})
             await self._responder(texto)
-            silencios = 0
+            silencios = 0.0
+            mal_ouvidas_seguidas = 0
 
         if self._exigir_palavra_ativacao:
             # Sem palavra de ativacao este fim nao muda nada (a proxima sessao
             # abre na hora), e o aviso viraria uma linha a cada silencio.
             logger.info("sessao encerrada por silencio - a palavra de ativacao volta a ser exigida")
+
+    def _peso_do_silencio(self, audio) -> float:
+        """Quanto uma janela sem fala aceita conta para fechar a sessao (D18).
+
+        Janela inteira de espera = 1. Janela que acabou cedo porque um barulho
+        abriu a frase e o silencio a fechou = 0,5. Audio sem tamanho (dubles,
+        janela fixa antiga) conta 1, como sempre contou.
+        """
+        try:
+            duracao_s = len(audio) / TAXA_AUDIO
+        except TypeError:
+            return 1.0
+        return 0.5 if duracao_s < self._duracao_comando_s / 2 else 1.0
 
     #: Quantas repeticoes da MESMA frase curta denunciam laco do Whisper.
     _REPETICOES_PARA_ALUCINACAO = 5
@@ -950,7 +993,16 @@ class VoiceCore:
             # ah") ou pedaco de palavra. Exigir algo substancial evita mandar
             # lixo para a IA - e, pior, para o Mission Planner, que poderia
             # casar por acidente com um comando de movimento.
-            return resto if len(resto) >= 6 else None
+            if len(resto) >= 6:
+                return resto
+            # O NOME NO FIM DA PERGUNTA (2026-11-21, D19): "O que é o Atom?"
+            # nao deixava nada DEPOIS do nome e virava so um chamado - ele
+            # respondia "Oi? Pode falar!" e a pergunta se perdia. Com assunto
+            # ANTES do nome, a frase inteira e o pedido.
+            antes = " ".join(palavras[:i]).strip()
+            if len(antes) >= 6:
+                return " ".join(palavras).strip()
+            return None
         return None
 
     async def executar(self) -> None:
