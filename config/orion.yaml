@@ -1071,7 +1071,8 @@ midia:
 # `tools/autocura.py listar | ver <id> | aprovar <id>`.
 autocura:
   # dono, 17/11: "corrija tudo inclusive auto atualizacao de pequenos bugs"
-  aplicar_pequenos_sozinho: true
+  # 20/11: false na primeira noite, ate a autocura ser validada no robo (item C4 do plano)
+  aplicar_pequenos_sozinho: false
 
 # NAO IMPLEMENTADA (auditoria 12/11): NENHUM codigo le esta secao. Ela PARECE
 # proteger (usuarios autorizados, acoes restritas, perfil infantil) e nao
