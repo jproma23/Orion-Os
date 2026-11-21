@@ -10025,3 +10025,10 @@ Lição: depois de mexer no git do Pi, `sync` antes de deixar desligar. Ao ligar
 - Cada teste novo foi provado falhando no código antigo. O `test_voice_core.py` é PULADO no Windows (sem piper); rodou aqui com um piper falso só para importar (65 passam). A suíte inteira do Windows travou (pty) e foi encerrada: o portão são o Pi e o Notebook.
 - Não é software: o microfone ruim (é a maior causa do "não responde") e a roda esquerda (canal A da L298N / fio do IN2).
 - **Varredura estática geral (21/11 18:55):** corrigido [tools/testar_roda.py:59](file:///C:/Users/jproma/ORION_backup/repo/tools/testar_roda.py#L58-L60) (SyntaxError em Python 3.11 por aspas duplas aninhadas em f-string); removidas duplicatas em `_PALAVRAS_VAZIAS` em `motion_core/memory/saber.py` e `vault.py`; removidos imports não utilizados em `tools/orion_api.py`. Verificação estática do ruff limpa.
+
+**21/11 18:57–19:13 — deploy de D7 e D16–D19, e a verificação do sistema todo.**
+- Suíte com os serviços parados: **Pi 2153 passed/2 skipped, Notebook 2189 passed, 0 falhas.** Na queda do SSH a suíte do Notebook sobreviveu órfã; foi encerrada e refeita em `setsid`, uma só.
+- Pi às 18:57 e Notebook às 18:57; o Notebook foi reiniciado de novo às 19:06:57, limpo, por quem fez o `fa26aad`.
+- **`fa26aad` (18:55, fora desta sessão):** duplicatas tiradas de dois `frozenset` (`"esta"` e `"para"` repetidas: membership idêntico), imports sem uso em `tools/orion_api.py` (conferido: 0 usos) e a aspa do `testar_roda.py`. Entrou no ar sem a suíte inteira; conferido depois com 169 testes de memória/saber/vault/api no Pi, que passam. Combinar: commit no robô só depois da suíte.
+- **Provas ao vivo:** D16 "lugares ensinados carregados na tentativa 2" (duas subidas); D17 "aceito: pedido de parar repetido (razão 27,71)" às 19:08:54. Desde 19:07: ouviu 17, falou 7, respondeu 6 (antes: 19 ouvidas, 1 resposta).
+- Saúde: Pi 45,7 °C, `throttled=0x0`, 3,2 GB livres, corpo IDLE, LiDAR válido, bússola "válida" mas oscilando 41° parado (o instinto avisa: não confiar). Notebook 60 °C, 5,4 GB livres, câmera 36,9 KB por quadro, 0 reinícios por falha.
