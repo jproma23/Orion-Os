@@ -10040,3 +10040,8 @@ Lição: depois de mexer no git do Pi, `sync` antes de deixar desligar. Ao ligar
 
 - **Correção do registro de 21/11:** as conclusões "roda esquerda com defeito (L298N/IN2)" e "microfone ruim" estão **revogadas**. O dono viu as duas rodas girarem no mesmo teste, e o robô funcionou com ele e com o Antigravity. Encoder em 0 com a roda girando aponta para o teste ou o firmware; frase descartada aponta para o filtro de software. Regra nova: o software é o primeiro suspeito.
 - Revisão da semana, pesquisa (Vector, EMO, Loona, Astro, interação humano-robô) e as regras novas: [`REVISAO_E_METODO_2026-11-22.md`](REVISAO_E_METODO_2026-11-22.md).
+
+## 22/11 07:42 — onde paramos
+
+- `68e935a` (branch `cala-no-para`, em produção no Notebook; o Pi segue em `correcoes-21-11`): o "para" pelo chat **cala a fala na hora**. Aceito pelo dono no robô. A causa era `interromper_fala()` sem nenhum chamador. Suíte do Notebook: 2195 passed. Volta: etiqueta `antes-cala-no-para`.
+- Próximo: o erro 1.1 (escuta descarta fala), com reteste prático.
