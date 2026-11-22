@@ -483,9 +483,10 @@ class NavigationCore:
         if "roda_travada" in payload:
             travada = bool(payload["roda_travada"])
             if travada and not self._roda_travada:
+                lado = {"esq": "ESQUERDA", "dir": "DIREITA"}.get(str(payload.get("roda_travada_lado") or ""), "?")
                 logger.warning(
-                    "corpo: RODA TRAVADA - o firmware cortou o movimento (encoder sem pulso "
-                    "por 1,5 s: roda presa, motor sem energia ou fio do encoder solto)"
+                    "corpo: RODA TRAVADA (%s) - o firmware cortou o movimento (encoder sem "
+                    "pulso por 1,5 s mesmo com o arranque)", lado,
                 )
             self._roda_travada = travada
 
