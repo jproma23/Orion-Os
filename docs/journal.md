@@ -10035,3 +10035,8 @@ Lição: depois de mexer no git do Pi, `sync` antes de deixar desligar. Ao ligar
 
 **21/11 19:21 — o Notebook descarregou (bateria), no meio do teste do D13 pelo chat.** O Pi viu o enlace cair às 19:21:29 e o chat ficou sem resposta (19:21:44). O dono confirmou bateria: NÃO é o conserto do áudio. O D13 segue sem validar no robô. Pi desligado a pedido do dono (serviço parado, `sync`, `fsck` antes do poweroff).
 **Para voltar:** Pi e Notebook NA TOMADA; ao ligar, `git fsck` no Pi; conferir a subida (D16: "lugares ... tentativa N"); refazer o teste do D13 pelo chat (`/conversa`: pedir o LiDAR e mandar "para" no meio); depois D10, D9 e o D14 num MOVE_DISTANCE. Pendentes: a bússola oscilando 41° parada, a roda esquerda (canal A da L298N / fio GPIO 33 → IN2) e o pull-down de 10k nos IN.
+
+## 22/11 — revisão do meu trabalho e método novo
+
+- **Correção do registro de 21/11:** as conclusões "roda esquerda com defeito (L298N/IN2)" e "microfone ruim" estão **revogadas**. O dono viu as duas rodas girarem no mesmo teste, e o robô funcionou com ele e com o Antigravity. Encoder em 0 com a roda girando aponta para o teste ou o firmware; frase descartada aponta para o filtro de software. Regra nova: o software é o primeiro suspeito.
+- Revisão da semana, pesquisa (Vector, EMO, Loona, Astro, interação humano-robô) e as regras novas: [`REVISAO_E_METODO_2026-11-22.md`](REVISAO_E_METODO_2026-11-22.md).
