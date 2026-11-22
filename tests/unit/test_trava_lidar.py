@@ -650,3 +650,46 @@ async def test_avanco_em_curso_para_ao_chegar_na_folga():
     await trava._ao_receber_scan(Evento(topico="lidar.scan", dados={"raios_cm": perto}))
     assert paradas == [1]
     assert trava.sentido_em_curso is None
+
+
+# --- FRENTE CEGA ANDANDO, SEM BLOQUEAR (2026-11-22, a batida das 18:28) ----
+# Log do Pi: "LiDAR avisa (sem bloquear) em MOVE_DISTANCE: frente cega (73% dos
+# raios sem eco) - pode ser parede perto", e o robo seguiu ate bater. A parada
+# de 5 cm da ponta so conta raios COM eco: parede colada some do STL-50B2
+# (< 7 cm, ou de frente - medido em 01/11), a folga vira "nao sei" e nunca
+# dispara. Sem eco a frente, andando, e perto: o avanco para e a manobra assume.
+
+@pytest.mark.asyncio
+async def test_frente_cega_andando_para_mesmo_sem_bloquear():
+    trava = await _trava_sem_bloquear(_raios(g90=200.0))
+    paradas = _Paradas()
+    trava.ligar_parada(paradas)
+    assert trava.motivo_recusa({"comando": "MOVE_DISTANCE", "distancia_cm": 30}) is None
+    await _scan(trava, _cega())
+    await _scan(trava, _cega())
+    assert paradas.vezes == 1
+    assert trava.sentido_em_curso is None
+
+
+@pytest.mark.asyncio
+async def test_uma_cega_solta_andando_sem_bloquear_nao_para():
+    trava = await _trava_sem_bloquear(_raios(g90=200.0))
+    paradas = _Paradas()
+    trava.ligar_parada(paradas)
+    assert trava.motivo_recusa({"comando": "CMD_VEL", "v_m_s": 0.1, "w_rad_s": 0.0}) is None
+    await _scan(trava, _cega())
+    await _scan(trava, _raios(g90=200.0))
+    await _scan(trava, _cega())
+    assert paradas.vezes == 0
+
+
+@pytest.mark.asyncio
+async def test_frente_cega_nao_para_o_giro_sem_bloquear():
+    """Giro continua livre: e ele que tira o robo da parede."""
+    trava = await _trava_sem_bloquear(_raios(g90=200.0))
+    paradas = _Paradas()
+    trava.ligar_parada(paradas)
+    assert trava.motivo_recusa({"comando": "TURN_LEFT", "graus": 90}) is None
+    await _scan(trava, _cega())
+    await _scan(trava, _cega())
+    assert paradas.vezes == 0

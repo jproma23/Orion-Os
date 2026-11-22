@@ -394,6 +394,23 @@ class TravaLidar:
                 return
         else:
             self._cegas_seguidas = 0
+        # FRENTE CEGA ANDANDO = A FOLGA DE 5 CM (2026-11-22, batida das 18:28).
+        # A folga acima so conta raio COM eco; parede colada some do STL-50B2,
+        # a folga vira "nao sei" e o robo seguia ate bater ("LiDAR avisa (sem
+        # bloquear) ... frente cega 73%"). Nao recusa nada antes de sair (dono,
+        # 22/11): so o AVANCO em curso para, e a manobra assume. Giro e re
+        # seguem como estao.
+        if (
+            motivo is not None
+            and motivo.startswith("frente cega")
+            and self._parar is not None
+            and not self._bloquear
+        ):
+            logger.warning("frente cega PAROU o avanco (sem eco = colado): %s", motivo)
+            self._sentido_em_curso = None
+            self._cegas_seguidas = 0
+            await self._parar()
+            return
         if motivo is not None and self._parar is not None and self._bloquear:
             logger.warning("trava do LiDAR PAROU o movimento em curso: %s", motivo)
             self._sentido_em_curso = None
