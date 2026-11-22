@@ -1610,8 +1610,12 @@ class NavigationCore:
         # e a cabeca nivelada, quem esta em pe perto do robo e so canela e pe -
         # o YOLO nao achou pessoa nenhuma em 10 s e ele desistiu. O tronco de
         # alguem a 1-2 m fica uns 20-30 graus acima.
+        # O PAN FICA ONDE ESTA (2026-11-22 19:38): com a visao olhando a
+        # pessoa, o pan 0 daqui a tirava do quadro - "cabeca: 'navegacao'
+        # assume (antes: 'visao')" e 20 s procurando. So o tilt muda.
         await self._event_bus.publish(
-            "motion.pan_tilt", {"pan": 0.0, "tilt": FOLLOW_TILT_GRAUS, "origem": "navegacao"}
+            "motion.pan_tilt",
+            {"pan": self._pan_follow_graus, "tilt": FOLLOW_TILT_GRAUS, "origem": "navegacao"},
         )
         logger.info("follow: comecando - sigo a pessoa mais perto a %.0f cm", self._follow_distancia_cm)
 
