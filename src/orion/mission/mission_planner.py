@@ -50,6 +50,7 @@ from orion.mission.grounding import (
     DIARIO_ILEGIVEL,
     bloco_assunto,
     bloco_tempo,
+    data_por_extenso,
     quando_local,
 )
 from orion.mission.extrator_fatos import ExtratorFatos
@@ -341,6 +342,22 @@ _PADRAO_HORA = re.compile(
     r"|\bque horas\s*[?!.]*$"
     r"|\bhoras agora\b"
     r"|\bhor[áa]rio atual\b"
+)
+
+#: "QUE DIA É HOJE" TAMBÉM É O RELÓGIO (2026-11-22, medido no robô). O dono
+#: perguntou o dia: "que que é hoje" foi para a IA, levou 11,4 s até o 1º som
+#: e saiu cortado ("Doming"). O atalho só conhecia a HORA. Mesma regra dela:
+#: só quando a pergunta É o calendário - "que dia é o aniversário do Kamal"
+#: continua indo para a IA (tem sujeito depois).
+_PADRAO_DATA = re.compile(
+    r"\bque dia (?:(?:da semana )?(?:é|e|eh) )?hoje\b"
+    r"|\bhoje (?:é|e|eh) que dia\b"
+    r"|\bqual (?:é |e )?(?:a )?data(?: de hoje)?\s*[?!.]*$"
+    r"|\bdata de hoje\b"
+    r"|\bdia de hoje\b"
+    r"|\bem que dia (?:a gente )?(?:estamos|est[áa])\b"
+    r"|\bque dia (?:é|e|eh)\s*[?!.]*$"
+    r"|^\s*(?:o )?que (?:que )?(?:é|e|eh) hoje\s*[?!.]*$"
 )
 
 #: "o que é isso?" / "o que é o objeto na minha mão?" / "que objeto é esse?"
@@ -752,8 +769,8 @@ class MissionPlanner:
             resposta = sobre_mim
         elif (jarvis_resp := await self._responder_plugins_jarvis(texto_usuario)) is not None:
             resposta = jarvis_resp
-        elif self._eh_pergunta_de_hora(texto_usuario):
-            resposta = self._responder_hora()
+        elif self._eh_pergunta_de_hora(texto_usuario) or self._eh_pergunta_de_data(texto_usuario):
+            resposta = self._responder_relogio(texto_usuario)
         else:
             resposta = None
         if resposta is not None:
@@ -1823,6 +1840,19 @@ class MissionPlanner:
     def _responder_hora() -> str:
         agora = datetime.now()
         return f"Agora são {agora.hour} horas e {agora.minute} minutos."
+
+    @staticmethod
+    def _eh_pergunta_de_data(texto: str) -> bool:
+        return _PADRAO_DATA.search(texto.lower()) is not None
+
+    def _responder_relogio(self, texto: str) -> str:
+        """Hora, data, ou as duas - do relógio, sem IA (2026-11-22)."""
+        partes = []
+        if self._eh_pergunta_de_data(texto):
+            partes.append(f"Hoje é {data_por_extenso(self._agora_local())}.")
+        if self._eh_pergunta_de_hora(texto):
+            partes.append(self._responder_hora())
+        return " ".join(partes)
 
     @property
     def extrator(self) -> ExtratorFatos | None:

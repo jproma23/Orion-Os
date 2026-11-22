@@ -302,9 +302,16 @@ class AiManager:
         )
 
         acumulado = ""
+        #: POR QUE A IA PAROU (2026-11-22): o robô disse só "Doming" e parou,
+        #: sem erro no log - o stream simplesmente acabou. Sem o motivo, cada
+        #: corte vira suposição. Guardado aqui e registrado no fim.
+        motivo_fim = None
+        total = ""
         for pedaco in fluxo:
             if not pedaco.choices:
                 continue
+            motivo_fim = pedaco.choices[0].finish_reason or motivo_fim
+            total += pedaco.choices[0].delta.content or ""
             acumulado += pedaco.choices[0].delta.content or ""
             # CORTE POR INDICE, e nao por `endswith` (2026-07-30, medido).
             #
@@ -322,6 +329,14 @@ class AiManager:
                 frase, acumulado = acumulado[:corte].strip(), acumulado[corte:]
                 if frase:
                     yield frase
+        cortada = motivo_fim not in ("stop", None) or (
+            total.strip() and total.strip()[-1] not in ".!?…\"'”)"
+        )
+        if cortada:
+            logger.warning(
+                "IA terminou CORTADA: finish_reason=%s, %d caracteres, fim: %r",
+                motivo_fim, len(total), total[-60:],
+            )
         if acumulado.strip():
             yield acumulado.strip()
 
