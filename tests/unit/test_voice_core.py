@@ -888,25 +888,9 @@ async def test_fala_mal_ouvida_nao_fecha_a_sessao():
 @pytest.mark.asyncio
 async def test_falatorio_mal_ouvido_sem_fim_ainda_fecha_a_sessao():
     """TV ou conversa ao lado: mal ouvida para sempre nao segura a sessao."""
-    falas = [("jarvis", False), ("", False)] + [("", True)] * 6 + [("que horas sao", False)]
+    # 3 mal ouvidas seguram a sessao; dai em diante cada uma soma 5 s ate os 40.
+    falas = [("jarvis", False), ("", False)] + [("", True)] * 12 + [("que horas sao", False)]
     assert await _sessao_com(falas) == []
-
-
-def test_janela_curta_de_barulho_vale_meio_silencio():
-    import numpy as np
-
-    voice = VoiceCore(
-        EventBus(),
-        indice_microfone=0,
-        transcritor=TranscritorFalso([]),
-        sintetizador=SintetizadorFalso(),
-        processar_comando=None,
-        gravar_audio=_gravar_audio_falso,
-        duracao_comando_s=5.0,
-    )
-    assert voice._peso_do_silencio(np.zeros(16000, dtype="float32")) == 0.5  # 1 s de 5
-    assert voice._peso_do_silencio(np.zeros(16000 * 5, dtype="float32")) == 1.0
-    assert voice._peso_do_silencio(object()) == 1.0  # sem tamanho: como sempre
 
 
 @pytest.mark.parametrize(
@@ -961,3 +945,78 @@ def test_calar_so_corta_com_som_no_ar(falando, cortou):
     voice.calar()
     assert (sint.caladas == 1) is cortou
     assert voice._interromper_fala.is_set() is cortou
+
+
+# ---------------------------------------------------------------------------
+# CONVERSA ABERTA 40 s (2026-11-22 19:10, dono: "falou Atom, ele deve conversar
+# ate 40 segundos+" e, entre as opcoes, "2 entao": "para" e "me siga" valem a
+# qualquer hora). Medido no robo as 19:07: a sessao fechou 10 s depois da
+# resposta (2 janelas de 5 s) e "Me siga!" (19:07:20) e "Bora!" foram ouvidos
+# e ignorados por falta do nome.
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_sessao_continua_aberta_depois_de_30_s_de_silencio():
+    falas = [("jarvis", False), ("", False)] + [("", False)] * 5 + [("que horas sao", False)]
+    assert await _sessao_com(falas) == ["que horas sao"]
+
+
+@pytest.mark.asyncio
+async def test_sessao_fecha_com_40_s_de_silencio():
+    falas = [("jarvis", False), ("", False)] + [("", False)] * 8 + [("que horas sao", False)]
+    assert await _sessao_com(falas) == []
+
+
+def test_silencio_conta_pela_duracao_da_janela():
+    import numpy as np
+
+    voice = VoiceCore(
+        EventBus(),
+        indice_microfone=0,
+        transcritor=TranscritorFalso([]),
+        sintetizador=SintetizadorFalso(),
+        processar_comando=None,
+        gravar_audio=_gravar_audio_falso,
+        duracao_comando_s=5.0,
+    )
+    assert voice._duracao_do_silencio(np.zeros(16000, dtype="float32")) == pytest.approx(1.0)
+    assert voice._duracao_do_silencio(np.zeros(16000 * 5, dtype="float32")) == pytest.approx(5.0)
+    assert voice._duracao_do_silencio(object()) == 5.0  # sem tamanho: a janela inteira
+
+
+async def _ciclo_sem_nome(janela: str, atalhos) -> list[str]:
+    bus = EventBus()
+    tarefa = await _rodar_bus(bus)
+    processados = []
+
+    async def processar(texto):
+        processados.append(texto)
+        return "certo"
+
+    voice = VoiceCore(
+        bus,
+        indice_microfone=0,
+        transcritor=TranscritorFalso([]),
+        transcritor_ativacao=TranscritorFalso([janela]),
+        sintetizador=SintetizadorFalso(),
+        processar_comando=processar,
+        gravar_audio=_gravar_audio_falso,
+        comandos_aceitos_apos_convite=atalhos,
+    )
+    await voice.ciclo_uma_vez()
+    await bus.aguardar_fila_vazia()
+    bus.parar()
+    await tarefa
+    return processados
+
+
+@pytest.mark.asyncio
+async def test_me_siga_sem_o_nome_vira_comando():
+    assert await _ciclo_sem_nome("Me siga!", ("me siga", "para")) == ["Me siga!"]
+
+
+@pytest.mark.asyncio
+async def test_frase_qualquer_sem_o_nome_continua_ignorada():
+    assert await _ciclo_sem_nome("me siga ate a cozinha", ("me siga", "para")) == []
+    assert await _ciclo_sem_nome("Bora!", ("me siga", "para")) == []

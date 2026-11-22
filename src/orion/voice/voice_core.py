@@ -80,7 +80,7 @@ class VoiceCore:
         transcritor_ativacao: Transcritor | None = None,
         detector_atividade: DetectorAtividadeSonora | None = None,
         assentamento_pos_fala_s: float = 0.9,
-        silencios_para_fechar_sessao: int = 2,
+        silencio_para_fechar_s: float = 40.0,
         identificador_locutor=None,
         exigir_palavra_ativacao: bool = True,
         comandos_aceitos_apos_convite: tuple[str, ...] = (),
@@ -147,7 +147,11 @@ class VoiceCore:
         #: bastante para o robo nao ficar escutando a casa inteira depois
         #: que a pessoa saiu, e longo o bastante para ela pensar antes de
         #: responder sem ser expulsa da conversa.
-        self._silencios_para_fechar_sessao = silencios_para_fechar_sessao
+        #: CONVERSA ABERTA 40 s (2026-11-22, dono: "falou Atom, ele deve
+        #: conversar ate 40 segundos+"). Antes eram 2 janelas sem fala (~10 s):
+        #: as 19:07 a sessao fechou e "Me siga!" foi ignorado. Conta o SILENCIO
+        #: em segundos de audio, nao em janelas (ver `_duracao_do_silencio`).
+        self._silencio_para_fechar_s = silencio_para_fechar_s
         #: Identifica QUEM esta falando pela voz (identificador_locutor.py).
         #: None = recurso desligado (comportamento de sempre). Quando ativo,
         #: publica `voice.person_recognized` ao achar uma voz da familia na
@@ -481,6 +485,17 @@ class VoiceCore:
 
         texto_janela = await self._transcritor_ativacao.transcrever(audio_janela)
         if not self._detector.verificar(texto_janela):
+            # COMANDO CURTO SEM O NOME (2026-11-22, dono: "para" e "me siga"
+            # valem a qualquer hora). So a frase IGUAL a um da lista curta
+            # (`comandos_aceitos_apos_convite`); qualquer outra continua
+            # precisando do nome - e o que segura TV e conversa ao lado (08/11).
+            if _normalizar(texto_janela) in self._comandos_apos_convite:
+                logger.info("comando curto sem o nome: %r", texto_janela)
+                await self._event_bus.publish("voice.command_received", {"texto": texto_janela})
+                await self._event_bus.publish("voice.transcription_ready", {"texto": texto_janela})
+                await self._responder(texto_janela)
+                await self._definir_estado(EstadoVoz.IDLE)
+                return True
             await self._definir_estado(EstadoVoz.IDLE)
             return False
 
@@ -695,9 +710,9 @@ class VoiceCore:
         #   - janela em que o Whisper descartou fala por confianca NAO conta:
         #     tem gente falando. No maximo MAL_OUVIDAS_SEGUIDAS_MAX seguidas,
         #     para TV ou falatorio nao segurarem a sessao aberta para sempre.
-        silencios = 0.0
+        silencio_s = 0.0
         mal_ouvidas_seguidas = 0
-        while silencios < self._silencios_para_fechar_sessao:
+        while silencio_s < self._silencio_para_fechar_s:
             await self._definir_estado(EstadoVoz.LISTENING)
             try:
                 audio = await self._gravar_fala(self._duracao_comando_s)
@@ -708,7 +723,7 @@ class VoiceCore:
             if self._detector_atividade is not None and not self._detector_atividade.tem_som(
                 audio
             ):
-                silencios += self._peso_do_silencio(audio)
+                silencio_s += self._duracao_do_silencio(audio)
                 continue
 
             texto, _ = await asyncio.gather(
@@ -741,14 +756,14 @@ class VoiceCore:
                         mal_ouvidas_seguidas, MAL_OUVIDAS_SEGUIDAS_MAX,
                     )
                     continue
-                silencios += self._peso_do_silencio(audio)
+                silencio_s += self._duracao_do_silencio(audio)
                 continue
 
             logger.info("sessao aberta - comando sem palavra de ativacao: %r", texto)
             await self._event_bus.publish("voice.command_received", {"texto": texto})
             await self._event_bus.publish("voice.transcription_ready", {"texto": texto})
             await self._responder(texto)
-            silencios = 0.0
+            silencio_s = 0.0
             mal_ouvidas_seguidas = 0
 
         if self._exigir_palavra_ativacao:
@@ -756,18 +771,17 @@ class VoiceCore:
             # abre na hora), e o aviso viraria uma linha a cada silencio.
             logger.info("sessao encerrada por silencio - a palavra de ativacao volta a ser exigida")
 
-    def _peso_do_silencio(self, audio) -> float:
-        """Quanto uma janela sem fala aceita conta para fechar a sessao (D18).
+    def _duracao_do_silencio(self, audio) -> float:
+        """Segundos que uma janela sem fala aceita somam para fechar a sessao.
 
-        Janela inteira de espera = 1. Janela que acabou cedo porque um barulho
-        abriu a frase e o silencio a fechou = 0,5. Audio sem tamanho (dubles,
-        janela fixa antiga) conta 1, como sempre contou.
+        Substitui o "peso" do D18 (janela de barulho curta = meio silencio):
+        contando o tempo de audio, a janela curta ja soma pouco sozinha. Audio
+        sem tamanho (dubles, janela fixa antiga) vale a janela inteira.
         """
         try:
-            duracao_s = len(audio) / TAXA_AUDIO
+            return len(audio) / TAXA_AUDIO
         except TypeError:
-            return 1.0
-        return 0.5 if duracao_s < self._duracao_comando_s / 2 else 1.0
+            return self._duracao_comando_s
 
     #: Quantas repeticoes da MESMA frase curta denunciam laco do Whisper.
     _REPETICOES_PARA_ALUCINACAO = 5
