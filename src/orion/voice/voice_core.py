@@ -246,7 +246,7 @@ class VoiceCore:
         """
         await self._falar_com_protecao(texto)
 
-    async def _falar_com_protecao(self, texto: str) -> None:
+    async def _falar_com_protecao(self, texto: str, pronta=None, assentar: bool = True) -> None:
         """Fala `texto`, tolerando falha da saida de audio - mesma classe
         de problema ja corrigida hoje do lado da entrada (microfone) e da
         camera: hardware real falha as vezes (PortAudio transitorio,
@@ -270,7 +270,10 @@ class VoiceCore:
         # reconhecido do mesmo jeito.
         self._ultima_fala = texto
         try:
-            await self._sintetizador.falar(texto)
+            if pronta is not None:
+                await self._sintetizador.falar(texto, pronta=pronta)
+            else:
+                await self._sintetizador.falar(texto)
         except Exception as erro:
             logger.exception("Falha ao falar (saida de audio)")
             await self._event_bus.publish(
@@ -300,7 +303,11 @@ class VoiceCore:
             # Isto piorou junto com a persona nova (b44d57e): antes o robo
             # terminava com ponto final, agora termina com PERGUNTA - e
             # pergunta e o que mais parece comando quando volta pelo microfone.
-            if self._assentamento_pos_fala_s > 0:
+            #
+            # `assentar=False` (2026-11-22, fala em esteira): no MEIO de uma
+            # resposta por frases a espera virava um buraco de 0,9 s entre
+            # todas as frases. Quem fala por frases assenta UMA vez, no fim.
+            if assentar and self._assentamento_pos_fala_s > 0:
                 await asyncio.sleep(self._assentamento_pos_fala_s)
 
     def _resgatar_comando_do_convite(self) -> str:
@@ -955,16 +962,51 @@ class VoiceCore:
         consome esse evento e a legenda do avatar (avatar_server.py): ela passa
         a acompanhar a fala em vez de aparecer pronta no fim.
         `voice.response_finished` fecha com o texto completo, como antes.
+
+        EM ESTEIRA (2026-11-22, dono: "Piper gerando e ele ja falando"). Antes
+        cada frase era gerada, tocada, seguida dos 0,9 s de assentamento, e so
+        entao a proxima comecava a ser gerada: (0,9 s + sintese) de silencio
+        entre TODAS as frases - 1,2 s no simulador do teste. Agora um produtor
+        puxa as frases da IA e ja as gera (`Sintetizador.preparar`) enquanto a
+        atual toca, e o assentamento acontece uma vez, no fim da resposta. O
+        microfone segue fechado a resposta inteira, entao o eco nao muda.
         """
         self._interromper_fala.clear()
         partes: list[str] = []
         primeira = True
+        preparar = getattr(self._sintetizador, "preparar", None)
+        fila: asyncio.Queue = asyncio.Queue()
+        fim = object()
+        erro_da_ia: list[BaseException] = []
+
+        async def _produzir() -> None:
+            try:
+                async for frase in self._processar_comando_em_frases(texto_comando):
+                    pronta = None
+                    if preparar is not None:
+                        try:
+                            pronta = await preparar(frase)
+                        except Exception:
+                            # Sem a frase pronta, `falar` gera do jeito antigo.
+                            logger.warning("frase nao preparada: %.60s", frase, exc_info=True)
+                    fila.put_nowait((frase, pronta))
+            except Exception as erro:
+                erro_da_ia.append(erro)
+            finally:
+                fila.put_nowait(fim)
+
+        produtor = asyncio.ensure_future(_produzir())
+        falou_sem_assentar = False
         try:
-            async for frase in self._processar_comando_em_frases(texto_comando):
+            while True:
+                item = await fila.get()
+                if item is fim:
+                    break
+                frase, pronta = item
                 if self._interromper_fala.is_set():
                     logger.info(
                         "fala interrompida - descartando %d frase(s) nao ditas",
-                        1,
+                        1 + fila.qsize(),
                     )
                     break
                 if primeira:
@@ -972,9 +1014,12 @@ class VoiceCore:
                     await self._event_bus.publish("voice.response_started", {"texto": frase})
                     primeira = False
                 partes.append(frase)
-                await self._falar_com_protecao(frase)
+                falou_sem_assentar = True
+                await self._falar_com_protecao(frase, pronta=pronta, assentar=False)
                 if len(partes) == 1:
                     self._registrar_tempo_da_resposta()
+            if erro_da_ia:
+                raise erro_da_ia[0]
         except Exception:
             logger.exception("Falha ao processar comando de voz (em frases)")
             if not partes:
@@ -987,6 +1032,17 @@ class VoiceCore:
                 await self._event_bus.publish("voice.response_started", {"texto": desculpa})
                 partes.append(desculpa)
                 await self._falar_com_protecao(desculpa)
+        finally:
+            # Interrompida: a IA e o Piper param de produzir frases que nao
+            # vao ser ditas.
+            if not produtor.done():
+                produtor.cancel()
+                # gather devolve o CancelledError DO PRODUTOR como resultado,
+                # mas deixa passar um cancelamento de quem chamou esta funcao.
+                await asyncio.gather(produtor, return_exceptions=True)
+            # O assentamento que saiu do meio da resposta, uma vez so.
+            if falou_sem_assentar and self._assentamento_pos_fala_s > 0:
+                await asyncio.sleep(self._assentamento_pos_fala_s)
 
         texto_completo = " ".join(partes)
         if primeira and not partes:

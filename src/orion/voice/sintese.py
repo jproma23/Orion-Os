@@ -164,6 +164,12 @@ class Sintetizador:
         #: foi assim que o primeiro recado entregue da historia do projeto se
         #: perdeu, com a pessoa na frente ouvindo.
         self._trava_fala = asyncio.Lock()
+        #: SO O PIPER, sem a saida (2026-11-22, fala em esteira). A frase
+        #: seguinte e gerada (`preparar`) enquanto a atual toca: sao dois
+        #: recursos nativos diferentes, e cada um continua com UM usuario por
+        #: vez - o PiperVoice por esta trava, o stream pela `_trava_fala`.
+        #: threading, e nao asyncio: quem a segura e a thread da sintese.
+        self._trava_sintese = threading.Lock()
         #: QUANDO ele falou, para a escuta descartar o proprio eco por TEMPO
         #: (2026-11-01). `falando` cobre a fala em curso; `fim_ultima_fala` e
         #: o instante (time.monotonic) em que a ultima terminou. Mora aqui
@@ -244,7 +250,48 @@ class Sintetizador:
         if atual is not None:
             atual.set()
 
-    async def falar(self, texto: str) -> None:
+    def _preparar(self, texto: str) -> tuple[np.ndarray, int] | None:
+        """Texto -> audio pronto para a saida (sintese + taxa do dispositivo).
+
+        None = sem alto-falante: ele fica mudo nesta frase.
+        """
+        with self._trava_sintese:
+            audio, taxa = self._sintetizar(texto)
+
+        # o dispositivo de saida pode nao suportar a taxa nativa do
+        # Piper (ex.: USB Audio Device so aceita 44100Hz) - reamostra
+        # em vez de deixar o PortAudio recusar com "Invalid sample rate".
+        try:
+            info = sd.query_devices(self._indice_dispositivo_saida)
+        except ValueError:
+            _recarregar_portaudio()
+            try:
+                info = sd.query_devices(self._indice_dispositivo_saida)
+            except ValueError:
+                # Sem alto-falante ele fica mudo nesta frase, mas o resto
+                # do robo continua de pe. A proxima fala tenta de novo.
+                logger.warning(
+                    "saida de audio %r nao encontrada - frase nao falada: %r",
+                    self._indice_dispositivo_saida,
+                    texto[:60],
+                )
+                return None
+        taxa_dispositivo = int(info["default_samplerate"])
+        if taxa_dispositivo != taxa:
+            audio = _reamostrar(audio, taxa, taxa_dispositivo)
+            taxa = taxa_dispositivo
+        return audio, taxa
+
+    async def preparar(self, texto: str) -> tuple[np.ndarray, int] | None:
+        """Gera a frase SEM tocar (2026-11-22, fala em esteira).
+
+        Quem fala por frases gera a proxima enquanto a atual toca e passa o
+        resultado para `falar(texto, pronta=...)`. Nao pega a `_trava_fala`:
+        pode correr junto de uma fala tocando, nunca junto de outra sintese.
+        """
+        return await asyncio.to_thread(self._preparar, texto)
+
+    async def falar(self, texto: str, pronta: tuple[np.ndarray, int] | None = None) -> None:
         #: Pedido de cancelamento vindo do laco asyncio (2026-11-10, C6-03)
         #: ou do `calar()`. A thread olha antes de tocar e a cada
         #: BLOCO_REPRODUCAO_S tocando (`_tocar_cancelavel`); ninguem de fora
@@ -252,30 +299,10 @@ class Sintetizador:
         cancelada = threading.Event()
 
         def _sintetizar_e_reproduzir() -> None:
-            audio, taxa = self._sintetizar(texto)
-
-            # o dispositivo de saida pode nao suportar a taxa nativa do
-            # Piper (ex.: USB Audio Device so aceita 44100Hz) - reamostra
-            # em vez de deixar o PortAudio recusar com "Invalid sample rate".
-            try:
-                info = sd.query_devices(self._indice_dispositivo_saida)
-            except ValueError:
-                _recarregar_portaudio()
-                try:
-                    info = sd.query_devices(self._indice_dispositivo_saida)
-                except ValueError:
-                    # Sem alto-falante ele fica mudo nesta frase, mas o resto
-                    # do robo continua de pe. A proxima fala tenta de novo.
-                    logger.warning(
-                        "saida de audio %r nao encontrada - frase nao falada: %r",
-                        self._indice_dispositivo_saida,
-                        texto[:60],
-                    )
-                    return
-            taxa_dispositivo = int(info["default_samplerate"])
-            if taxa_dispositivo != taxa:
-                audio = _reamostrar(audio, taxa, taxa_dispositivo)
-                taxa = taxa_dispositivo
+            preparada = pronta if pronta is not None else self._preparar(texto)
+            if preparada is None:
+                return
+            audio, taxa = preparada
 
             ao_tocar = getattr(self, "ao_comecar_a_tocar", None)
             if ao_tocar is not None and not cancelada.is_set():
@@ -294,7 +321,8 @@ class Sintetizador:
 
         # A trava cobre a sintese E a reproducao: soltar depois do
         # `synthesize_wav` deixaria duas falas tocando por cima uma da outra
-        # nos recursos nativos. Ver `_trava_fala`.
+        # nos recursos nativos. Ver `_trava_fala`. (A sintese de uma frase
+        # PREPARADA ja aconteceu fora daqui, sob `_trava_sintese`.)
         async with self._trava_fala:
             self.falando = True
             # Só a fala que TEM a trava é a "atual" do `calar()`: as que
