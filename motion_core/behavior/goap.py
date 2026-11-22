@@ -57,7 +57,7 @@ from dataclasses import dataclass
 #: "estou prestes a bater?", aqui e "vale a pena tentar andar?". Planejar um
 #: avanco com 30 cm de folga daria um plano que a realidade cancela no passo
 #: seguinte - plano que nasce condenado e ruido, nao decisao.
-FRENTE_LIVRE_CM = 60.0
+FRENTE_LIVRE_CM = 13.0  # do centro do LiDAR: ponta do corpo (8) + margem 5 (dono 22/11: o limite e o corpo; era 60)
 
 #: O vocabulario de estado. NADA fora desta lista pode aparecer numa
 #: precondicao ou efeito - `conferir_modelo()` recusa no import.

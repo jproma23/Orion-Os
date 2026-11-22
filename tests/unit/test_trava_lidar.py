@@ -587,21 +587,23 @@ async def _trava_sem_bloquear(raios, relogio=None) -> TravaLidar:
 
 
 @pytest.mark.asyncio
-async def test_a_batida_de_14_11_nao_anda_e_diz_por_que():
-    # "obstaculo a 8 cm" no log = 8 e pouco do LiDAR; 8,0 exato cai na ponta
-    # do corpo, que o corredor descarta.
+async def test_parede_colada_nao_recusa_mais_o_avanco():
+    """Dono, 22/11: "tira tudo que for trava referente a andar". De 15/11 a
+    22/11 a folga RECUSAVA este passo (a batida de 14/11); agora ele sai, e
+    quem reage é a parada em movimento a FOLGA_FRENTE_CM da ponta."""
     trava = await _trava_sem_bloquear(_raios(g90=8.4))
-    payload = {"comando": "MOVE_DISTANCE", "distancia_cm": 50, "velocidade_percent": 40}
-    motivo = trava.motivo_recusa(payload)
-    assert motivo is not None and "obstaculo a 0 cm para frente" in motivo
+    payload = {"comando": "MOVE_DISTANCE", "distancia_cm": 50, "velocidade_percent": 50}
+    assert trava.motivo_recusa(payload) is None
+    assert payload["distancia_cm"] == 50
 
 
 @pytest.mark.asyncio
-async def test_passo_longo_e_encurtado_para_parar_antes_da_parede():
+async def test_passo_longo_nao_e_mais_encurtado():
+    """22/11: medir e manobrar, não encurtar o passo antes de sair."""
     trava = await _trava_sem_bloquear(_raios(g90=8.0 + 40.0))  # 40 cm da ponta
     payload = {"comando": "MOVE_DISTANCE", "distancia_cm": 50}
     assert trava.motivo_recusa(payload) is None
-    assert payload["distancia_cm"] == pytest.approx(40.0 - 15.0)
+    assert payload["distancia_cm"] == 50
 
 
 @pytest.mark.asyncio
@@ -613,10 +615,11 @@ async def test_passo_curto_que_cabe_nao_muda():
 
 
 @pytest.mark.asyncio
-async def test_avanco_continuo_colado_na_parede_nao_comeca():
+async def test_avanco_continuo_perto_da_parede_comeca():
+    """22/11: nenhum avanço é recusado antes de sair."""
     trava = await _trava_sem_bloquear(_raios(g90=8.0 + 10.0))
-    assert trava.motivo_recusa({"comando": "CMD_VEL", "v_m_s": 0.1, "w_rad_s": 0.0})
-    assert trava.motivo_recusa({"comando": "MOVE_FORWARD"})
+    assert trava.motivo_recusa({"comando": "CMD_VEL", "v_m_s": 0.1, "w_rad_s": 0.0}) is None
+    assert trava.motivo_recusa({"comando": "MOVE_FORWARD"}) is None
 
 
 @pytest.mark.asyncio
@@ -639,7 +642,11 @@ async def test_avanco_em_curso_para_ao_chegar_na_folga():
     assert trava.motivo_recusa({"comando": "CMD_VEL", "v_m_s": 0.1, "w_rad_s": 0.0}) is None
     await trava._ao_receber_scan(Evento(topico="lidar.scan", dados={"raios_cm": _raios(g90=60.0)}))
     assert paradas == []
-    perto = _raios(g90=8.0 + 12.0)
+    # 22/11: a folga é a margem de 5 cm da PONTA do corpo (o limite é o corpo)
+    ainda_longe = _raios(g90=8.0 + 12.0)
+    await trava._ao_receber_scan(Evento(topico="lidar.scan", dados={"raios_cm": ainda_longe}))
+    assert paradas == [], "12 cm da ponta: ainda não é a folga de 5 cm"
+    perto = _raios(g90=8.0 + 4.0)
     await trava._ao_receber_scan(Evento(topico="lidar.scan", dados={"raios_cm": perto}))
     assert paradas == [1]
     assert trava.sentido_em_curso is None

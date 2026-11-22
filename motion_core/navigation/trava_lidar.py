@@ -89,19 +89,13 @@ TELEMETRIA_PARADO_APOS_S = 1.0
 #: Intervalo do laco do watchdog.
 INTERVALO_WATCHDOG_S = 0.1
 
-#: FOLGA DE FRENTE (2026-11-15, escolha do dono depois da batida de 14/11
-#: 18:15: "encurtar o passo"). Com `bloquear: false` a trava so avisava - e o
-#: robo andou 50 cm para uma parede a 0 cm da ponta do corpo ("obstaculo a 8
-#: cm" do LiDAR, que fica 8 cm atras da ponta). Isto NAO e a trava de antes:
-#: ninguem e recusado por estar "perto demais" (50 cm), giro e re seguem 100%
-#: livres (o que deixava o robo preso num vao de 1 m era recusar GIRO). So o
-#: AVANCO para antes de encostar:
-#: - passo com medida (MOVE_DISTANCE): encurtado para parar a esta distancia
-#:   da ponta do corpo; sem nem MINIMO_PASSO_CM de espaco, nao anda e diz;
-#: - avanco continuo (joystick, Nav2, MOVE_FORWARD): nao comeca, e para no
-#:   meio, a esta distancia.
-FOLGA_FRENTE_CM = 15.0
-MINIMO_PASSO_CM = 3.0
+#: FOLGA DE FRENTE: onde a MANOBRA começa (dono, 22/11: "frente e traseira 30
+#: cm", "tira tudo que for trava referente a andar", "o objetivo é medir e
+#: usar as manobras"). Nenhum comando é recusado nem encurtado antes de sair
+#: (de 15/11 a 22/11 era: a folga recusava/encurtava o passo e o robô
+#: "tinha medo"). Em MOVIMENTO, com a frente a esta distância da ponta do
+#: corpo, o avanço para - e é a partir daí que a manobra decide (desvio local).
+FOLGA_FRENTE_CM = 5.0  # da PONTA do corpo: a margem de 5 cm do dono (dono 22/11)
 
 
 def sentido_do_comando(payload: dict[str, Any]) -> str | None:
@@ -192,8 +186,8 @@ class TravaLidar:
     def motivo_recusa(self, payload: dict[str, Any]) -> str | None:
         """None se o comando pode seguir; senao, o motivo da recusa.
 
-        ATENCAO: pode ENCURTAR o `distancia_cm` de um MOVE_DISTANCE no proprio
-        payload (folga de frente) - o ComunicacaoService envia o mesmo dict.
+        Com `bloquear: false` (o padrão do robô desde 01/11) nunca recusa: só
+        avisa no log. Desde 22/11 também não encurta mais o passo (folga).
         """
         comando = payload.get("comando")
         sentido = sentido_do_comando(payload)
@@ -203,11 +197,15 @@ class TravaLidar:
                 self._sentido_em_curso = None
             return None
         if sentido == FRENTE and not self._bloquear:
-            # Com `bloquear` a trava cheia (50/25 cm) ja e mais rigida.
-            motivo_folga = self._garantir_folga_de_frente(payload)
-            if motivo_folga is not None:
-                logger.warning("folga de frente recusou %s: %s", comando, motivo_folga)
-                return motivo_folga
+            # MEDE, NÃO RECUSA (dono, 22/11: "tira tudo que for trava
+            # referente a andar"; "o objetivo é medir e usar as manobras").
+            # Até aqui a folga recusava ou encurtava o passo antes de sair - o
+            # "medo" do robô. Agora só fica no log; quem reage ao obstáculo é
+            # a parada a FOLGA_FRENTE_CM em movimento (abaixo), que entrega a
+            # vez à manobra.
+            folga = self._folga_de_frente_cm()
+            if folga is not None and folga <= FOLGA_FRENTE_CM:
+                logger.info("folga de frente: obstaculo a %.0f cm, %s segue (sem recusa)", folga, comando)
         motivo = self._bloqueio(sentido)
         if motivo is None:
             self._marcar_em_curso(sentido)
@@ -245,26 +243,6 @@ class TravaLidar:
         if perto is None:
             return None
         return max(0.0, perto - self._corpo_cm[FRENTE])
-
-    def _garantir_folga_de_frente(self, payload: dict[str, Any]) -> str | None:
-        """Encurta o passo ou recusa o avanco que encostaria. Ver FOLGA_FRENTE_CM."""
-        folga = self._folga_de_frente_cm()
-        if folga is None:
-            return None
-        disponivel = folga - FOLGA_FRENTE_CM
-        motivo = f"obstaculo a {folga:.0f} cm para frente (limite {FOLGA_FRENTE_CM:.0f} cm)"
-        if payload.get("comando") == "MOVE_DISTANCE":
-            pedido = float(payload.get("distancia_cm", 0.0) or 0.0)
-            if disponivel < MINIMO_PASSO_CM:
-                return motivo
-            if disponivel < pedido:
-                payload["distancia_cm"] = round(disponivel, 1)
-                logger.warning(
-                    "folga de frente: passo encurtado de %.0f para %.0f cm (parede a %.0f cm)",
-                    pedido, disponivel, folga,
-                )
-            return None
-        return motivo if disponivel <= 0 else None
 
     @property
     def limite_cm(self) -> float:

@@ -32,7 +32,7 @@ def _vigilancia(bus, **kwargs):
     )
 
 
-async def _obstaculo(bus, cm: float | None = 20.0, esperar: bool = True):
+async def _obstaculo(bus, cm: float | None = 10.0, esperar: bool = True):
     """Uma varredura do LiDAR com a frente a `cm` (o EstadoDoMundo ja leu)."""
     _FRENTE_POR_BUS[id(bus)]["cm"] = cm
     await bus.publish("lidar.scan", {})
@@ -620,7 +620,7 @@ async def test_vigilancia_informa_e_nao_comanda():
 
     assert not comandos, f"a vigilancia comandou a navegacao: {comandos}"
     assert pedidos, "viu o obstaculo e nao informou ninguem"
-    # 15/11: o motivo leva a distancia medida ("obstaculo_frontal a 20 cm")
+    # 15/11: o motivo leva a distancia medida ("obstaculo_frontal a 10 cm"; desde 22/11 o limite é o corpo, 13 cm)
     assert pedidos[0]["motivo"].startswith("obstaculo_frontal")
     assert maestro.ativo_nome == "repouso", (
         "a vigilancia tomou o controle - com isso a IA (prio 40) nunca manobra"
@@ -1497,7 +1497,7 @@ async def test_vigilancia_sem_medida_nao_decide_nada():
     bus, tarefa = await _bus_rodando()
     pedidos = await _pedidos_de_pressa(bus)
     vigilancia = _vigilancia(bus)
-    await _obstaculo(bus, 20.0)
+    await _obstaculo(bus, 10.0)
     await _obstaculo(bus, None)  # LiDAR sem varredura valida: nao e "livre"
     assert vigilancia._obstaculo and len(pedidos) == 1
     await _parar(bus, tarefa)
@@ -1512,14 +1512,14 @@ async def test_vigilancia_pede_pressa_no_maximo_a_cada_20_s():
     relogio = [1000.0]
     _vigilancia(bus, relogio=lambda: relogio[0])
 
-    await _obstaculo(bus, 20.0)
+    await _obstaculo(bus, 10.0)
     await _obstaculo(bus, 200.0)
     relogio[0] += 5
-    await _obstaculo(bus, 20.0)
+    await _obstaculo(bus, 10.0)
     assert len(pedidos) == 1
     await _obstaculo(bus, 200.0)
     relogio[0] += comportamentos.PRESSA_MINIMA_OBSTACULO_S
-    await _obstaculo(bus, 20.0)
+    await _obstaculo(bus, 10.0)
     assert len(pedidos) == 2
     await _parar(bus, tarefa)
 
@@ -1556,7 +1556,7 @@ async def test_vigilancia_com_o_estado_do_mundo_de_verdade():
             "setores": [{"inicio_graus": 75.0, "fim_graus": 105.0, "distancia_cm": cm}],
         }
 
-    await bus.publish("lidar.scan", _frente(30.0))
+    await bus.publish("lidar.scan", _frente(10.0))
     await bus.aguardar_fila_vazia()
     assert vigilancia._obstaculo and len(pedidos) == 1, "a varredura de AGORA nao foi lida"
 

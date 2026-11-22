@@ -35,13 +35,16 @@ def _linha(rotulo: str, valor: Any, sufixo: str = "") -> str:
 
 #: Distância abaixo da qual a frente é de fato um obstáculo. Espelha
 #: `motion.min_front_distance_cm` do orion.yaml; quem chama pode sobrescrever.
-LIMIAR_OBSTACULO_CM = 25.0
+LIMIAR_OBSTACULO_CM = 13.0  # ponta do corpo (8) + margem 5 - dono 22/11: o limite e o corpo
+#: Os outros lados, também do centro do LiDAR: traseira (22) + 5 e meia-largura (19,5) + 5.
+LIMIAR_TRAS_CM = 27.0
+LIMIAR_LADO_CM = 24.5
 
 #: Espaco minimo a frente para ANDAR de verdade - espelha `FRENTE_LIVRE_CM` do
 #: planejador (motion_core/behavior/goap.py). Entre o limiar de obstaculo e
 #: isto, a frente e CURTA: a IA lia "caminho livre por 33 cm" e mandava
 #: avancar, o GOAP via bloqueio e mandava virar - e o robo girava (2026-11-01).
-ESPACO_PARA_ANDAR_CM = 60.0
+ESPACO_PARA_ANDAR_CM = 13.0  # espelha goap.FRENTE_LIVRE_CM (corpo + margem 5, dono 22/11)
 
 
 def _linha_frente(distancia_cm: Any, limiar_cm: float) -> str:
@@ -165,14 +168,19 @@ def bloco_corpo(
         # existia no RetratoDoMundo, entao esta linha dizia "não sei" SEMPRE.
         # Mesmo padrão de produtor e consumidor com contratos diferentes que
         # mordeu o diário, o FOLLOW e o EstadoDoMundo neste mesmo dia.
-        _linha_lado("à minha esquerda", r.get("obstaculo_esquerda_cm"), limiar_obstaculo_cm),
-        _linha_lado("à minha direita", r.get("obstaculo_direita_cm"), limiar_obstaculo_cm),
-        _linha_lado("atrás de mim", r.get("obstaculo_tras_cm"), limiar_obstaculo_cm),
+        # CADA LADO PELO SEU PEDAÇO DE CORPO (22/11): as quatro distâncias são
+        # do centro do LiDAR, e o corpo não é igual dos quatro lados (frente 8,
+        # trás 22, lados 19,5). Um limite só fazia "atrás livre por 21 cm"
+        # com o obstáculo já DENTRO da traseira.
+        _linha_lado("à minha esquerda", r.get("obstaculo_esquerda_cm"), LIMIAR_LADO_CM),
+        _linha_lado("à minha direita", r.get("obstaculo_direita_cm"), LIMIAR_LADO_CM),
+        _linha_lado("atrás de mim", r.get("obstaculo_tras_cm"), LIMIAR_TRAS_CM),
         # Os quatro lados vem do LiDAR, que varre um PLANO a 45 cm do chao:
         # dito com todas as letras para a IA nao achar que "livre" e "vazio".
         "- (essas distâncias são do LiDAR, que gira 360° num plano a 45 cm do "
         "chão: o que for MAIS BAIXO - pé de cama, caixa, brinquedo - ele NÃO vê. "
-        "Quem vê o chão é a câmera)",
+        "Quem vê o chão é a câmera: enquanto eu ando, ela olha o chão sozinha e "
+        "eu desvio do que ela achar)",
         _linhas_8_direcoes(r.get("livre_por_direcao")),
         _linha_desvio(r.get("desvio_frontal"), bool(r.get("livre_por_direcao"))),
         _linha_rumo(r.get("rumo_graus")),

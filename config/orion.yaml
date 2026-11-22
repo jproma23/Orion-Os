@@ -238,7 +238,12 @@ chassi:
 motion:
   # 30 e nao 60 (EDR-0037, 01/11): bateu duas vezes no mesmo dia. Sobe so
   # depois do teste de frenagem medido com trena.
-  max_speed_percent: 30
+  # VELOCIDADE (dono, 22/11): "velocidade inicial 50% podendo chegar a 70%";
+  # a 40% ele ficava "preso, quase parado". A inicial e a dos movimentos da
+  # navegacao (EXPLORE, segmentos); a maxima e o teto (joystick da webui e a
+  # subida gradual pelo LiDAR, quando entrar).
+  velocidade_inicial_percent: 50
+  max_speed_percent: 70
   # TRAVA DO LIDAR (EDR-0037): porteiro de todo comando de roda + STOP no meio
   # do movimento + watchdog. Numeros do dono, 01/11.
   trava_lidar:
@@ -250,9 +255,9 @@ motion:
     # que parou as batidas de 01/11 (EDR-0037). Ficam: velocidade 30%, o freio
     # proprio do FOLLOW e o homem-morto do firmware. Voltar = true.
     bloquear: false
-    distancia_cm: 50        # frente e tras, modo autonomo
-    piso_manual_cm: 25      # modo manual: obedece ate o raio de seguranca (25 cm do LiDAR; a re volta a travar)
-    meia_largura_cm: 25     # corredor: 39 cm de corpo / 2 + folga
+    distancia_cm: 13        # do centro do LiDAR: ponta do corpo (8) + margem 5 - dono 22/11: o limite e o corpo
+    piso_manual_cm: 13      # modo manual: o mesmo limite do corpo (8 + 5), dono 22/11
+    meia_largura_cm: 24.5   # corredor: meia-largura do corpo (19,5) + margem 5 - passa em ~49 cm (dono 22/11)
     raio_giro_cm: 37.5      # varredura do canto traseiro em volta do eixo dianteiro (dono, 10/11)
     idade_max_s: 0.6        # LiDAR publica a cada 0,2 s: 3 varreduras perdidas = STOP
   acceleration_percent: 40
@@ -270,8 +275,8 @@ motion:
   # vao em passos_esquerda/passos_direita - a pose e MEDIDA da roda.
   odometry_correction_factor: 1.0  # calculado na autocalibracao (Cap 12 s.9)
   autocalibrate_on_first_boot: true
-  min_front_distance_cm: 25      # parada reativa (Camada 1)
-  min_rear_distance_cm: 20
+  min_front_distance_cm: 13      # parada reativa (Camada 1): ponta do corpo (8) + margem 5 - dono 22/11
+  min_rear_distance_cm: 27       # traseira do corpo (22) + margem 5 - dono 22/11
   mission_timeout_s: 30
   wheel_base_m: 0.27             # bitola EFETIVA, medida girando com a bussola
   # calibrada (2026-10-31): a fita deu 0,36, mas o robo girava 1,35x o pedido.
@@ -315,7 +320,7 @@ navigation:
   # [-60, 60] cobre os 120° a frente. `lidar_min_obstaculo_cm` e a menor
   # distancia em algum setor frontal que bloqueia o avanco.
   lidar_frontal_angulos_graus: [-60, 60]
-  lidar_min_obstaculo_cm: 25
+  lidar_min_obstaculo_cm: 13     # ponta do corpo (8) + margem 5 - dono 22/11
 
 # O Nav2 (container Docker) LIGADO SO QUANDO PRECISA (2026-09-20).
 #

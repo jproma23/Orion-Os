@@ -349,6 +349,11 @@ _PADRAO_HORA = re.compile(
 #: e saiu cortado ("Doming"). O atalho só conhecia a HORA. Mesma regra dela:
 #: só quando a pergunta É o calendário - "que dia é o aniversário do Kamal"
 #: continua indo para a IA (tem sujeito depois).
+#: Quantas ações seguidas no começo de uma resposta são cumpridas ("olha à
+#: esquerda" + "anda 100 cm"). Limite para um modelo em laço não virar uma
+#: fila de movimentos.
+ACOES_ENCADEADAS_MAX = 3
+
 _PADRAO_DATA = re.compile(
     r"\bque dia (?:(?:da semana )?(?:é|e|eh) )?hoje\b"
     r"|\bhoje (?:é|e|eh) que dia\b"
@@ -1330,7 +1335,7 @@ class MissionPlanner:
         return resposta_pronta
 
     async def _cumprir_acao_pedida(
-        self, texto: str, texto_usuario: str = "", pode_calar: bool = False
+        self, texto: str, texto_usuario: str = "", pode_calar: bool = False, _encadeadas: int = 0
     ) -> str:
         """Faz o que o modelo pediu e devolve so o que deve ser FALADO.
 
@@ -1471,6 +1476,17 @@ class MissionPlanner:
                 return "Não vou andar: estou sem leitura do LiDAR agora."
             logger.exception("falha ao executar a acao %r", acao.nome)
             return "Não consegui fazer isso agora."
+
+        # AÇÕES EM SEQUÊNCIA (2026-11-22, medido às 07:51:16): "pode vir
+        # direto" virou "#acao:olhar_esquerda" + "acao:andarparafrente 100" -
+        # ele olhou, e a segunda ação foi FALADA em vez de feita. Os
+        # marcadores do começo da resposta agora são cumpridos em ordem (até
+        # ACOES_ENCADEADAS_MAX), e o que sobra depois deles é a fala.
+        if _extrair_acao(falado)[0] is not None and _encadeadas < ACOES_ENCADEADAS_MAX:
+            return await self._cumprir_acao_pedida(
+                falado, texto_usuario, pode_calar=pode_calar, _encadeadas=_encadeadas + 1
+            )
+        falado = _sem_marcador(falado) if falado.lstrip().lower().lstrip("#").startswith("acao") else falado
 
         if pedida:
             return falado or acao.resposta
@@ -1839,7 +1855,11 @@ class MissionPlanner:
     @staticmethod
     def _responder_hora() -> str:
         agora = datetime.now()
-        return f"Agora são {agora.hour} horas e {agora.minute} minutos."
+        # "8 horas e 1 minutos" (medido 22/11 08:01): singular quando é 1.
+        horas = "1 hora" if agora.hour == 1 else f"{agora.hour} horas"
+        minutos = "1 minuto" if agora.minute == 1 else f"{agora.minute} minutos"
+        verbo = "É" if agora.hour == 1 else "Agora são"
+        return f"{verbo} {horas} e {minutos}."
 
     @staticmethod
     def _eh_pergunta_de_data(texto: str) -> bool:

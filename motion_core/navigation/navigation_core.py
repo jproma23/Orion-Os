@@ -246,7 +246,10 @@ class NavigationCore:
     ) -> None:
         self._event_bus = event_bus
         self._comm = comm
-        self._velocidade_padrao = config_motion["max_speed_percent"]
+        # a INICIAL (dono 22/11: 50%), não mais o teto - ver orion.yaml
+        self._velocidade_padrao = config_motion.get(
+            "velocidade_inicial_percent", config_motion["max_speed_percent"]
+        )
         # O DESVIO DO EXPLORE USA OS MESMOS NUMEROS DA TRAVA (2026-11-01): o
         # limite (50 cm, dono) e a meia-largura do corredor. Se fossem
         # diferentes, o desvio escolheria um passo que a trava recusa.

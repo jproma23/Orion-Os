@@ -70,12 +70,18 @@ MARCADOR = "#acao:"
 #: Fica limitado a uma linha porque o que vem depois e a fala, e nao ha
 #: delimitador de fim melhor que a quebra de linha num texto que o modelo
 #: escreve livremente.
-_RE_MARCADOR = re.compile(rf"\A\s*{re.escape(MARCADOR)}\s*([a-z_]+)([^\n]*)\n?")
+#:
+#: TOLERANTE AO MARCADOR MALFORMADO (2026-11-22, medido no robô às 07:51:16):
+#: o modelo escreveu "acao:andarparafrente 100 Movendo-me..." - sem o "#" e
+#: sem os "_" - e isso foi FALADO em voz alta e o robô não andou. O "#" passa
+#: a ser opcional (fala natural nunca começa com "acao:" - a palavra falada é
+#: "ação") e o nome é casado também sem os sublinhados (ver `_acao_pelo_nome`).
+_RE_MARCADOR = re.compile(r"\A\s*#?\s*acao\s*:\s*([a-z_]+)([^\n]*)\n?")
 
 #: So o marcador e o nome, sem levar o resto da linha junto. O `_RE_MARCADOR`
 #: acima engole ate o fim da linha porque ali aquilo e ARGUMENTO da acao; para
 #: quem so quer a frase limpa (ver `sem_marcador`) isso apagaria a fala.
-_RE_SO_MARCADOR = re.compile(rf"\A\s*{re.escape(MARCADOR)}\s*[a-z_]+[ \t]*")
+_RE_SO_MARCADOR = re.compile(r"\A\s*#?\s*acao\s*:\s*[a-z_]+[ \t]*")
 
 #: Separa o destinatario do conteudo dentro do argumento de um recado.
 #: Barra vertical porque ela nao aparece em fala humana - virgula e dois
@@ -475,7 +481,7 @@ _CATALOGO: tuple[AcaoFalada, ...] = (
             "você anda 50 cm. Maximo 200 cm por vez"
         ),
         comando="MOVE_DISTANCE",
-        parametros={"distancia_cm": 50.0, "velocidade_percent": 40.0},
+        parametros={"distancia_cm": 50.0, "velocidade_percent": 50.0},  # dono 22/11: inicial 50% (a 40% ficava preso)
         parametro_numerico="distancia_cm",
         maximo=200.0,
         resposta="Indo para frente.",
@@ -490,7 +496,7 @@ _CATALOGO: tuple[AcaoFalada, ...] = (
             "atrás de você não ha olho nenhum além do LiDAR"
         ),
         comando="MOVE_DISTANCE",
-        parametros={"distancia_cm": -30.0, "velocidade_percent": 35.0},
+        parametros={"distancia_cm": -30.0, "velocidade_percent": 50.0},
         parametro_numerico="distancia_cm",
         maximo=100.0,
         sinal=-1.0,
@@ -504,7 +510,7 @@ _CATALOGO: tuple[AcaoFalada, ...] = (
             "sem número você gira 90. Meia volta = 180"
         ),
         comando="TURN_LEFT",
-        parametros={"graus": 90.0, "velocidade_percent": 35.0},
+        parametros={"graus": 90.0, "velocidade_percent": 50.0},
         parametro_numerico="graus",
         maximo=360.0,
         resposta="Virando à esquerda.",
@@ -517,7 +523,7 @@ _CATALOGO: tuple[AcaoFalada, ...] = (
             "sem número você gira 90. Meia volta = 180"
         ),
         comando="TURN_RIGHT",
-        parametros={"graus": 90.0, "velocidade_percent": 35.0},
+        parametros={"graus": 90.0, "velocidade_percent": 50.0},
         parametro_numerico="graus",
         maximo=360.0,
         resposta="Virando à direita.",
@@ -720,6 +726,14 @@ def parametros_do_comando(acao: AcaoFalada, argumento: str = "") -> dict:
     return parametros
 
 
+#: O catálogo pelo nome SEM sublinhado: "andarparafrente" -> andar_para_frente.
+_ACOES_SEM_SUBLINHADO: dict[str, AcaoFalada] = {nome.replace("_", ""): a for nome, a in ACOES.items()}
+
+
+def _acao_pelo_nome(nome: str) -> AcaoFalada | None:
+    return ACOES.get(nome) or _ACOES_SEM_SUBLINHADO.get(nome.replace("_", ""))
+
+
 def extrair(texto: str) -> tuple[AcaoFalada | None, str, str]:
     """Separa a acao pedida do que deve ser FALADO.
 
@@ -738,7 +752,7 @@ def extrair(texto: str) -> tuple[AcaoFalada | None, str, str]:
         return None, "", texto
     resto = texto[casado.end():].lstrip()
     argumento = casado.group(2).strip()
-    acao = ACOES.get(casado.group(1))
+    acao = _acao_pelo_nome(casado.group(1))
     if acao is None:
         # Nome fora do catalogo: o marcador some do texto assim mesmo. Ele
         # nao pode ser FALADO, e deixa-lo passar seria transformar uma

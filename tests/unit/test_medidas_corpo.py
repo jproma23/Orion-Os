@@ -9,6 +9,8 @@ preso por teste do que derivado por um caminho que o C++ nao alcanca.
 from __future__ import annotations
 
 import math
+
+import pytest
 import re
 from pathlib import Path
 
@@ -39,14 +41,41 @@ def test_pulsos_por_metro_batem():
     assert CONF["motion"]["steps_per_meter"] == round(firmware)
 
 
-def test_raio_seguranca_e_medidas_eixo_consistentes_no_yaml():
-    """Garante que o raio de seguranca do robo (25 cm) e as medidas do eixo dianteiro
-    sao consistentes em toda a configuracao (decisao do dono, 10/11)."""
-    raio_m = CONF["chassi"]["raio_seguranca_m"]
-    assert raio_m == 0.25
-    assert round(raio_m * 100) == CONF["motion"]["min_front_distance_cm"]
-    assert round(raio_m * 100) == CONF["motion"]["trava_lidar"]["piso_manual_cm"]
+#: A margem que o dono escolheu em 22/11 ("5 cm ideal") sobre o CORPO.
+MARGEM_CORPO_CM = 5.0
+
+
+def test_limites_saem_do_corpo_e_nao_de_numero_solto():
+    """Dono, 22/11: "o limite é seu corpo"; "não 30, que ele vai somar".
+    Todo limite do LiDAR = a medida do corpo daquele lado + 5 cm. Se alguém
+    mudar o corpo e não os limites (ou o contrário), este teste cai."""
+    ch = CONF["chassi"]
+    mo = CONF["motion"]
+    frente = 100 * ch["lidar_recuo_m"] + MARGEM_CORPO_CM                      # 8 + 5
+    tras = 100 * (ch["profundidade_m"] - ch["lidar_recuo_m"]) + MARGEM_CORPO_CM  # 22 + 5
+    lado = 100 * ch["largura_m"] / 2 + MARGEM_CORPO_CM                       # 19,5 + 5
+    assert mo["min_front_distance_cm"] == pytest.approx(frente)
+    assert CONF["navigation"]["lidar_min_obstaculo_cm"] == pytest.approx(frente)
+    assert mo["trava_lidar"]["distancia_cm"] == pytest.approx(frente)
+    assert mo["trava_lidar"]["piso_manual_cm"] == pytest.approx(frente)
+    assert mo["min_rear_distance_cm"] == pytest.approx(tras)
+    assert mo["trava_lidar"]["meia_largura_cm"] == pytest.approx(lado)
     assert CONF["chassi"]["lidar_ate_eixo_motriz_m"] == 0.10
-    assert CONF["motion"]["trava_lidar"]["distancia_cm"] == 50
     assert CONF["motion"]["trava_lidar"]["raio_giro_cm"] == 37.5
+
+
+def test_limites_do_codigo_batem_com_o_corpo():
+    from motion_core.behavior import goap
+    from motion_core.navigation import trava_lidar
+    from orion.mission import grounding
+
+    frente = 100 * CONF["chassi"]["lidar_recuo_m"] + MARGEM_CORPO_CM
+    assert goap.FRENTE_LIVRE_CM == pytest.approx(frente)
+    assert grounding.LIMIAR_OBSTACULO_CM == pytest.approx(frente)
+    assert grounding.ESPACO_PARA_ANDAR_CM == pytest.approx(frente)
+    tras = 100 * (CONF["chassi"]["profundidade_m"] - CONF["chassi"]["lidar_recuo_m"]) + MARGEM_CORPO_CM
+    lado = 100 * CONF["chassi"]["largura_m"] / 2 + MARGEM_CORPO_CM
+    assert grounding.LIMIAR_TRAS_CM == pytest.approx(tras)
+    assert grounding.LIMIAR_LADO_CM == pytest.approx(lado)
+    assert trava_lidar.FOLGA_FRENTE_CM == pytest.approx(MARGEM_CORPO_CM)  # medida da PONTA
 
