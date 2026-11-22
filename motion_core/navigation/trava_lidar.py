@@ -95,7 +95,7 @@ INTERVALO_WATCHDOG_S = 0.1
 #: (de 15/11 a 22/11 era: a folga recusava/encurtava o passo e o robô
 #: "tinha medo"). Em MOVIMENTO, com a frente a esta distância da ponta do
 #: corpo, o avanço para - e é a partir daí que a manobra decide (desvio local).
-FOLGA_FRENTE_CM = 5.0  # da PONTA do corpo: a margem de 5 cm do dono (dono 22/11)
+FOLGA_FRENTE_CM = 15.0  # da PONTA do corpo: 5 cm + 10 de afastamento (dono 22/11 18:46: encostava com 5)
 
 
 def sentido_do_comando(payload: dict[str, Any]) -> str | None:

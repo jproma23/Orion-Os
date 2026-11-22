@@ -35,7 +35,7 @@ def _linha(rotulo: str, valor: Any, sufixo: str = "") -> str:
 
 #: Distância abaixo da qual a frente é de fato um obstáculo. Espelha
 #: `motion.min_front_distance_cm` do orion.yaml; quem chama pode sobrescrever.
-LIMIAR_OBSTACULO_CM = 13.0  # ponta do corpo (8) + margem 5 - dono 22/11: o limite e o corpo
+LIMIAR_OBSTACULO_CM = 23.0  # ponta do corpo (8) + 15 - dono 22/11: o limite e o corpo, +10 cm as 18:46
 #: Os outros lados, também do centro do LiDAR: traseira (22) + 5 e meia-largura (19,5) + 5.
 LIMIAR_TRAS_CM = 27.0
 LIMIAR_LADO_CM = 24.5
@@ -44,7 +44,7 @@ LIMIAR_LADO_CM = 24.5
 #: planejador (motion_core/behavior/goap.py). Entre o limiar de obstaculo e
 #: isto, a frente e CURTA: a IA lia "caminho livre por 33 cm" e mandava
 #: avancar, o GOAP via bloqueio e mandava virar - e o robo girava (2026-11-01).
-ESPACO_PARA_ANDAR_CM = 13.0  # espelha goap.FRENTE_LIVRE_CM (corpo + margem 5, dono 22/11)
+ESPACO_PARA_ANDAR_CM = 23.0  # espelha goap.FRENTE_LIVRE_CM (corpo + 15, dono 22/11)
 
 
 def _linha_frente(distancia_cm: Any, limiar_cm: float) -> str:

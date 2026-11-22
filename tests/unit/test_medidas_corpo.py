@@ -43,6 +43,9 @@ def test_pulsos_por_metro_batem():
 
 #: A margem que o dono escolheu em 22/11 ("5 cm ideal") sobre o CORPO.
 MARGEM_CORPO_CM = 5.0
+#: Na FRENTE, +10 cm (dono, 22/11 18:46, depois de ele encostar na parede com
+#: os 5 cm: "vamos manter um afastamento de +10 cm"). Tras e lados seguem 5.
+MARGEM_FRENTE_CM = MARGEM_CORPO_CM + 10.0
 
 
 def test_limites_saem_do_corpo_e_nao_de_numero_solto():
@@ -51,7 +54,7 @@ def test_limites_saem_do_corpo_e_nao_de_numero_solto():
     mudar o corpo e não os limites (ou o contrário), este teste cai."""
     ch = CONF["chassi"]
     mo = CONF["motion"]
-    frente = 100 * ch["lidar_recuo_m"] + MARGEM_CORPO_CM                      # 8 + 5
+    frente = 100 * ch["lidar_recuo_m"] + MARGEM_FRENTE_CM                     # 8 + 15
     tras = 100 * (ch["profundidade_m"] - ch["lidar_recuo_m"]) + MARGEM_CORPO_CM  # 22 + 5
     lado = 100 * ch["largura_m"] / 2 + MARGEM_CORPO_CM                       # 19,5 + 5
     assert mo["min_front_distance_cm"] == pytest.approx(frente)
@@ -69,7 +72,7 @@ def test_limites_do_codigo_batem_com_o_corpo():
     from motion_core.navigation import trava_lidar
     from orion.mission import grounding
 
-    frente = 100 * CONF["chassi"]["lidar_recuo_m"] + MARGEM_CORPO_CM
+    frente = 100 * CONF["chassi"]["lidar_recuo_m"] + MARGEM_FRENTE_CM
     assert goap.FRENTE_LIVRE_CM == pytest.approx(frente)
     assert grounding.LIMIAR_OBSTACULO_CM == pytest.approx(frente)
     assert grounding.ESPACO_PARA_ANDAR_CM == pytest.approx(frente)
@@ -77,5 +80,5 @@ def test_limites_do_codigo_batem_com_o_corpo():
     lado = 100 * CONF["chassi"]["largura_m"] / 2 + MARGEM_CORPO_CM
     assert grounding.LIMIAR_TRAS_CM == pytest.approx(tras)
     assert grounding.LIMIAR_LADO_CM == pytest.approx(lado)
-    assert trava_lidar.FOLGA_FRENTE_CM == pytest.approx(MARGEM_CORPO_CM)  # medida da PONTA
+    assert trava_lidar.FOLGA_FRENTE_CM == pytest.approx(MARGEM_FRENTE_CM)  # medida da PONTA
 

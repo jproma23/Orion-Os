@@ -255,8 +255,8 @@ motion:
     # que parou as batidas de 01/11 (EDR-0037). Ficam: velocidade 30%, o freio
     # proprio do FOLLOW e o homem-morto do firmware. Voltar = true.
     bloquear: false
-    distancia_cm: 13        # do centro do LiDAR: ponta do corpo (8) + margem 5 - dono 22/11: o limite e o corpo
-    piso_manual_cm: 13      # modo manual: o mesmo limite do corpo (8 + 5), dono 22/11
+    distancia_cm: 23        # do centro do LiDAR: ponta do corpo (8 + 15: dono 22/11 18:46, +10 cm de afastamento)
+    piso_manual_cm: 23      # modo manual: o mesmo limite (8 + 15: dono 22/11 18:46, +10 cm de afastamento)
     meia_largura_cm: 24.5   # corredor: meia-largura do corpo (19,5) + margem 5 - passa em ~49 cm (dono 22/11)
     raio_giro_cm: 37.5      # varredura do canto traseiro em volta do eixo dianteiro (dono, 10/11)
     idade_max_s: 0.6        # LiDAR publica a cada 0,2 s: 3 varreduras perdidas = STOP
@@ -275,7 +275,7 @@ motion:
   # vao em passos_esquerda/passos_direita - a pose e MEDIDA da roda.
   odometry_correction_factor: 1.0  # calculado na autocalibracao (Cap 12 s.9)
   autocalibrate_on_first_boot: true
-  min_front_distance_cm: 13      # parada reativa (Camada 1): ponta do corpo (8) + margem 5 - dono 22/11
+  min_front_distance_cm: 23      # parada reativa (Camada 1): ponta do corpo (8 + 15: dono 22/11 18:46, +10 cm de afastamento)
   min_rear_distance_cm: 27       # traseira do corpo (22) + margem 5 - dono 22/11
   mission_timeout_s: 30
   wheel_base_m: 0.27             # bitola EFETIVA, medida girando com a bussola
@@ -320,7 +320,7 @@ navigation:
   # [-60, 60] cobre os 120° a frente. `lidar_min_obstaculo_cm` e a menor
   # distancia em algum setor frontal que bloqueia o avanco.
   lidar_frontal_angulos_graus: [-60, 60]
-  lidar_min_obstaculo_cm: 13     # ponta do corpo (8) + margem 5 - dono 22/11
+  lidar_min_obstaculo_cm: 23     # ponta do corpo (8 + 15: dono 22/11 18:46, +10 cm de afastamento)
 
 # O Nav2 (container Docker) LIGADO SO QUANDO PRECISA (2026-09-20).
 #

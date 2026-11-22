@@ -642,11 +642,12 @@ async def test_avanco_em_curso_para_ao_chegar_na_folga():
     assert trava.motivo_recusa({"comando": "CMD_VEL", "v_m_s": 0.1, "w_rad_s": 0.0}) is None
     await trava._ao_receber_scan(Evento(topico="lidar.scan", dados={"raios_cm": _raios(g90=60.0)}))
     assert paradas == []
-    # 22/11: a folga é a margem de 5 cm da PONTA do corpo (o limite é o corpo)
-    ainda_longe = _raios(g90=8.0 + 12.0)
+    # 22/11: a folga é 15 cm da PONTA do corpo (5 + os 10 de afastamento que o
+    # dono pediu às 18:46, depois de ele encostar na parede com 5)
+    ainda_longe = _raios(g90=8.0 + 20.0)
     await trava._ao_receber_scan(Evento(topico="lidar.scan", dados={"raios_cm": ainda_longe}))
-    assert paradas == [], "12 cm da ponta: ainda não é a folga de 5 cm"
-    perto = _raios(g90=8.0 + 4.0)
+    assert paradas == [], "20 cm da ponta: ainda não é a folga de 15 cm"
+    perto = _raios(g90=8.0 + 14.0)
     await trava._ao_receber_scan(Evento(topico="lidar.scan", dados={"raios_cm": perto}))
     assert paradas == [1]
     assert trava.sentido_em_curso is None
