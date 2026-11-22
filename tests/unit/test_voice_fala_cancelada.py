@@ -127,6 +127,7 @@ def sintese_com_som_falso(monkeypatch):
 
     s = sintese.Sintetizador.__new__(sintese.Sintetizador)
     s._trava_fala = asyncio.Lock()
+    s._trava_sintese = threading.Lock()
     s.falando = False
     s.fim_ultima_fala = float("-inf")
     s._indice_dispositivo_saida = None
