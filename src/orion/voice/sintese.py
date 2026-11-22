@@ -231,10 +231,24 @@ class Sintetizador:
             audio = _timbre.aquecer(audio, taxa)
         return audio, taxa
 
+    def calar(self) -> None:
+        """Corta a fala que está saindo AGORA (2026-11-22, pedido do dono).
+
+        O "para" parava as rodas e a aula, e o robô seguia falando até o fim:
+        `interromper_fala` existia e ninguém a chamava. Só levanta a bandeira
+        da fala atual; a própria thread dela aborta o stream em até
+        BLOCO_REPRODUCAO_S (D12/D13). A fala seguinte na fila ("Parado.") sai
+        normalmente. Sem fala em andamento, não faz nada.
+        """
+        atual = getattr(self, "_cancelar_fala_atual", None)
+        if atual is not None:
+            atual.set()
+
     async def falar(self, texto: str) -> None:
-        #: Pedido de cancelamento vindo do laco asyncio (2026-11-10, C6-03).
-        #: A thread olha antes de tocar e a cada BLOCO_REPRODUCAO_S tocando
-        #: (`_tocar_cancelavel`); ninguem de fora mexe no stream.
+        #: Pedido de cancelamento vindo do laco asyncio (2026-11-10, C6-03)
+        #: ou do `calar()`. A thread olha antes de tocar e a cada
+        #: BLOCO_REPRODUCAO_S tocando (`_tocar_cancelavel`); ninguem de fora
+        #: mexe no stream.
         cancelada = threading.Event()
 
         def _sintetizar_e_reproduzir() -> None:
@@ -283,6 +297,9 @@ class Sintetizador:
         # nos recursos nativos. Ver `_trava_fala`.
         async with self._trava_fala:
             self.falando = True
+            # Só a fala que TEM a trava é a "atual" do `calar()`: as que
+            # esperam na fila não são cortadas.
+            self._cancelar_fala_atual = cancelada
             tarefa = asyncio.ensure_future(asyncio.to_thread(_sintetizar_e_reproduzir))
             try:
                 # shield: cancelar `falar` NAO cancela a espera da thread.
@@ -309,6 +326,7 @@ class Sintetizador:
                     logger.warning("fala cancelada terminou com erro: %r", tarefa.exception())
                 raise
             finally:
+                self._cancelar_fala_atual = None
                 self.falando = False
                 self.fim_ultima_fala = time.monotonic()
 

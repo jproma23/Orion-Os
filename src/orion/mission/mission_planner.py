@@ -708,6 +708,13 @@ class MissionPlanner:
             # que nao obedecer, porque parece que ele ignorou. As rodas
             # primeiro: a aula pode esperar alguns milissegundos, o corpo nao.
             resposta = await self._executar_comando("STOP", RESPOSTA_PARAR)
+            # e CALA (2026-11-22): ele parava as rodas e seguia falando a
+            # resposta inteira - `interromper_fala` existia e ninguém chamava.
+            if (calar := getattr(self, "_calar", None)) is not None:
+                try:
+                    calar()
+                except Exception:
+                    logger.warning("falha ao calar a fala no 'para'", exc_info=True)
             if self._professor is not None:
                 await self._professor.parar()
             # e a musica/o desenho, pelo mesmo motivo da aula (2026-11-17):
@@ -1649,6 +1656,10 @@ class MissionPlanner:
     def registrar_lugares(self, lugares) -> None:
         """Onde estou, pelo que a camera ve (orion/mission/lugares.py, 19/11)."""
         self._lugares = lugares
+
+    def registrar_calar(self, calar) -> None:
+        """`calar()` corta a fala em andamento (VoiceCore.calar). Usado pelo "para"."""
+        self._calar = calar
 
     def registrar_ultimo_movimento(self, ler) -> None:
         """`ler()` -> o ultimo movimento conferido (CorpoAgora.ultimo_conferido)."""

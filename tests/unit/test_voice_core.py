@@ -928,3 +928,36 @@ def test_pedido_com_o_nome_no_fim_nao_vira_so_chamado(janela, esperado):
         gravar_audio=_gravar_audio_falso,
     )
     assert voice._comando_na_janela(janela) == esperado
+
+
+# ---------------------------------------------------------------------------
+# VoiceCore.calar (2026-11-22): o "para" corta a fala - mas só com som no ar,
+# senão o "para" FALADO descartaria o próprio "Parado." (o planner roda
+# dentro da geração da resposta).
+# ---------------------------------------------------------------------------
+
+
+class SintetizadorQueCala(SintetizadorFalso):
+    def __init__(self, falando: bool) -> None:
+        super().__init__()
+        self.falando = falando
+        self.caladas = 0
+
+    def calar(self) -> None:
+        self.caladas += 1
+
+
+@pytest.mark.parametrize("falando, cortou", [(True, True), (False, False)])
+def test_calar_so_corta_com_som_no_ar(falando, cortou):
+    sint = SintetizadorQueCala(falando)
+    voice = VoiceCore(
+        EventBus(),
+        indice_microfone=0,
+        transcritor=TranscritorFalso([]),
+        sintetizador=sint,
+        processar_comando=None,
+        gravar_audio=_gravar_audio_falso,
+    )
+    voice.calar()
+    assert (sint.caladas == 1) is cortou
+    assert voice._interromper_fala.is_set() is cortou

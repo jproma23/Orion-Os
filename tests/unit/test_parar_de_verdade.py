@@ -885,3 +885,21 @@ async def test_parado_nao_vai_ao_extrator():
     planner._extrator = _ExtratorEspiao()
     assert await planner.processar("Fofao, para!") == mp.RESPOSTA_PARAR
     assert planner._extrator.turnos == []
+
+
+@pytest.mark.asyncio
+async def test_para_tambem_cala_a_fala():
+    """2026-11-22, medido no robô: o "para" pelo chat parou as rodas e ele
+    seguiu falando a explicação inteira - ninguém chamava o corte da fala."""
+    memoria = _MemoriaContada()
+    caladas = []
+
+    async def hw(comando, parametros=None):
+        pass
+
+    planner = mp.MissionPlanner(
+        _IaQueNaoDeviaSerChamada(), enviar_comando_hardware=hw, memory_client=memoria
+    )
+    planner.registrar_calar(lambda: caladas.append(1))
+    assert await planner.processar("para") == mp.RESPOSTA_PARAR
+    assert caladas == [1]

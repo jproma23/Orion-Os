@@ -215,3 +215,44 @@ async def test_cancelar_durante_a_sintese_nem_comeca_a_tocar(sintese_com_som_fal
         await tarefa
     await asyncio.sleep(0.4)  # tempo de sobra para a thread velha tocar
     assert som.pico == 0, "a frase cancelada na sintese nao pode ir ao alto-falante"
+
+
+# ---------------------------------------------------------------------------
+# O "PARA" CALA (2026-11-22). Medido no robô às 07:27:54: o "para" pelo chat
+# parou as rodas e o robô seguiu falando a explicação inteira - o
+# `interromper_fala` existia e ninguém chamava. `calar()` corta a fala que
+# está saindo, pela mesma bandeira do D12 (só a thread dela mexe no stream).
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_calar_corta_a_fala_em_andamento_sem_erro(sintese_com_som_falso):
+    s, som = sintese_com_som_falso
+    fala = asyncio.create_task(s.falar("O meu LiDAR é do tipo tempo de voo..."))
+    await asyncio.sleep(0.12)  # já tocando
+    inicio = time.monotonic()
+    s.calar()
+    await fala  # termina NORMALMENTE: calar não é erro
+    assert time.monotonic() - inicio < 0.15, "calar tem que cortar em até um bloco"
+    assert som.streams[0].abortado
+    assert s.falando is False
+
+
+@pytest.mark.asyncio
+async def test_calar_nao_corta_a_fala_que_espera_na_fila(sintese_com_som_falso):
+    """O "Parado." espera a fala longa soltar a trava e tem que sair inteiro."""
+    s, som = sintese_com_som_falso
+    longa = asyncio.create_task(s.falar("explicação longa"))
+    await asyncio.sleep(0.12)
+    parado = asyncio.create_task(s.falar("Parado."))
+    await asyncio.sleep(0)
+    s.calar()
+    await longa
+    await parado
+    assert som.streams[0].abortado
+    assert not som.streams[1].abortado, "o 'Parado.' foi cortado junto"
+
+
+def test_calar_sem_fala_nao_faz_nada(sintese_com_som_falso):
+    s, _som = sintese_com_som_falso
+    s.calar()  # não pode levantar

@@ -958,6 +958,10 @@ async def principal() -> None:
             disparar(voz.falar(resposta), "falar_resposta_do_chat")
         return resposta
 
+    # O "para" cala a fala (2026-11-22): antes ele parava as rodas e seguia
+    # falando. Aqui porque `voz` só existe a esta altura.
+    planner.registrar_calar(voz.calar)
+
     PonteConversa(atender_texto, comm).registrar(bus)
     logger.info("Chat por texto ativo (webui -> mission.conversa)")
 

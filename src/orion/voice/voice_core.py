@@ -922,6 +922,26 @@ class VoiceCore:
         """
         self._interromper_fala.set()
 
+    def calar(self) -> None:
+        """O "para": descarta as frases que faltam E corta a que está saindo.
+
+        Ligado ao "para" do planner em 2026-11-22. Até ali o robô parava as
+        rodas e seguia falando a resposta inteira (`interromper_fala` existia
+        e ninguém chamava).
+
+        SÓ COM SOM NO AR. O "para" falado roda o planner DENTRO da geração da
+        própria resposta ("Parado."): interromper ali descartaria o "Parado."
+        e ele ficaria mudo. Pela voz ele está surdo enquanto fala, então o
+        "para" falado chega com ele calado e aqui não faz nada; pelo chat, no
+        meio de uma fala, há som no ar e ele corta.
+        """
+        if not getattr(self._sintetizador, "falando", False):
+            return
+        self.interromper_fala()
+        calar_som = getattr(self._sintetizador, "calar", None)
+        if calar_som is not None:
+            calar_som()
+
     async def _responder_falando_por_frases(self, texto_comando: str) -> None:
         """Fala a resposta conforme ela e gerada (T5.a, 2026-07-30).
 
