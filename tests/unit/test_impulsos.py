@@ -100,7 +100,7 @@ def test_silencio_que_passa_da_meia_noite():
 
 def test_frente_fechada_olha_em_volta_em_vez_de_explorar():
     imp, relogio = _impulsos()
-    r = _retrato(frente=20.0)
+    r = _retrato(frente=10.0)  # < 13: o limite do corpo (22/11)
     _, estado = _passar(imp, relogio, r, SEGUNDOS_ATE_SOLIDAO_MAXIMA)
     acao, _ = imp.acao_interna(r, estado, ACOES)
     assert acao == "olhar_em_volta"
