@@ -833,6 +833,9 @@ async def principal() -> None:
     # CHEGOU PERTO de alguem (2026-11-17): e la, no Notebook, que ele fala -
     # chegar e ficar mudo seria so um robo parado na frente da pessoa.
     event_bus.subscribe("navigation.chegou_perto", _repassar_ao_notebook)
+    # PERDEU QUEM SEGUIA (2026-11-22): sem este repasse o "me siga" desistia
+    # calado - so a memoria e a webui do Pi ouviam. Quem fala e o Notebook.
+    event_bus.subscribe("navigation.target_lost", _repassar_ao_notebook)
 
     # AUTOCURA (2026-11-17, dono: "vamos fazer auto cura", "quero lhe dar
     # poderes sobre seus sistemas", "um modulo tipo MPU6050 ele reconhecer e

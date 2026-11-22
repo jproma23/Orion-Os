@@ -56,6 +56,7 @@ from orion.kernel.config import ConfigurationManager  # noqa: E402
 from orion.kernel.event_bus import EventBus  # noqa: E402
 from orion.mission.ai_manager import AiManager  # noqa: E402
 from orion.mission.alivio_carga import AlivioCarga  # noqa: E402
+from orion.mission.aviso_seguir import ligar_aviso_seguir  # noqa: E402
 from orion.mission.conselheiro_comportamento import ConselheiroComportamento  # noqa: E402
 from orion.mission.corpo_agora import CorpoAgora  # noqa: E402
 from orion.mission.conselho_protocolo import (  # noqa: E402
@@ -960,6 +961,8 @@ async def principal() -> None:
 
     PonteConversa(atender_texto, comm).registrar(bus)
     logger.info("Chat por texto ativo (webui -> mission.conversa)")
+    # O "me siga" que desiste avisa (2026-11-22): o Pi repassa o target_lost.
+    ligar_aviso_seguir(bus, voz.falar)
 
     tarefa_saude = asyncio.create_task(reportar_saude_ao_pi())
 
