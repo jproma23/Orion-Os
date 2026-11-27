@@ -1020,3 +1020,28 @@ async def test_me_siga_sem_o_nome_vira_comando():
 async def test_frase_qualquer_sem_o_nome_continua_ignorada():
     assert await _ciclo_sem_nome("me siga ate a cozinha", ("me siga", "para")) == []
     assert await _ciclo_sem_nome("Bora!", ("me siga", "para")) == []
+
+
+def test_janela_curta_demais_nao_segura_a_sessao_girando():
+    """Fonte que devolve um pedaco minusculo (falha, reconexao) somava quase
+    nada nos 40 s: com 10 amostras eram ~64 mil voltas, cada uma chamando o
+    Whisper (achado na suite de 26/11, test_sem_vad_continua_em_janela_fixa
+    levando 10 s). Uma janela soma no minimo SILENCIO_MINIMO_POR_JANELA_S."""
+    import numpy as np
+
+    from orion.voice import voice_core as vc
+
+    voice = VoiceCore(
+        EventBus(),
+        indice_microfone=0,
+        transcritor=TranscritorFalso([]),
+        sintetizador=SintetizadorFalso(),
+        processar_comando=None,
+        gravar_audio=_gravar_audio_falso,
+        duracao_comando_s=5.0,
+    )
+    minimo = getattr(vc, "SILENCIO_MINIMO_POR_JANELA_S", 0.0)
+    assert minimo >= 0.5
+    assert voice._duracao_do_silencio(np.zeros(10, dtype="float32")) == pytest.approx(minimo)
+    # 40 s de sessao fecham em no maximo 80 voltas
+    assert 40.0 / voice._duracao_do_silencio(np.zeros(10, dtype="float32")) <= 80

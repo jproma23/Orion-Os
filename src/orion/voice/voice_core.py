@@ -60,6 +60,12 @@ PAUSA_COM_AUDIO_EM_FALHA_S = 2.0
 #: contam como silencio na sessao (D18, 2026-11-21). Acima disso a sessao
 #: volta a contar, para TV ou falatorio nao a segurarem aberta para sempre.
 MAL_OUVIDAS_SEGUIDAS_MAX = 3
+#: O MINIMO que uma janela sem fala soma nos 40 s da sessao (2026-11-26).
+#: Uma janela real nunca e menor (o fim de frase espera 0,6 s de silencio),
+#: mas uma fonte que devolve um pedaco minusculo - falha, reconexao - somava
+#: quase nada: com 10 amostras eram ~64 mil voltas, cada uma chamando o
+#: Whisper. Com 0,5 s a sessao fecha em no maximo 80.
+SILENCIO_MINIMO_POR_JANELA_S = 0.5
 
 
 class VoiceCore:
@@ -779,7 +785,7 @@ class VoiceCore:
         sem tamanho (dubles, janela fixa antiga) vale a janela inteira.
         """
         try:
-            return len(audio) / TAXA_AUDIO
+            return max(len(audio) / TAXA_AUDIO, SILENCIO_MINIMO_POR_JANELA_S)
         except TypeError:
             return self._duracao_comando_s
 
