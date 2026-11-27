@@ -33,8 +33,13 @@ GIRO_DURA_S = 0.4
 class CorpoQueGira:
     """Imita o firmware: TURN com obstaculo na frente gira SEM EXECUTING_MISSION."""
 
-    def __init__(self, cenario, roda_trava_no_giro: bool = False) -> None:
+    def __init__(
+        self, cenario, roda_trava_no_giro: bool = False, estado_girando: str = "OBSTACLE_DETECTED",
+        atraso_status_s: float = 0.0,
+    ) -> None:
         self.cenario = cenario
+        self.estado_girando = estado_girando
+        self.atraso_status_s = atraso_status_s
         self.girando = False
         self.roda_trava = roda_trava_no_giro
         #: (comando, girando_naquele_instante) de cada comando de movimento
@@ -55,12 +60,15 @@ class CorpoQueGira:
 
     async def _girar(self) -> None:
         self.girando = True
-        await _telemetria(self.cenario, estado="OBSTACLE_DETECTED", em_movimento=True)
-        await asyncio.sleep(GIRO_DURA_S)
+        # o aviso do corpo chega DEPOIS do ACK: ate la o Pi tem o estado velho
+        await asyncio.sleep(self.atraso_status_s)
+        await _telemetria(self.cenario, estado=self.estado_girando, em_movimento=True)
+        await asyncio.sleep(GIRO_DURA_S - self.atraso_status_s)
         self.girando = False
+        parado = "IDLE" if self.estado_girando == "EXECUTING_MISSION" else self.estado_girando
         await _telemetria(
             self.cenario,
-            estado="OBSTACLE_DETECTED",
+            estado=parado,
             em_movimento=False,
             roda_travada=self.roda_trava,
         )
@@ -150,3 +158,19 @@ async def test_de_volta_ao_autonomo_o_desvio_funciona(cenario):
 
     assert completou is True
     assert [c for c, _ in corpo.linha_do_tempo] == ["TURN_RIGHT", "MOVE_DISTANCE", "TURN_LEFT"]
+
+
+@pytest.mark.asyncio
+async def test_desvio_espera_o_giro_mesmo_com_o_aviso_do_corpo_atrasado(cenario):
+    """O CAMINHO DO FIRMWARE DE HOJE (corrigido em 26/11, depois de ler o
+    safety_manager.h): ele nao para mais por obstaculo, entao o giro PASSA a
+    EXECUTING_MISSION - mas o aviso chega DEPOIS do ACK. Ate la o Pi tem o
+    IDLE velho e a espera pelo estado voltava na hora (o caso de 01/11 17:31,
+    "dois giros no mesmo segundo")."""
+    await _telemetria(cenario, estado="IDLE", em_movimento=False)
+    corpo = CorpoQueGira(cenario, estado_girando="EXECUTING_MISSION", atraso_status_s=0.05)
+
+    await asyncio.wait_for(cenario.nav.desviar(lado="DIREITA", mm=400.0), timeout=15.0)
+
+    avancos = [girando for comando, girando in corpo.linha_do_tempo if comando == "MOVE_DISTANCE"]
+    assert avancos == [False], f"andou com o robo ainda girando: {corpo.linha_do_tempo}"

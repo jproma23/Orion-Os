@@ -352,9 +352,9 @@ class NavigationCore:
         self._estado_hardware = "IDLE"
         #: OS MOTORES ESTAO GIRANDO? (`em_movimento` da telemetria, 2026-11-26).
         #: None = o corpo nunca disse. E o sinal que o proprio firmware usa para
-        #: voltar a IDLE. O `estado` NAO serve para "o giro acabou": com
-        #: obstaculo na frente um TURN fica em OBSTACLE_DETECTED de proposito
-        #: (command_executor.h), e a espera voltava na hora - ver `desviar`.
+        #: voltar a IDLE. O `estado` NAO serve para "o giro acabou": o aviso
+        #: de EXECUTING_MISSION chega DEPOIS do ACK, e ate la o Pi tem o IDLE
+        #: velho - a espera voltava na hora (ver `desviar`).
         self._em_movimento: bool | None = None
         #: Quem esta no volante (`behavior.modo_controle` do maestro). Em
         #: "manual" a manobra autonoma (DESVIAR) nao roda - ver `desviar`.
@@ -763,10 +763,12 @@ class NavigationCore:
         muito curto pode acabar antes de ser visto, e tudo bem), depois que
         ele volte.
 
-        PELOS MOTORES QUANDO O CORPO DIZ (2026-11-26). Com obstaculo na frente
-        o firmware gira SEM passar a EXECUTING_MISSION, e as duas esperas pelo
-        estado voltavam com o robo ainda girando - no desvio, o MOVE_DISTANCE
-        seguinte saia por cima do giro e virava 40 cm PARA A FRENTE (22/11).
+        PELOS MOTORES QUANDO O CORPO DIZ (2026-11-26). O aviso de
+        EXECUTING_MISSION chega depois do ACK, e um estado que nao e
+        EXECUTING_MISSION (o command_executor.h deixa o TURN fora dele quando
+        ha parada ativa) faz a espera voltar na hora. No desvio, o
+        MOVE_DISTANCE seguinte saia por cima do giro e virava 40 cm PARA A
+        FRENTE (22/11).
         `em_movimento` e o que o firmware usa para voltar a IDLE; sem ele
         (corpo que nunca o mandou) vale a espera antiga, pelo estado.
         """
@@ -1438,8 +1440,9 @@ class NavigationCore:
             return await self._fim_do_desvio(lado, mm, False, "modo manual")
 
         # CADA PASSO CONFERE O ANTERIOR (2026-11-26). O trecho reto so faz
-        # sentido DEPOIS do giro: mandado com o robo ainda girando, o firmware
-        # troca o giro pelo avanco, e giro que falhou (roda travada) deixa o
+        # sentido DEPOIS do giro: mandado com o robo ainda girando (a espera
+        # antiga, pelo estado, voltava antes do aviso do corpo chegar), o
+        # firmware troca o giro pelo avanco, e giro que falhou (roda travada) deixa o
         # robo de frente para o que ele desviava. Nos dois casos os 40 cm
         # saiam PARA A FRENTE (22/11).
         self._roda_travada = False
