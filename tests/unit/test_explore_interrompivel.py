@@ -135,6 +135,8 @@ async def test_espera_o_movimento_comecar_antes_de_esperar_ocioso(monkeypatch):
 
     class Corpo:
         _estado_hardware = "IDLE"
+        # corpo que nao manda `em_movimento`: vale a espera pelo estado (26/11)
+        _em_movimento = None
         esperou_ocioso_com = None
 
         async def _aguardar_ocioso(self):

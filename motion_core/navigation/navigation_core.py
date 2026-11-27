@@ -350,6 +350,15 @@ class NavigationCore:
         self._ultima_deteccao_follow_s: float = 0.0
         self._scan_pendente: asyncio.Future[list[dict[str, Any]]] | None = None
         self._estado_hardware = "IDLE"
+        #: OS MOTORES ESTAO GIRANDO? (`em_movimento` da telemetria, 2026-11-26).
+        #: None = o corpo nunca disse. E o sinal que o proprio firmware usa para
+        #: voltar a IDLE. O `estado` NAO serve para "o giro acabou": com
+        #: obstaculo na frente um TURN fica em OBSTACLE_DETECTED de proposito
+        #: (command_executor.h), e a espera voltava na hora - ver `desviar`.
+        self._em_movimento: bool | None = None
+        #: Quem esta no volante (`behavior.modo_controle` do maestro). Em
+        #: "manual" a manobra autonoma (DESVIAR) nao roda - ver `desviar`.
+        self._modo_controle = "autonomo"
         #: Aviso do firmware de que a protecao de RODA TRAVADA cortou o ultimo
         #: movimento (encoder sem pulso por TEMPO_RODA_TRAVADA_MS). Zerado a
         #: cada MOVE_DISTANCE mandado; so a telemetria posterior o liga.
@@ -383,6 +392,7 @@ class NavigationCore:
         event_bus.subscribe("motion.cabeca_posicao", self._ao_mover_cabeca_follow)
         event_bus.subscribe("motion.scan_complete", self._ao_completar_scan)
         event_bus.subscribe("motion.status", self._ao_atualizar_estado_hardware)
+        event_bus.subscribe("behavior.modo_controle", self._ao_mudar_modo_controle)
         event_bus.subscribe("lidar.scan", self._ao_atualizar_lidar)
         event_bus.subscribe("lidar.error", self._ao_falhar_lidar)
 
@@ -474,6 +484,8 @@ class NavigationCore:
         estado = payload.get("estado")
         if estado:
             self._estado_hardware = estado
+        if "em_movimento" in payload:
+            self._em_movimento = bool(payload["em_movimento"])
 
         # RODA TRAVADA CHEGAVA E NINGUEM LIA (2026-11-21, D14). O firmware
         # publica `roda_travada` em todo pacote desde a protecao de 1,5 s, e o
@@ -737,6 +749,11 @@ class NavigationCore:
         if estado:
             self._estado_hardware = estado
 
+    async def _ao_mudar_modo_controle(self, evento: Evento) -> None:
+        modo = (evento.dados or {}).get("modo")
+        if modo:
+            self._modo_controle = str(modo)
+
     async def _aguardar_movimento_terminar(self) -> bool:
         """Espera o movimento recem-mandado COMECAR e depois TERMINAR.
 
@@ -745,12 +762,39 @@ class NavigationCore:
         estado sair de IDLE (ate ESPERA_INICIO_MOVIMENTO_S - um giro ou avanco
         muito curto pode acabar antes de ser visto, e tudo bem), depois que
         ele volte.
+
+        PELOS MOTORES QUANDO O CORPO DIZ (2026-11-26). Com obstaculo na frente
+        o firmware gira SEM passar a EXECUTING_MISSION, e as duas esperas pelo
+        estado voltavam com o robo ainda girando - no desvio, o MOVE_DISTANCE
+        seguinte saia por cima do giro e virava 40 cm PARA A FRENTE (22/11).
+        `em_movimento` e o que o firmware usa para voltar a IDLE; sem ele
+        (corpo que nunca o mandou) vale a espera antiga, pelo estado.
         """
+        if self._em_movimento is None:
+            esperado = 0.0
+            while (
+                self._estado_hardware != "EXECUTING_MISSION"
+                and esperado < ESPERA_INICIO_MOVIMENTO_S
+            ):
+                await asyncio.sleep(INTERVALO_CHECAGEM_OCIOSO_S)
+                esperado += INTERVALO_CHECAGEM_OCIOSO_S
+            return await self._aguardar_ocioso()
+
         esperado = 0.0
-        while self._estado_hardware != "EXECUTING_MISSION" and esperado < ESPERA_INICIO_MOVIMENTO_S:
+        while not self._em_movimento and esperado < ESPERA_INICIO_MOVIMENTO_S:
             await asyncio.sleep(INTERVALO_CHECAGEM_OCIOSO_S)
             esperado += INTERVALO_CHECAGEM_OCIOSO_S
-        return await self._aguardar_ocioso()
+        esperado = 0.0
+        while self._em_movimento and esperado < TIMEOUT_AGUARDAR_OCIOSO_S:
+            await asyncio.sleep(INTERVALO_CHECAGEM_OCIOSO_S)
+            esperado += INTERVALO_CHECAGEM_OCIOSO_S
+        if self._em_movimento:
+            logger.warning(
+                "corpo ainda em movimento apos %.1fs - prosseguindo mesmo assim",
+                TIMEOUT_AGUARDAR_OCIOSO_S,
+            )
+            return False
+        return True
 
     async def _aguardar_ocioso(self) -> bool:
         """Espera o Hardware Core sair de EXECUTING_MISSION antes de mandar
@@ -1382,11 +1426,42 @@ class NavigationCore:
         if lado not in SENTIDOS_DE_GIRO:
             raise ErroNavegacao(f"lado de desvio desconhecido: {lado!r}")
         volta = "DIREITA" if lado == "ESQUERDA" else "ESQUERDA"
+
+        # O VOLANTE E DO OPERADOR NO MANUAL (2026-11-26). A camera do chao
+        # pede o desvio direto aqui, por fora do maestro - e o PARAR humano
+        # poe o maestro em MANUAL. Em 22/11 18:44 o desvio saiu assim,
+        # depois de varios PARAR do dono.
+        if self._modo_controle == "manual":
+            logger.warning(
+                "desvio pela %s NAO feito: modo manual, o volante e do operador", lado.lower()
+            )
+            return await self._fim_do_desvio(lado, mm, False, "modo manual")
+
+        # CADA PASSO CONFERE O ANTERIOR (2026-11-26). O trecho reto so faz
+        # sentido DEPOIS do giro: mandado com o robo ainda girando, o firmware
+        # troca o giro pelo avanco, e giro que falhou (roda travada) deixa o
+        # robo de frente para o que ele desviava. Nos dois casos os 40 cm
+        # saiam PARA A FRENTE (22/11).
+        self._roda_travada = False
         await self.girar(90.0, lado)
+        desfecho = self._desfecho_movimento(await self._aguardar_movimento_terminar())
+        if desfecho["resultado"] != "funcionou":
+            logger.warning(
+                "desvio pela %s: o giro nao se completou (%s) - nao ando o trecho reto",
+                lado.lower(), desfecho["motivo"],
+            )
+            await self._comm.send(DESTINO_HARDWARE, {"comando": "STOP"})
+            return await self._fim_do_desvio(lado, mm, False, f"giro: {desfecho['motivo']}")
+
         completou = await self.executar_goto(graus=0.0, distancia_cm=abs(mm) / 10.0)
         await self.girar(90.0, volta)
+        await self._aguardar_movimento_terminar()
+        return await self._fim_do_desvio(lado, mm, completou, "" if completou else "trecho reto")
+
+    async def _fim_do_desvio(self, lado: str, mm: float, completou: bool, motivo: str) -> bool:
         await self._event_bus.publish(
-            "navigation.desvio", {"lado": lado, "mm": abs(mm), "completou": completou}
+            "navigation.desvio",
+            {"lado": lado, "mm": abs(mm), "completou": completou, "motivo": motivo},
         )
         return completou
 
