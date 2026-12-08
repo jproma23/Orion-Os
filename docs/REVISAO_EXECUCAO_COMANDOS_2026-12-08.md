@@ -286,6 +286,88 @@ justamente por causa disso.
 
 ---
 
+## 7B. Voz e visão: o que a leitura mostrou
+
+Pedido do dono para continuar a revisão. Li `src/orion/voice/voice_core.py`
+(1038 linhas), `transcricao.py`, `src/orion/vision/pan_tilt.py`,
+`vision_core.py`, `modulo.py` e `obstaculo_chao.py`. **Diferente do §4, não
+achei nenhum bug NOVO e confirmado aqui** — o que apareceu foi mecanismo já
+corrigido no passado (e presente no código de hoje) e um ponto que amplia o
+alcance do bug do §4.2.
+
+### 7B.1 — Voz: as camadas que decidem se uma fala vira comando
+
+Antes de qualquer fala chegar ao catálogo de ações, ela passa por
+`VoiceCore._motivo_para_descartar()` (`voice_core.py:861`), que filtra:
+
+- **vazio** — transcrição em branco (achado 20/09: ia para a IA e o Gemini
+  recusava com 400, porque não aceita turno de usuário vazio);
+- **alucinação** — o Whisper repetindo um trecho em laço (`_parece_alucinacao`,
+  linha 772) — a versão atual ancora em QUALQUER posição da frase, não só no
+  começo (bug antigo: 27 laços no log, só 6 eram pegos);
+- **eco** — a própria fala do robô voltando pelo microfone
+  (`_eh_eco_da_propria_fala`, linha 830), por sobreposição de palavras
+  (≥70%), não igualdade de texto.
+
+Essas três camadas são bem documentadas, testadas e **já corrigidas no
+passado** (cada uma tem a data e o log do achado real no comentário). Não
+encontrei indício de que alguma esteja descartando comando válido hoje — mas
+também não testei ao vivo.
+
+**Único ponto a registrar:** a confiança do Whisper (`transcricao.py`,
+`LOG_PROB_THRESHOLD_PADRAO`) tem uma "folga pelo nome" — se a transcrição
+contém o nome do robô, um limiar MAIS BAIXO é aceito (`_folga_pelo_nome`,
+linha 130). Isso é ajuste fino de produção (14/11), não bug — mas é um
+limiar numérico que decide se uma fala real é ouvida ou jogada fora
+silenciosamente como "descartado por confiança". Se o robô voltar a "não
+responder" sem travar, **este é o primeiro lugar a medir** (quantas
+descartadas por confiança no log), antes de suspeitar de outra coisa — é
+exatamente o padrão que o `21/11` already mostrou (D18).
+
+### 7B.2 — Visão: a cabeça (pan/tilt) já tem dono único, de verdade
+
+O problema histórico "dois donos" (visão mandava `SET_PAN_TILT` direto,
+por fora de qualquer árbitro) **está resolvido na base atual**, e não só na
+intenção:
+
+- `vision_core.py` publica um evento LOCAL `motion.pan_tilt` (para o avatar
+  espelhar a cabeça na tela);
+- `src/orion/vision/modulo.py:350` (`_mover_servos`) é quem de fato manda ao
+  Pi — e manda como **pedido** (`motion.cabeca_pedido`, com
+  `origem: "visao"`), não como comando direto. Tem limitador de taxa (máx.
+  1 a cada 150 ms) e só manda se o ângulo mudou ≥1 grau;
+- Do lado do Pi, `dono_cabeca.py` decide aceitar ou recusar por prioridade
+  (visão = 50, abaixo do operador/conversa/varredura) e posse (4 s depois do
+  último pedido aceito);
+- `pan_tilt.py: CalculadoraPanTilt.sincronizar()` corrige a posição ASSUMIDA
+  quando outro dono moveu a cabeça — sem isso, a correção partiria de uma
+  base errada e a cabeça "pularia" (bug real de 29/07, descrito no próprio
+  código).
+
+**Isto é uma arquitetura corrigida, não uma suspeita.** Pelo código, hoje só
+existe um caminho até o servo, com um árbitro no meio. Não testei no robô,
+mas não há mais o atalho direto que causava o problema original.
+
+### 7B.3 — O obstáculo do CHÃO (câmera) alimenta o MESMO bug do §4.2
+
+`src/orion/vision/obstaculo_chao.py`: quando a câmera vê algo baixo demais
+para o LiDAR (a 45 cm) e a IA decide "parar", o código manda
+`{"acao": "DESVIAR", "lado": ..., "mm": ...}` para `comandar_navegacao`
+(linha ~277) — que é exatamente a função `_desviar()` do §4.2, a mesma que
+usa `_aguardar_movimento_terminar()`. **Ou seja: o bug do ACK-não-é-fim-do-movimento
+não é só do EXPLORE autônomo — também afeta todo desvio disparado pela
+câmera do chão durante uma caminhada pedida por voz.** Isso não é um bug
+novo, é o mesmo do §4.2 com mais um gatilho confirmado que passa por ele.
+
+O próprio comentário do arquivo já registra um risco conhecido e não
+testado: o lado do desvio ("DIREITA"/"ESQUERDA") é o lado **na imagem**, que
+pode não ser o lado do robô se a cabeça estiver virada (pan ≠ 0) no
+instante da decisão — o código loga o pan para permitir conferir isso depois,
+mas não corrige automaticamente. Fica registrado como risco de leitura, não
+como defeito confirmado.
+
+---
+
 ## 8. Tabela-resumo
 
 | # | O que | Onde no código | No robô hoje (36876cc) | Conserto existe? |
@@ -294,6 +376,8 @@ justamente por causa disso.
 | 4.2 | Comando seguinte sai por cima de giro em curso (desvio + EXPLORE) | `command_executor.h:155` + `navigation_core.py` (antiga `_aguardar_movimento_terminar`) | **Presente** | Sim, `desviar-seguro` 0eb3b07 — NÃO implantado |
 | 5 | Ações falada em sequência não esperam telemetria, só ACK | `mission_planner.py:1485` | Hipótese, não medida | Não existe ainda |
 | 3.3 | "Dois donos" do pan/tilt | `dono_cabeca.py` | **Já resolvido e deployado?** ver nota | — |
+| 7B.1 | Confiança do Whisper descarta fala real silenciosamente | `transcricao.py` (`LOG_PROB_THRESHOLD_PADRAO`) | Mecanismo já ajustado; sem indício de regressão | — (medir no log se "não responde" voltar) |
+| 7B.3 | Desvio por obstáculo do chão usa o mesmo caminho do §4.2 | `obstaculo_chao.py` → `_desviar()` | **Presente** (mesmo bug do 4.2, outro gatilho) | Mesmo de 4.2 — NÃO implantado |
 
 **Nota sobre 3.3:** o `dono_cabeca.py` e sua ligação em `__main__.py` fazem
 parte da base de 22/11 (`volta-antes-coragem`), então, pelo código, já
