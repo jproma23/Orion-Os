@@ -357,3 +357,59 @@ async def test_bussola_que_chega_tarde_nao_gira_o_mapa(cenario):
             rumo_graus=180.0, rumo_valido=True,
         )
     assert cenario.posicoes[-1]["orientacao_graus"] == pytest.approx(90.0, abs=1.0)
+
+
+# ---------- bussola instavel (2026-11-29) ----------
+
+#: Medido no Atom PARADO em 2026-11-29 20:44 (uma leitura por segundo).
+RUMOS_REAIS_PARADO = [
+    205, 167, 167, 202, 228, 203, 191, 171, 173, 227, 207, 187, 166, 197, 229, 194, 185,
+    168, 178, 225, 207, 174, 171, 197, 219, 235, 188, 169, 172, 217, 229, 205, 177, 168,
+]
+
+
+async def _parado(cenario, rumos, passos=0):
+    for rumo in rumos:
+        await cenario.enviar_telemetria(
+            passos_esquerda=passos, passos_direita=passos,
+            rumo_graus=float(rumo), rumo_valido=True, em_movimento=False,
+        )
+
+
+@pytest.mark.asyncio
+async def test_bussola_oscilando_parada_deixa_de_mexer_na_orientacao(cenario):
+    await _parado(cenario, RUMOS_REAIS_PARADO)
+    finais = cenario.posicoes[-20:]
+    assert {p["orientacao_origem"] for p in finais} == {"encoder"}
+    assert len({p["orientacao_graus"] for p in finais}) == 1
+
+
+@pytest.mark.asyncio
+async def test_giro_a_mao_num_sentido_so_nao_derruba_a_bussola(cenario):
+    await _parado(cenario, [350] * 4 + [0, 15, 30, 45, 60, 75, 90] + [90] * 14)
+    assert {p["orientacao_origem"] for p in cenario.posicoes} == {"encoder+bussola"}
+
+
+@pytest.mark.asyncio
+async def test_ruido_pequeno_atravessando_o_norte_nao_derruba(cenario):
+    await _parado(cenario, [358, 1] * 15)
+    assert {p["orientacao_origem"] for p in cenario.posicoes} == {"encoder+bussola"}
+
+
+@pytest.mark.asyncio
+async def test_bussola_que_estabiliza_volta_sem_girar_o_mapa(cenario):
+    await _parado(cenario, RUMOS_REAIS_PARADO)
+    antes = cenario.posicoes[-1]["orientacao_graus"]
+    await _parado(cenario, [40] * 30)  # bem longe da orientacao congelada
+    assert cenario.posicoes[-1]["orientacao_origem"] == "encoder+bussola"
+    assert cenario.posicoes[-1]["orientacao_graus"] == pytest.approx(antes, abs=0.1)
+
+
+@pytest.mark.asyncio
+async def test_andando_mantem_o_veredito_e_usa_o_encoder(cenario):
+    await _parado(cenario, RUMOS_REAIS_PARADO)
+    antes = cenario.posicoes[-1]["orientacao_graus"]
+    for i in range(1, 21):
+        await _parado(cenario, [40], passos=i * 100)
+    assert cenario.posicoes[-1]["orientacao_origem"] == "encoder"
+    assert cenario.posicoes[-1]["orientacao_graus"] == pytest.approx(antes, abs=0.01)
