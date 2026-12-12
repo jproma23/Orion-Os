@@ -1359,3 +1359,27 @@ async def test_procurando_a_pessoa_ele_nao_gira_sozinho(cenario, _chegar_rapido)
     await asyncio.sleep(0.8)
     await cenario.bus.aguardar_fila_vazia()
     assert all(w == 0 for _, w in _cmd_vel(cenario))
+
+
+# --- SIGA-ME: A CABECA FICA NA PESSOA (2026-11-22 19:38) -------------------
+# Log do Pi: "cabeca: 'navegacao' assume (antes: 'visao')" no "me siga" - a
+# visao estava com a cabeca na pessoa, o follow mandou pan 0 (centro), ela
+# saiu do quadro e ele procurou 20 s ate desistir. Levantar a cabeca (tronco,
+# 08/11) continua; virar para o centro, nao.
+
+@pytest.mark.asyncio
+async def test_follow_levanta_a_cabeca_sem_tirar_o_pan_da_pessoa(cenario):
+    pedidos = []
+
+    async def gravar(evento):
+        pedidos.append(dict(evento.dados))
+
+    cenario.bus.subscribe("motion.pan_tilt", gravar)
+    await cenario.bus.publish("motion.cabeca_posicao", {"pan": 30.0, "tilt": 0.0})
+    await cenario.bus.aguardar_fila_vazia()
+    await cenario.nav.iniciar_follow()
+    await cenario.bus.aguardar_fila_vazia()
+    da_navegacao = [p for p in pedidos if p.get("origem") == "navegacao"]
+    assert da_navegacao, "o follow tem que levantar a cabeca"
+    assert da_navegacao[-1]["pan"] == pytest.approx(30.0)
+    assert da_navegacao[-1]["tilt"] == pytest.approx(nc_.FOLLOW_TILT_GRAUS)

@@ -60,6 +60,7 @@ def test_preserva_dtype():
 # ---------------------------------------------------------------------------
 
 import asyncio  # noqa: E402
+import threading  # noqa: E402
 
 from orion.voice.sintese import Sintetizador  # noqa: E402
 
@@ -74,6 +75,7 @@ def _sintetizador_sem_hardware() -> Sintetizador:
     """
     sintetizador = Sintetizador.__new__(Sintetizador)
     sintetizador._trava_fala = asyncio.Lock()
+    sintetizador._trava_sintese = threading.Lock()
     return sintetizador
 
 

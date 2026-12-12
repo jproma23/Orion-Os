@@ -192,6 +192,9 @@ async def _sessao(gravar_frase, detector, gravar_audio=None):
         gravar_frase=gravar_frase,
         silencio_fim_frase_s=0.6,
         maximo_frase_s=9.0,
+        # a sessao fecha com os DOIS silencios de 5 s do roteiro; o padrao do
+        # robo e 40 s (dono, 22/11) e nao e o que este teste mede
+        silencio_para_fechar_s=10.0,
     )
     await voz.ciclo_uma_vez()
     bus.parar()
