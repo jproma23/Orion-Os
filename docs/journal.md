@@ -9627,3 +9627,17 @@ Pedido do dono: *"vamos ver os bugs do chat e checar todos seus sistemas e verif
 **9. Curiosidade e companhia (pedido do dono: *"o robo tem q ter curiosidade e buscar companhia"*).** O `motion_core/behavior/impulsos.py` (solidão, curiosidade, proteção, corpo) existia desde 05/08 e **nunca foi chamado**: o próprio commit `4411a5b` dizia "AINDA NÃO ESTÁ LIGADO", e o log inteiro não tinha um único "impulso:". `683fbd8` + `4402c85`: o que ele sente entra no contexto da IA estratégica; com a IA calada, o impulso mais forte escolhe a ação (GOAP segue desligado, decisão do dono de 01/11); impulso novo **tédio** (parado 20 min → explorar); **`horario_silencio: [22, 7]`** no `orion.yaml` (de madrugada não procura ninguém). 11 testes novos (o módulo não tinha nenhum). Ao vivo às 09:32: "proteção: tem coisa na minha frente e eu não passo (obstáculo a 18 cm) [urgência 0,50, forte]". **Ainda não visto ao vivo:** a solidão chegando ao forte (15 min sem ninguém) e virando `explorar`.
 
 **10. "Ao encerrar a aula o face do robô sumiu."** O `tools/rosto.py` continuava rodando, mas a captura da tela (`scrot`) mostrava a área de trabalho do XFCE, com a janela "Atom" em `WM_STATE Iconic`. O SDL **minimiza uma janela de tela cheia quando ela perde o foco**, e o Firefox do quadro toma o foco; fechada a aula, ninguém a desminimizava (o código só redesenhava). `0c1c535`: `SDL_VIDEO_MINIMIZE_ON_FOCUS_LOSS=0` antes do `display.init`, e, sem aula aberta, o rosto escondido se traz de volta (`restore()` + `set_mode`, no máximo a cada 2 s). Provado: Firefox em kiosk por cima e fechado → janela `Normal`, tela cheia, com foco, e a captura mostra os olhos. O rosto foi reiniciado à mão com `setsid` (no boot ele sobe pelo autostart).
+
+## 2026-12-12
+
+Pedido do dono: *"estudar e recriar o melhor robô reaproveitando tudo que for relevante, verificar toda a estrutura e aplicar as correções"*. Sessão na nuvem (Claude Code web), **sem acesso ao robô**: só o repositório.
+
+**0. Conferência da estrutura.** Suíte unitária inteira num ambiente limpo: **1611 passando, 15 pulados**, depois de instalar `numpy`, `httpx` e `openai` (3 testes do conselheiro caem sem o `openai`, que só está no extra `mission`). `ruff`: 291 avisos, a maioria `E501`/`I001`, nenhum novo nesta sessão. Conclusão: a base está sã e **não há o que "recriar"**; o caminho é fechar os buracos abertos do ESTADO_ATUAL.
+
+**1. As experiências chegam à IA (item 2 do plano de 15/11).** O `RegistradorExperiencias` do Pi grava os desfechos (`avancar` falhou, `seguir_pessoa`, trecho concluído...), mas **só o FOLLOW lia**: o "avançar falhou" foi gravado 17x e nem a conversa nem a IA estratégica viram. Agora:
+- `grounding.bloco_experiencias`: agrupa as experiências recentes em até 6 lições contadas ("avancar: falhou (obstaculo a 18 cm) - 17x, a última em 2026-11-15 09:08") e pede para propor outro jeito antes de repetir o que falhou. Sem experiência, o bloco some.
+- Conversa (Notebook): `MissionPlanner._consultar_contexto` busca as 30 últimas pela `recall` que já atravessa o link (`memory.recall` na `PonteMemoria`); o `AiManager` repassa ao `montar_contexto`.
+- IA estratégica (Pi): `_contexto_para_ia` lê direto da `MemoryAPI` local.
+- 9 testes novos em `tests/unit/test_experiencias_contexto.py`.
+
+**Estado: em validação** — falta o teste no hardware: com o robô no ar, pedir para avançar contra a parede algumas vezes e conferir no log `contexto da IA:` (Pi) que o bloco "O QUE JÁ ME ACONTECEU" aparece, e que a conversa responde com a falha em vez de mandar avançar de novo.

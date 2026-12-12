@@ -60,7 +60,7 @@ Serviços no Pi: `systemctl --user` (`orion-motion`; `orion-mission` e `orion-ca
 | Item | Estado |
 |---|---|
 | **DV20 trava sem mandar quadros** | Aconteceu 14/11 17:40 → 15/11 ~08:50. Reset de USB não resolve; só o power cycle. Agora pelo menos é **detectado** (ERRO + autodiagnóstico). Causa não achada. |
-| A conversa não lê as experiências | o "avançar falhou" foi gravado 17x e a conversa nunca viu. **Próximo passo.** |
+| A conversa não lê as experiências | **em validação** (12/12): conversa e IA estratégica recebem o bloco "O QUE JÁ ME ACONTECEU"; falta conferir no robô |
 | Aviso **falado** quando um sentido cai | ainda não; precisa de regra de horário (não falar de madrugada) |
 | Voz da família | 0 vozes carregadas: nenhum código grava embedding de voz |
 | Mapa | `casa.pgm` de 14/11 com as mesmas 1741 células do de 31/10 (suspeita de SLAM recarregando mapa velho); falta nomear lugares ("vai pra cozinha") |
@@ -74,7 +74,7 @@ Serviços no Pi: `systemctl --user` (`orion-motion`; `orion-mission` e `orion-ca
 Direção: **"C puxando para B"**, iniciativa própria só em cima de sentido verificado.
 
 1. ~~Autodiagnóstico que conversa~~ — **feito** (`3b33201`, `6c15d62`).
-2. Ler as experiências antes de repetir o que falhou (na conversa e nas decisões).
+2. Ler as experiências antes de repetir o que falhou (na conversa e nas decisões) — **código pronto em 12/12, em validação no hardware**.
 3. Iniciativa com motivo: puxar assunto ou agir só por um fato observado.
 
 Fila de capacidades (14/11): estranho se identifica (nome → foto → cadastro → avisa o dono) · "me encontre" · tirar foto falado · nomear lugares no mapa · ronda noturna.

@@ -278,6 +278,10 @@ _PADRAO_DESISTIR_AULA = re.compile(
 #: venha - o modo grudento que "um turno" existia para impedir.
 _ESCOLHA_AULA_TIMEOUT_S = 120.0
 
+#: Quantas experiencias recentes (do banco do Pi) a conversa recebe. O grounding
+#: as agrupa em ate 6 licoes; 30 cobre um dia ruim sem pesar no link TCP.
+LIMITE_EXPERIENCIAS_NO_CONTEXTO = 30
+
 #: Como ele anuncia o nivel na frase de abertura.
 _ARTIGO_NIVEL = {
     "basico": "basica",
@@ -785,6 +789,18 @@ class MissionPlanner:
             ]
             if fichas := [f for f in fichas if f[0]]:
                 contexto["acervo"] = fichas
+
+        # AS EXPERIENCIAS VAO JUNTO (2026-12-12, plano de 15/11 item 2): o
+        # "avancar falhou" foi gravado 17x no Pi e a conversa nunca viu. Vem
+        # pela mesma `recall` que o resto da memoria usa; falhar so tira o bloco.
+        if self._memory_client is not None:
+            try:
+                if experiencias := await self._memory_client.recall(
+                    "experiencias", limite=LIMITE_EXPERIENCIAS_NO_CONTEXTO
+                ):
+                    contexto["experiencias"] = experiencias
+            except Exception:
+                logger.debug("falha ao ler as experiencias para o contexto", exc_info=True)
 
         if (ler_retrato := getattr(self, "_ler_retrato", None)) is not None:
             try:

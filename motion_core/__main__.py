@@ -695,6 +695,9 @@ async def principal() -> None:
     # Fica None aqui e e PREENCHIDO adiante, quando `memory_api` existir - o
     # closure abaixo ve a variavel, nao o valor do momento.
     diario_leitura = None
+    #: A `recall` da MemoryAPI, para as experiencias entrarem no contexto da IA
+    #: estrategica (2026-12-12). Preenchida junto com o diario, quando o banco abre.
+    experiencias_leitura = None
 
     #: O ultimo contexto que FOI registrado, para nao repetir o mesmo texto de
     #: 4 KB a cada 30 s. Ver a nota no fim de `_contexto_para_ia`.
@@ -711,6 +714,14 @@ async def principal() -> None:
                 observacoes = await diario_leitura.observacoes_de_hoje()
             except Exception:
                 logger.warning("falha ao ler o diario para o contexto da IA", exc_info=True)
+        # O que ja falhou e o que ja funcionou (plano de 15/11 item 2): sem isto
+        # a IA estrategica mandava avancar de novo onde o avanco falhou 17x.
+        experiencias = []
+        if experiencias_leitura is not None:
+            try:
+                experiencias = await experiencias_leitura("experiencias", limite=30)
+            except Exception:
+                logger.warning("falha ao ler as experiencias para o contexto da IA", exc_info=True)
         contexto = montar_contexto(
             retrato={
                 "obstaculo_frente_cm": r.obstaculo_frente_cm,
@@ -749,6 +760,7 @@ async def principal() -> None:
             # O que ele viu hoje. Lista vazia tambem e informacao: vira "olhei
             # e nao vi nada", que e diferente de nao ter olhado.
             observacoes=observacoes,
+            experiencias=experiencias,
         )
         # O QUE A IA DE FATO RECEBE (2026-07-30).
         #
@@ -1203,6 +1215,7 @@ async def principal() -> None:
     if memory_api is not None:
         # Agora sim: o banco existe, e o contexto da IA passa a ter o diario.
         diario_leitura = DiarioObservacoes(event_bus, memory_api, apenas_leitura=True)
+        experiencias_leitura = memory_api.recall
         # O aprendizado por experiencia roda SO no Pi: os desfechos
         # navigation.* nascem neste barramento, e e daqui que o produtor
         # transforma o que aconteceu em experiencias buscaveis pelo portao.

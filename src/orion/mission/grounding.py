@@ -280,6 +280,58 @@ def bloco_observacoes(observacoes: list[dict[str, Any]] | None) -> str:
     )
 
 
+#: Quantas lições (situação + o que falhou ou funcionou) entram no prompt. O
+#: bloco é uma síntese, não o histórico: o modelo precisa saber "isto já falhou
+#: 17 vezes", não ler as 17 linhas.
+MAX_LICOES = 6
+
+
+def bloco_experiencias(experiencias: list[dict[str, Any]] | None) -> str:
+    """O que já me aconteceu: as experiências gravadas, agrupadas em lições.
+
+    O BURACO QUE ISTO FECHA (2026-12-12, plano de 15/11 item 2). O
+    `RegistradorExperiencias` do Pi gravou "avançar falhou" 17 vezes e a
+    conversa nunca viu: a IA mandava avançar de novo com a mesma confiança.
+    Só o FOLLOW consultava as experiências dele.
+
+    Agrupa por (situação, resultado, o que falhou/funcionou) e conta, mais
+    recentes primeiro (a `recall` já devolve assim). Sem experiências, o bloco
+    some: diferente do diário, "nunca falhei" não é um fato que valha afirmar.
+    """
+    if not experiencias:
+        return ""
+
+    licoes: dict[tuple[str, str, str], dict[str, Any]] = {}
+    for e in experiencias:
+        situacao = str(e.get("situacao") or "").strip()
+        resultado = str(e.get("resultado") or "").strip()
+        detalhe = str(e.get("o_que_falhou") or e.get("o_que_funcionou") or "").strip()
+        if not situacao or not resultado:
+            continue
+        chave = (situacao, resultado, detalhe)
+        if chave not in licoes:
+            licoes[chave] = {"vezes": 0, "ultima": e.get("criado_em")}
+        licoes[chave]["vezes"] += 1
+
+    if not licoes:
+        return ""
+
+    linhas = []
+    for (situacao, resultado, detalhe), info in list(licoes.items())[:MAX_LICOES]:
+        vezes = info["vezes"]
+        # "2026-11-15T09:08:31.123" -> "2026-11-15 09:08": o segundo não ajuda.
+        ultima = str(info["ultima"] or "")[:16].replace("T", " ")
+        quando = f", a última em {ultima}" if ultima else ""
+        sobre = f" ({detalhe})" if detalhe else ""
+        linhas.append(f"- {situacao}: {resultado}{sobre} - {vezes}x{quando}")
+    return (
+        "O QUE JÁ ME ACONTECEU (minhas experiências gravadas, mais recentes primeiro):\n"
+        + "\n".join(linhas)
+        + "\n- antes de repetir algo que FALHOU várias vezes, diga isso e "
+        "proponha outro jeito (outro caminho, girar antes, pedir ajuda)."
+    )
+
+
 def bloco_visao_agora(frase: str | None) -> str:
     """O que a câmera vê NESTE INSTANTE (snapshot com menos de 3 s).
 
@@ -381,6 +433,7 @@ def montar_contexto(
     visao_agora: str | None = None,
     limiar_obstaculo_cm: float = LIMIAR_OBSTACULO_CM,
     sentidos: str | None = None,
+    experiencias: list[dict[str, Any]] | None = None,
 ) -> str:
     """Junta tudo num bloco pronto para colar no prompt de sistema."""
     partes = [
@@ -401,6 +454,9 @@ def montar_contexto(
     # quando o diário e a câmera discordarem sobre "o que há na frente".
     if visao_agora:
         partes.append(bloco_visao_agora(visao_agora))
+
+    if licoes := bloco_experiencias(experiencias):
+        partes.append(licoes)
 
     if conversas_recentes:
         historico = "\n".join(

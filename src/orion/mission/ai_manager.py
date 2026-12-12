@@ -437,6 +437,7 @@ class AiManager:
             conversas_recentes=contexto.get("conversas_recentes"),
             visao_agora=contexto.get("visao_agora"),
             sentidos=contexto.get("sentidos"),
+            experiencias=contexto.get("experiencias"),
         )
 
         partes = [self._prompt_sistema]
