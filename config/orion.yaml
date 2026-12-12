@@ -269,6 +269,12 @@ motion:
   # O encoder VOLTOU (motor DC com encoder, 2026-09-13) e conta os pulsos que
   # vao em passos_esquerda/passos_direita - a pose e MEDIDA da roda.
   odometry_correction_factor: 1.0  # calculado na autocalibracao (Cap 12 s.9)
+  # Bussola indo e voltando com o robo PARADO (2026-11-29): a orientacao fica
+  # so com o encoder ate ela estabilizar (FiltroBussola, fusao_sensores.py).
+  bussola_instavel:
+    limiar_graus: 6.0
+    amostras: 12
+    inversoes: 2                 # idas e voltas na janela para deixar de confiar
   autocalibrate_on_first_boot: true
   min_front_distance_cm: 25      # parada reativa (Camada 1)
   min_rear_distance_cm: 20
