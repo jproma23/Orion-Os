@@ -61,7 +61,7 @@ Serviços no Pi: `systemctl --user` (`orion-motion`; `orion-mission` e `orion-ca
 |---|---|
 | **DV20 trava sem mandar quadros** | Aconteceu 14/11 17:40 → 15/11 ~08:50. Reset de USB não resolve; só o power cycle. Agora pelo menos é **detectado** (ERRO + autodiagnóstico). Causa não achada. |
 | A conversa não lê as experiências | **em validação** (12/12): conversa e IA estratégica recebem o bloco "O QUE JÁ ME ACONTECEU"; falta conferir no robô |
-| Aviso **falado** quando um sentido cai | ainda não; precisa de regra de horário (não falar de madrugada) |
+| Aviso **falado** quando um sentido cai | **em validação** (12/12): fala a queda e a volta, respeitando o horário de silêncio; falta ouvir no robô |
 | Voz da família | 0 vozes carregadas: nenhum código grava embedding de voz |
 | Mapa | `casa.pgm` de 14/11 com as mesmas 1741 células do de 31/10 (suspeita de SLAM recarregando mapa velho); falta nomear lugares ("vai pra cozinha") |
 | Frente cega | parede rasante / sem eco não é coberta pela folga de 15 cm |

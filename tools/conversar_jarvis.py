@@ -911,7 +911,14 @@ async def principal() -> None:
     )
     # AUTODIAGNOSTICO QUE CONVERSA (2026-11-15): cada sentido diz se esta vivo;
     # o painel guarda desde quando caiu e a IA recebe isso. Ver mission/sentidos.py.
-    painel_sentidos = PainelSentidos()
+    # Com `avisar`, a queda de um sentido e dita em voz alta (2026-12-12), fora
+    # do horario de silencio - o mesmo da IA estrategica do Pi, uma fonte so.
+    painel_sentidos = PainelSentidos(
+        avisar=sintetizador.falar,
+        horario_silencio=tuple(
+            config.secao("behavior")["ia_estrategica"].get("horario_silencio") or (22, 7)
+        ),
+    )
     painel_sentidos.registrar("camera", modulo_visao.motivo_cego)
     painel_sentidos.registrar(
         "microfones (ESP32 dos ouvidos)",

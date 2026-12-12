@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime
 
 import pytest
@@ -188,3 +189,114 @@ def test_sem_leitura_do_pi_nao_ha_retrato():
     leitor = LeitorEstadoPi("http://pi/estado", ler=explode)
     leitor.atualizar()
     assert leitor.retrato() is None
+
+
+# ------------------------------------------- aviso falado (2026-12-12)
+class _Hora:
+    """datetime.now injetavel: a hora muda no meio do teste."""
+
+    def __init__(self, hora: int):
+        self.hora = hora
+
+    def __call__(self):
+        return datetime(2026, 12, 12, self.hora, 40)
+
+
+def _painel_que_avisa(estado, hora):
+    relogio = _Relogio()
+    painel = PainelSentidos(
+        confirmar_s=10.0, relogio=relogio, agora=hora, horario_silencio=(22, 7)
+    )
+    painel.registrar("camera", lambda: estado.get("camera"))
+    return painel, relogio
+
+
+def _cair(painel, relogio):
+    painel.avaliar()
+    relogio.t = 11.0
+    painel.avaliar()
+
+
+def test_queda_confirmada_vira_um_aviso_falado_com_o_motivo():
+    estado = {"camera": "a camera nao manda quadros."}
+    painel, relogio = _painel_que_avisa(estado, _Hora(17))
+    _cair(painel, relogio)
+
+    avisos = painel.avisos_pendentes()
+
+    assert avisos == ["Aviso: estou sem camera desde as 17:40. a camera nao manda quadros."]
+    assert painel.avisos_pendentes() == []  # uma fala por queda
+
+
+def test_volta_so_e_dita_quando_a_queda_foi_dita():
+    estado = {"camera": "sem quadros"}
+    painel, relogio = _painel_que_avisa(estado, _Hora(17))
+    _cair(painel, relogio)
+    painel.avisos_pendentes()
+
+    estado["camera"] = None
+    painel.avaliar()
+
+    assert painel.avisos_pendentes() == ["Voltei a ter camera."]
+
+
+def test_piscada_antes_de_confirmar_nao_fala():
+    estado = {"camera": "sem quadros"}
+    painel, _ = _painel_que_avisa(estado, _Hora(17))
+    painel.avaliar()
+    estado["camera"] = None
+    painel.avaliar()
+
+    assert painel.avisos_pendentes() == []
+
+
+def test_de_madrugada_nao_fala_e_avisa_quando_o_silencio_acaba():
+    estado = {"camera": "sem quadros"}
+    hora = _Hora(3)
+    painel, relogio = _painel_que_avisa(estado, hora)
+    _cair(painel, relogio)
+
+    assert painel.avisos_pendentes() == []
+
+    hora.hora = 7
+    assert painel.avisos_pendentes() == [
+        "Aviso: estou sem camera desde as 03:40. sem quadros."
+    ]
+
+
+def test_caiu_e_voltou_de_madrugada_ninguem_e_acordado():
+    estado = {"camera": "sem quadros"}
+    hora = _Hora(3)
+    painel, relogio = _painel_que_avisa(estado, hora)
+    _cair(painel, relogio)
+    painel.avisos_pendentes()
+    estado["camera"] = None
+    painel.avaliar()
+
+    hora.hora = 8
+    assert painel.avisos_pendentes() == []
+
+
+@pytest.mark.asyncio
+async def test_vigiar_fala_pelo_sintetizador(monkeypatch):
+    estado = {"camera": "sem quadros"}
+    falas: list[str] = []
+
+    async def falar(frase):
+        falas.append(frase)
+
+    relogio = _Relogio()
+    painel = PainelSentidos(
+        confirmar_s=0.0, relogio=relogio, agora=_Hora(17), avisar=falar,
+        horario_silencio=(22, 7),
+    )
+    painel.registrar("camera", lambda: estado.get("camera"))
+
+    async def para(_):
+        raise asyncio.CancelledError
+
+    monkeypatch.setattr(asyncio, "sleep", para)
+    with pytest.raises(asyncio.CancelledError):
+        await painel.vigiar()
+
+    assert falas == ["Aviso: estou sem camera desde as 17:40. sem quadros."]

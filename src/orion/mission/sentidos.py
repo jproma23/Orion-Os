@@ -14,6 +14,12 @@ da falha. O painel nao conhece os sentidos por dentro - so pergunta.
 Falha so vale depois de `confirmar_s` seguidos: a visao fica "sem cena nova"
 por um instante a cada reabertura, e um robo que anuncia cegueira a cada
 piscada perde a credibilidade do aviso que importa.
+
+AVISO FALADO (2026-12-12, iniciativa com motivo): com `avisar`, o painel diz
+em voz alta quando um sentido CAI ("perdi a camera desde as 17:40: ...") e,
+se tinha avisado, quando ele VOLTA. Uma fala por queda. No horario de silencio
+nao fala: se o sentido ainda estiver caido quando o silencio acabar, o aviso
+sai entao; se voltou de madrugada, ninguem e acordado por uma noticia velha.
 """
 
 from __future__ import annotations
@@ -23,7 +29,7 @@ import logging
 import time
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Callable
+from typing import Awaitable, Callable
 
 logger = logging.getLogger("orion.mission.sentidos")
 
@@ -45,6 +51,8 @@ class _Sentido:
     falhando_desde_hora: datetime | None = None
     confirmado: bool = False
     motivo: str = ""
+    #: A queda atual ja foi dita em voz alta.
+    avisado: bool = False
 
 
 class PainelSentidos:
@@ -53,11 +61,17 @@ class PainelSentidos:
         confirmar_s: float = CONFIRMAR_S,
         relogio: Callable[[], float] = time.monotonic,
         agora: Callable[[], datetime] = datetime.now,
+        avisar: Callable[[str], Awaitable[None]] | None = None,
+        horario_silencio: tuple[int, int] | None = None,
     ) -> None:
         self._confirmar_s = confirmar_s
         self._relogio = relogio
         self._agora = agora
+        self._avisar = avisar
+        self._horario_silencio = horario_silencio
         self._sentidos: list[_Sentido] = []
+        #: Falas de "voltou" esperando o laco: `avaliar` e sincrono.
+        self._voltaram: list[str] = []
 
     def registrar(self, nome: str, verificar: Verificador) -> None:
         self._sentidos.append(_Sentido(nome, verificar))
@@ -73,9 +87,12 @@ class PainelSentidos:
             if not motivo:
                 if s.confirmado:
                     logger.info("sentido VOLTOU: %s", s.nome)
+                if s.avisado:
+                    self._voltaram.append(s.nome)
                 s.falhando_desde = None
                 s.falhando_desde_hora = None
                 s.confirmado = False
+                s.avisado = False
                 s.motivo = ""
                 continue
             s.motivo = motivo
@@ -115,10 +132,47 @@ class PainelSentidos:
             "e se perguntarem como estou, conte o que esta falhando e desde quando"
         )
 
+    def em_silencio(self) -> bool:
+        """True no horario em que a casa dorme (mesma regra dos impulsos do Pi)."""
+        if not self._horario_silencio:
+            return False
+        inicio, fim = self._horario_silencio
+        hora = self._agora().hour
+        if inicio <= fim:
+            return inicio <= hora < fim
+        return hora >= inicio or hora < fim
+
+    def avisos_pendentes(self) -> list[str]:
+        """As frases a dizer agora, marcando cada queda como avisada.
+
+        Vazio no silencio: as quedas ficam sem marca e saem quando ele acabar;
+        os "voltou" de madrugada sao descartados (so se diz que voltou o que
+        se disse que caiu, e de madrugada nada foi dito).
+        """
+        if self.em_silencio():
+            self._voltaram.clear()
+            return []
+        frases = [f"Voltei a ter {nome}." for nome in self._voltaram]
+        self._voltaram.clear()
+        for s in self._sentidos:
+            if s.confirmado and not s.avisado and s.falhando_desde_hora is not None:
+                s.avisado = True
+                frases.append(
+                    f"Aviso: estou sem {s.nome} desde as "
+                    f"{s.falhando_desde_hora.strftime('%H:%M')}. {s.motivo.rstrip('.')}."
+                )
+        return frases
+
     async def vigiar(self, intervalo_s: float = INTERVALO_S) -> None:
         """Laco de fundo: sem ele, "desde" seria a hora da primeira pergunta."""
         while True:
             self.avaliar()
+            if self._avisar is not None:
+                for frase in self.avisos_pendentes():
+                    try:
+                        await self._avisar(frase)
+                    except Exception:
+                        logger.warning("nao consegui falar o aviso: %s", frase, exc_info=True)
             await asyncio.sleep(intervalo_s)
 
 
