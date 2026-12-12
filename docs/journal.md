@@ -10045,3 +10045,41 @@ Lição: depois de mexer no git do Pi, `sync` antes de deixar desligar. Ao ligar
 
 - `68e935a` (branch `cala-no-para`, em produção no Notebook; o Pi segue em `correcoes-21-11`): o "para" pelo chat **cala a fala na hora**. Aceito pelo dono no robô. A causa era `interromper_fala()` sem nenhum chamador. Suíte do Notebook: 2195 passed. Volta: etiqueta `antes-cala-no-para`.
 - Próximo: o erro 1.1 (escuta descarta fala), com reteste prático.
+
+## 12/12 — consolidação de branches no robô, Mission Core duplicado (erro meu, corrigido) e teste de aceite ao vivo
+
+**Pedido do dono:** juntar os branches pendentes num branch só e levar pro robô ("junta tudo num branch só e leva pro robô"). Decidiu no meio do processo deixar de fora dois pacotes arriscados.
+
+**Consolidação (fora do robô, repo de backup do Windows + WSL):**
+- Base: `auditoria-execucao-comandos-2026-12-08` (já tinha 2 bugs corrigidos: FOLLOW centralizava a cabeça e perdia a pessoa; comando seguinte saía por cima de um giro ainda em curso).
+- `+ consolidacao-2026-11-26` (siga-me-nb, respostas curtas, fala em esteira) — merge limpo, sem conflito.
+- `+ wip-bussola-pi-2026-12-11` (filtro `FiltroBussola`: robô parado com rumo oscilando 2+ vezes numa janela de 12 amostras → usa só o encoder até estabilizar ±6°) — merge limpo, sem conflito.
+- Resultado: branch `consolidacao-2026-12-11-verde`.
+- **Deixados de fora, de propósito:**
+  - Pacote órfão de 19/08/2026 (achado hoje num clone esquecido do Notebook, assinado "opencode/DeepSeek"): Python quase todo superado pela produção atual (produção mudou de 5x a 18x mais em cada arquivo); o firmware é **incompatível de verdade** — ainda usa `SensorUltrassonico`, removido desde que o LiDAR assumiu. Não compila contra o código de hoje como está.
+  - `wip-dono-plugins-2026-11-08` (executor de código Python + controle de sistema pro Jarvis): o dono já tinha removido esse plugin antes por risco de segurança. Achado em `NOTAS-AGENTES.md`, entrada de 21/08 (agente Kimi): marcado BLOQUEANTE (deploy corrompido, sandbox sem proteção real, 4 bugs). Confirmado por análise própria: zero controle de acesso — qualquer fala de qualquer pessoa podia disparar `kill` de PID arbitrário ou `pip install` sem whitelist, via tool-calling do LLM externo.
+
+**Validação antes do deploy:**
+- Suíte local (WSL): verde em cada merge, sem regressão.
+- **Notebook: baseline 2212 passed → branch verde 2248 passed, 0 falhas.**
+- **Pi: baseline rodada, branch verde trocado e serviços reiniciados nele — número exato da suíte do Pi NÃO CONFIRMADO** (o agente de deploy travou "stalled" antes de reportar o número; o resultado da troca de branch e os serviços ativos foram confirmados depois, manualmente).
+- Rollback: tag `rollback-antes-2026-12-12` nas duas máquinas (Pi em `36876cc`, Notebook em `1406969`).
+- Limpeza: branch `auditoria-2026-11-09` apagado (confirmado 100% ancestral, nada de único). `implantacao-2026-11-14` NÃO apagado (worktree ativo com arquivo não identificado — fica pendente).
+
+**Bateria caiu no meio do deploy** (robô ligado, o dono já tinha avisado da pressa por isso). Pi tinha acabado de trocar pro branch verde com os 3 serviços ativos; Notebook ainda não confirmado. Depois de religar: os dois subiram no branch certo (`consolidacao-2026-12-11-verde`, `2d9caf9`) — sobreviveu à queda.
+
+**Erro meu, encontrado e corrigido na hora:** depois de religar, achei `orion-mission.service` desabilitado no Pi e, sem checar a arquitetura primeiro, liguei e habilitei ele. Esse serviço roda `python -m orion` no Pi, que **duplicava** a identidade `mission_core` que o Notebook (`tools/conversar_jarvis.py`, produção real) já usa — os dois brigavam pela mesma conexão com o Motion Core, causando heartbeat falhando e reconexão a cada ~4s durante um teste do dono (andar pela casa). Prova no código: `conversar_jarvis.py` tem comentário de 19/07/2026 confirmando que esse link Notebook→Pi com reconexão automática é desenho intencional, não acidente. **Corrigido:** `systemctl --user stop/disable orion-mission` no Pi. **Arquitetura confirmada pelo dono:** todos os serviços de IA (voz/Whisper, visão, conversa) ficam no Notebook; tudo de patrulha/caminhada fica no Pi.
+
+**Teste de aceite ao vivo (chat da webui, `/api/conversa/mensagem`), medido por mim:**
+- "ande 1 metro": posição foi de (-7,89, -7,18) para (-6,73, -7,13) = **1,17 m** medido (17% a mais que o pedido) — mas o caminho teve desvio de obstáculo no meio, não isola erro de encoder.
+- "ande 60 cm" (trecho mais livre, 95cm): posição mudou só **~1,9 cm** (2 cm) — longe do pedido. O robô mesmo registrou no banco de experiências "o LiDAR não me viu sair do lugar, rodas podem estar no ar/travadas/sem energia" — **mas o log mostra a causa real: o LiDAR travou o avanço por "frente cega" (73-76% dos raios sem eco) quase no início do movimento.** É a segurança freando, não as rodas — a hipótese do próprio robô sobre hardware estava errada. Não repetido ainda num trecho limpo de verdade.
+- "gire 180 graus": a bússola mediu **40° para a ESQUERDA**, não 180° para a direita como pedido. Discrepância grande, aberta, não investigada ainda — pode ser a bússola instável ou algo real no giro.
+- Pedido para navegar até o dono e "entrar na porta": o robô respondeu com honestidade que não sabe fazer isso ainda (sem invenção). Virando a cabeça sozinha não achou o dono (parede fechada nos dois lados); girando o corpo (180° + 30°) achou, via câmera.
+- **Pendência nova:** o dono quer o robô treinado para reconhecer porta/corredor e atravessar desviando obstáculo — fica como pacote futuro (capacidade nova, não cabe ad-hoc).
+- **Pendência nova:** no boot de hoje o robô reconheceu o dono e o Kamal, mas não a Mara (já cadastrada antes) — dono pediu melhorar o reconhecimento facial, registrado para depois.
+
+**Aceite do dono:** testou ao vivo, decidiu encerrar a sessão com os achados acima registrados — não é um "aprovado" fechado com os 5 números completos; os itens em aberto (giro 180°, encoder em trecho limpo, número da suíte do Pi) ficam para a próxima sessão.
+
+**Para voltar:** `rollback-antes-2026-12-12` nas duas máquinas. `orion-mission.service` no Pi deve continuar DESABILITADO (ver acima).
+
+**Depois do teste, com a IA explorando sozinha:** às 15:00:44 o firmware registrou "RODA TRAVADA (ESQUERDA) - encoder sem pulso por 1,5s mesmo com arranque" — o dono confirmou "ele bateu na parede". A proteção de roda travada cortou o movimento corretamente; o robô ficou seguro, `IDLE`, sem safe_mode. Achado bom no meio dos testes: um "ande 50cm" (depois de ver o dono na porta) mediu **48cm** (4% de erro) — o encoder funciona bem quando a segurança do LiDAR não trava o movimento antes. Reforça que o problema do teste de 60cm foi a trava de segurança, não o encoder/rodas em si.
