@@ -144,6 +144,9 @@ class VisionCore:
         self._ultimos_rostos: list[RostoReconhecido] = []
         self._ultimo_processamento_ts: float | None = None
         self._ultimo_frame = None
+        #: Hora (monotonic) em que o ultimo quadro foi lido. Sem isso o
+        #: snapshot nao sabe se a foto ainda e do momento (2026-12-12).
+        self._momento_ultimo_frame: float | None = None
         #: Estado da ultima cena processada - o "o que voce esta vendo AGORA".
         #:
         #: A cadeia antiga so tinha o diario: a visao via, o diario guardava e
@@ -255,9 +258,12 @@ class VisionCore:
 
         Mesmo motivo do `salvar_ultimo_frame`: a camera USB so aceita um
         leitor, entao quem quer ver a imagem PEDE ao dono em vez de abrir o
-        dispositivo. None se ainda nao houve frame.
+        dispositivo. None se ainda nao houve frame, ou se a ultima leitura tem mais de
+        TEMPO_MAXIMO_CENA_S (camera caida: foto velha nao e o que o robo ve).
         """
-        if self._ultimo_frame is None:
+        if self._ultimo_frame is None or self._momento_ultimo_frame is None:
+            return None
+        if time.monotonic() - self._momento_ultimo_frame > TEMPO_MAXIMO_CENA_S:
             return None
         ok, jpeg = cv2.imencode(".jpg", self._ultimo_frame, [cv2.IMWRITE_JPEG_QUALITY, qualidade])
         return jpeg.tobytes() if ok else None
@@ -410,6 +416,7 @@ class VisionCore:
         # nao roda o YOLO sobre a tela preta - era assim que a visao ficava
         # "saudavel" e cega ao mesmo tempo.
         self._ultimo_frame = frame
+        self._momento_ultimo_frame = time.monotonic()
         avaliacao = self._sem_sinal.avaliar(frame)
         if avaliacao.sem_sinal:
             self._motivo_sem_sinal = avaliacao.motivo

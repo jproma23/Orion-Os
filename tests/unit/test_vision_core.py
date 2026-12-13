@@ -5,6 +5,7 @@ verdade, mas o modulo em si importa cv2/ultralytics/face_recognition -
 pula onde essas libs nao estao instaladas (ex.: neste Raspberry Pi).
 """
 import asyncio
+import time
 
 import pytest
 
@@ -18,6 +19,7 @@ import numpy as np  # noqa: E402
 from orion.kernel.event_bus import EventBus  # noqa: E402
 from orion.vision.deteccao import Deteccao  # noqa: E402
 from orion.vision.reconhecimento_facial import RostoReconhecido  # noqa: E402
+from orion.vision import vision_core  # noqa: E402
 from orion.vision.vision_core import VisionCore  # noqa: E402
 
 
@@ -530,6 +532,45 @@ async def test_camera_preta_publica_erro_uma_vez_e_nao_roda_o_yolo():
     assert erros[0]["motivo"].startswith("sem_sinal")
     assert len(chamadas) == 5, "depois de declarar cega, o YOLO para de rodar na tela preta"
     assert vision.ver_agora() is None, "cega nao responde 'nao estou vendo nada' - nao responde"
+
+    bus.parar()
+    await tarefa
+
+
+class RelogioFalso:
+    """Troca so o `time` do vision_core: o relogio vira controle do teste."""
+
+    def __init__(self, agora):
+        self.agora = agora
+
+    def monotonic(self):
+        return self.agora
+
+    def __getattr__(self, nome):
+        return getattr(time, nome)
+
+
+@pytest.mark.asyncio
+async def test_ultimo_frame_jpeg_some_quando_a_foto_envelheceu(monkeypatch):
+    # 12/12: a camera caiu do USB e o snapshot seguia com 200 e o ultimo
+    # quadro de horas atras. Sem quadro novo por mais de TEMPO_MAXIMO_CENA_S,
+    # nao ha foto do momento: None (a API responde 503).
+    relogio = RelogioFalso(100.0)
+    monkeypatch.setattr(vision_core, "time", relogio)
+    bus = EventBus()
+    tarefa = await _rodar_bus(bus)
+    vision = VisionCore(
+        bus,
+        captura=CapturaFalsa([_frame_fake()]),
+        detector=DetectorFalso([]),
+        reconhecedor=ReconhecedorFalso([]),
+    )
+
+    await vision.processar_um_frame()
+    assert vision.ultimo_frame_jpeg() is not None  # quadro fresco vale
+
+    relogio.agora = 100.0 + vision_core.TEMPO_MAXIMO_CENA_S + 1.0  # nenhum quadro novo
+    assert vision.ultimo_frame_jpeg() is None
 
     bus.parar()
     await tarefa
