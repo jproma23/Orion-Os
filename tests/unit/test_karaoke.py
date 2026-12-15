@@ -43,3 +43,21 @@ async def test_toca_e_publica_linhas_na_tela(tmp_path):
     await karaoke.parar()
     bus.parar()
     await tarefa
+
+
+@pytest.mark.asyncio
+async def test_lista_mostra_musicas_na_tela(tmp_path):
+    (tmp_path / "jingle-bells.lrc").write_text("[00:01.00] oi\n", encoding="utf-8")
+    (tmp_path / "bella-ciao.lrc").write_text("[00:01.00] oi\n", encoding="utf-8")
+    bus = EventBus()
+    tarefa = asyncio.create_task(bus.iniciar())
+    eventos = []
+    bus.subscribe("display.karaoke", lambda e: eventos.append(e.dados))
+    karaoke = Karaoke(bus, pasta=str(tmp_path))
+    resposta = await karaoke.tocar("lista")
+    await bus.aguardar_fila_vazia()
+    assert "2 músicas" in resposta
+    assert eventos[-1]["estado"] == "lista"
+    assert eventos[-1]["musicas"] == ["bella-ciao", "jingle-bells"]
+    bus.parar()
+    await tarefa

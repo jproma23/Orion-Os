@@ -56,7 +56,7 @@ logger = logging.getLogger("orion.mission.comando_local")
 #: forma so daria um robo que obedece a quem acerta a senha.
 GATILHOS: dict[str, tuple[str, ...]] = {
     "karaoke": (
-        "karaoke", "abre o karaoke", "abrir o karaoke", "quero cantar",
+        "abre o karaoke", "abrir o karaoke", "quero cantar",
         "vamos cantar", "toca uma musica para eu cantar",
     ),
     "me_siga": (
@@ -151,6 +151,8 @@ GATILHOS: dict[str, tuple[str, ...]] = {
 #: das outras porque a forma e outra - ali a frase inteira e o comando, aqui
 #: o comando e o comeco e o resto e conteudo.
 GATILHOS_COM_ASSUNTO: dict[str, tuple[str, ...]] = {
+    # "karaoke jingle bells" toca a musica; "karaoke lista" mostra a lista.
+    "karaoke": ("karaoke",),
     "buscar": (
         "busca sobre", "buscar sobre", "pesquisa sobre", "pesquisar sobre",
         "procura sobre", "procurar sobre", "busca na internet sobre",

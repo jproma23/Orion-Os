@@ -690,7 +690,12 @@ function mostrarKaraoke(d) {
   }
   karaokeEl.classList.add('show');
   karaokeEl.querySelector('.k-titulo').textContent = '🎤 ' + (d.titulo || '');
-  karaokeEl.querySelector('.k-linha').textContent = d.linha || '';
+  karaokeEl.querySelector('.k-linha').textContent = d.estado === 'lista'
+    ? (d.musicas || []).map((m, i) => (i + 1) + '. ' + m).join('\n')
+    : (d.linha || '');
+  karaokeEl.querySelector('.k-linha').style.fontSize = d.estado === 'lista' ? '3.2vh' : '';
+  karaokeEl.querySelector('.k-linha').style.whiteSpace = d.estado === 'lista' ? 'pre-line' : '';
+  karaokeEl.querySelector('.k-linha').style.textAlign = d.estado === 'lista' ? 'left' : '';
   karaokeEl.querySelector('.k-proxima').textContent = d.proxima || '';
   karaokeEl.querySelector('.k-progresso').style.width =
     Math.round((d.progresso || 0) * 100) + '%';

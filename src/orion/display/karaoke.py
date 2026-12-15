@@ -88,7 +88,20 @@ class Karaoke:
         await self.parar()
 
     async def tocar(self, pedido: str = "") -> str:
-        """Começa a música pedida (ou a primeira). Devolve o que falar."""
+        """Começa a música pedida (ou a primeira). Devolve o que falar.
+
+        Pedido "lista" mostra as músicas na tela e fala quantas são
+        (dono, 2026-12-15: "o karaokê tem a lista das músicas?")."""
+        if _normalizar(pedido) in ("lista", "listar", "quais", "quais musicas"):
+            musicas = self.musicas()
+            await self._event_bus.publish(
+                "display.karaoke",
+                {"estado": "lista", "titulo": "Karaokê", "linha": "",
+                 "proxima": "", "progresso": 0.0, "musicas": musicas},
+            )
+            if not musicas:
+                return "Meu karaokê ainda está vazio. Coloca músicas na pasta data/karaoke do Notebook."
+            return f"Tenho {len(musicas)} músicas no karaokê. A lista está na minha tela."
         caminho = self._achar(pedido)
         if caminho is None:
             disponiveis = ", ".join(self.musicas()) or "nenhuma ainda"
