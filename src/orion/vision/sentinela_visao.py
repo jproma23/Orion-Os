@@ -42,6 +42,8 @@ class SentinelaVisao:
         cooldown_s: float,
         pasta_fotos: str,
         salvar_foto: SalvarFoto | None = None,
+        alertas_liberados: bool = True,
+        retencao_fotos: int = 0,
     ) -> None:
         self._event_bus = event_bus
         self._cooldown_s = cooldown_s
@@ -49,6 +51,19 @@ class SentinelaVisao:
         self._salvar_foto = salvar_foto
         self._ultimo_alerta = 0.0
         self._pausado = False
+        #: SEM FAMILIA CARREGADA, SEM ALERTA (EDR-0039, fatia 4). Com a
+        #: lista de rostos vazia todo mundo e estranho - o dono virava
+        #: alerta com foto a cada cooldown. O ModuloVisao libera quando a
+        #: primeira carga do banco do Pi da certo.
+        self._alertas_liberados = alertas_liberados
+        #: Teto de fotos na pasta (0 = sem teto): as mais velhas saem.
+        self._retencao_fotos = max(0, int(retencao_fotos))
+
+    def liberar_alertas(self) -> None:
+        """Os rostos da familia carregaram: estranho volta a significar algo."""
+        if not self._alertas_liberados:
+            self._alertas_liberados = True
+            logger.info("Sentinela: familia carregada - alertas de estranho liberados")
 
     def registrar(self) -> None:
         """Assina o evento do Vision Core. Substitui o antigo executar()."""
@@ -87,7 +102,7 @@ class SentinelaVisao:
         return self._pausado
 
     async def _ao_ver_desconhecido(self, evento) -> None:
-        if self._pausado:
+        if self._pausado or not self._alertas_liberados:
             return
 
         agora = time.monotonic()
@@ -98,9 +113,19 @@ class SentinelaVisao:
         quantidade = evento.dados.get("quantidade", 1)
         caminho = self._pedir_foto()
         logger.warning("SENTINELA: %d rosto(s) desconhecido(s) - alerta!", quantidade)
+        # Registro unico e vinculado (EDR-0039, fatia 4): foto, hora de
+        # relogio e contexto da patrulha viajam JUNTOS no alerta - diario,
+        # Vigilia e webui leem o mesmo fato, sem segunda foto.
         await self._event_bus.publish(
             "sentinela.alerta",
-            {"tipo": "pessoa", "desconhecidos": quantidade, "foto": caminho},
+            {
+                "tipo": "pessoa",
+                "desconhecidos": quantidade,
+                "foto": caminho,
+                "hora": evento.dados.get("hora") or time.strftime("%Y-%m-%d %H:%M:%S"),
+                "estado_patrulha": evento.dados.get("estado_patrulha"),
+                "na_patrulha": bool(evento.dados.get("na_patrulha")),
+            },
             prioridade=Prioridade.ALTA,
         )
 
@@ -142,7 +167,28 @@ class SentinelaVisao:
         seguro = "".join(c if c.isalnum() or c in "-_" else "_" for c in prefixo) or "foto"
         nome = f"{seguro}_{time.strftime('%Y%m%d_%H%M%S')}.jpg"
         try:
-            return self._salvar_foto(str(self._pasta_fotos / nome))
+            caminho = self._salvar_foto(str(self._pasta_fotos / nome))
         except Exception:  # noqa: BLE001
             logger.warning("Falha ao salvar a foto ('%s')", prefixo, exc_info=True)
             return None
+        if caminho:
+            self._aplicar_retencao()
+        return caminho
+
+    def _aplicar_retencao(self) -> None:
+        """Teto da pasta de fotos: apaga as mais velhas alem do limite.
+
+        Sem isto, um rosto persistente (TV, cartaz, visita) gerava foto a
+        cada cooldown para sempre - disco e privacidade (auditoria
+        2026-12-15). Falhar aqui nao pode derrubar o alerta.
+        """
+        if self._retencao_fotos <= 0:
+            return
+        try:
+            fotos = sorted(
+                self._pasta_fotos.glob("*.jpg"), key=lambda p: p.stat().st_mtime
+            )
+            for velha in fotos[: -self._retencao_fotos] if len(fotos) > self._retencao_fotos else []:
+                velha.unlink(missing_ok=True)
+        except Exception:  # noqa: BLE001
+            logger.debug("retencao de fotos da sentinela falhou", exc_info=True)

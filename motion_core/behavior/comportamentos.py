@@ -335,10 +335,12 @@ class Vigilia(Comportamento):
         self._duracao_alerta_s = duracao_alerta_s
         self._alerta = False
         self._tipo = ""
+        self._dados_alerta: dict = {}
         event_bus.subscribe("sentinela.alerta", self._ao_receber_alerta)
 
     async def _ao_receber_alerta(self, evento: Evento) -> None:
         self._tipo = evento.dados.get("tipo", "desconhecido")
+        self._dados_alerta = dict(evento.dados)
         if not self._alerta:
             self._alerta = True
             self._reavaliar()
@@ -351,10 +353,23 @@ class Vigilia(Comportamento):
         await self._event_bus.publish(
             "behavior.status", {"estado": "vigilia", "tipo": self._tipo}, prioridade=Prioridade.ALTA
         )
-        # pede uma foto da origem e notifica (o Notebook/interface tratam).
-        await self._event_bus.publish("sentinela.capturar_foto", {"motivo": self._tipo})
+        # Foto so se o alerta nao trouxer uma (EDR-0039, fatia 4): a
+        # Sentinela ja fotografou o estranho no instante do alerta; pedir
+        # outra segundos depois duplicava a foto, possivelmente ja com a
+        # cabeca baixa de volta ao andar.
+        if not self._dados_alerta.get("foto"):
+            await self._event_bus.publish("sentinela.capturar_foto", {"motivo": self._tipo})
         await self._event_bus.publish(
-            "diagnostic.alerta", {"origem": "vigilia", "tipo": self._tipo}, prioridade=Prioridade.ALTA
+            "diagnostic.alerta",
+            {
+                "origem": "vigilia",
+                "tipo": self._tipo,
+                "desconhecidos": self._dados_alerta.get("desconhecidos"),
+                "foto": self._dados_alerta.get("foto"),
+                "hora": self._dados_alerta.get("hora"),
+                "na_patrulha": bool(self._dados_alerta.get("na_patrulha")),
+            },
+            prioridade=Prioridade.ALTA,
         )
         # se preemptado (obstáculo/atender) durante a espera, CancelledError
         # sobe e _alerta continua True -> a Vigília RETOMA depois. Só libera

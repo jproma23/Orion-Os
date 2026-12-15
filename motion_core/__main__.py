@@ -1072,6 +1072,11 @@ async def principal() -> None:
     # existia - a trava do LiDAR o escuta aqui -, so nao atravessava o enlace.
     event_bus.subscribe("behavior.modo_controle", _repassar_ao_notebook)
 
+    # ESTADO DA PATRULHA (EDR-0039, fatia 4): a visao do Notebook precisa
+    # saber quando a cabeca e da navegacao (Observar) e marcar o alerta
+    # de estranho com o contexto da missao.
+    event_bus.subscribe("navigation.patrulha_estado", _repassar_ao_notebook)
+
     maestro = BehaviorCore(
         event_bus,
         ponte_conselho=ponte_conselho,

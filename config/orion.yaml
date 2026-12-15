@@ -1098,14 +1098,24 @@ behavior:                        # Behavior Core / maestro (EDR-0020)
     # So ligar quando houver espaco confirmado em volta e o robo estiver solto
     # (sem cabos) - hoje ele nao esta.
     pedir_calibracao: false
-  # Detector de rosto desconhecido (roda no Notebook, Cap 8): olha um frame
-  # a cada intervalo_s; rosto que nao casa com a familia -> sentinela.alerta
-  # + foto salva. cooldown_s evita repetir o alerta com o estranho no quadro.
+  # Detector de rosto desconhecido (roda no Notebook, Cap 8): rosto que nao
+  # casa com a familia -> sentinela.alerta + foto salva. cooldown_s evita
+  # repetir o alerta com o estranho no quadro.
+  # Fatia 4 do EDR-0039 (2026-12-15): confirmacoes = reconhecimentos
+  # seguidos com estranho antes de alertar (um quadro so fotografava a
+  # familia de perfil/contraluz); rosto_min_px ignora rosto pequeno demais
+  # (TV, cartaz, fundo da sala); limiar_distancia e a distancia facial que
+  # separa conhecido de estranho; retencao_fotos e o teto da pasta
+  # (0 = sem teto). Sem os rostos da familia carregados, nao alerta: todo
+  # mundo seria estranho.
   sentinela_visao:
     habilitado: true
-    intervalo_s: 3
     cooldown_s: 30
     pasta_fotos: "data/sentinela"
+    confirmacoes: 2
+    rosto_min_px: 40
+    limiar_distancia: 0.6
+    retencao_fotos: 200
   # IA estrategica (EDR-0022) - ocupa a vaga da antiga "Patrulha agendada"
   # (EDR-0020, nunca implementada). Consulta a IA em ritmo proprio (nunca
   # no tick de 200ms do maestro) e escolhe entre um vocabulario FECHADO -

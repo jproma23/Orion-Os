@@ -9716,3 +9716,21 @@ estado da patrulha junto (antes a varredura do chão ficava suspensa se o
 STOP caísse no meio do Observar). Ficaram para decisão do dono:
 prioridade do AcompanharPessoa, silêncio/bateria como trava dura,
 retomada após Atender e os furos da cadeia de estranho (fatia 4).
+
+**Fatia 4 implementada — registro de estranho na patrulha.** A cadeia já
+existia (reconhecimento, Sentinela, Vigília, diário); a fatia fechou os
+furos da auditoria de 2026-12-15. Sem os rostos da família carregados, a
+Sentinela não alerta mais — com a lista vazia o dono era o estranho; o
+alerta libera na primeira carga bem-sucedida do banco do Pi. Estranho só
+com confirmação: 2 reconhecimentos seguidos e rosto com pelo menos
+40 px de largura (TV/cartaz não alerta), limiar facial no `orion.yaml`
+(`behavior.sentinela_visao`). O Pi repassa `navigation.patrulha_estado`
+ao Notebook: no Observar a visão não disputa a cabeça com a navegação, e
+o alerta carrega `na_patrulha`/estado. Registro único e vinculado: foto,
+hora de relógio, quantidade e contexto viajam juntos no
+`sentinela.alerta`; a Vigília não tira segunda foto quando o alerta já
+traz uma, e o diário grava os dados em vez de linha vazia. Retenção:
+teto de 200 fotos em `data/sentinela`, as mais velhas saem. Continua sem
+aviso fora do robô (não há canal) — decisão do dono. Ainda não testado
+no robô: testar com pessoa não cadastrada durante a patrulha e conferir
+foto + diário.

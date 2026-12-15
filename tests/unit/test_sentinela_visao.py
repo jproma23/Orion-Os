@@ -142,3 +142,61 @@ async def test_alerta_de_rosto_desconhecido_continua_com_o_prefixo_antigo(tmp_pa
 
     bus.parar()
     await tarefa
+
+
+@pytest.mark.asyncio
+async def test_sem_familia_carregada_nao_alerta_estranho(tmp_path):
+    """EDR-0039 fatia 4: com a lista de rostos vazia, o dono era o estranho."""
+    bus = EventBus()
+    tarefa = asyncio.create_task(bus.iniciar())
+    alertas = []
+    bus.subscribe("sentinela.alerta", lambda e: alertas.append(e.dados))
+    sentinela = SentinelaVisao(
+        bus, cooldown_s=0.0, pasta_fotos=str(tmp_path / "fotos"),
+        salvar_foto=lambda c: c, alertas_liberados=False,
+    )
+    sentinela.registrar()
+    await bus.publish("vision.faces_desconhecidas", {"quantidade": 1})
+    await bus.aguardar_fila_vazia()
+    assert alertas == []
+
+    sentinela.liberar_alertas()
+    await bus.publish(
+        "vision.faces_desconhecidas",
+        {"quantidade": 1, "hora": "2026-12-15 06:00:00", "na_patrulha": True,
+         "estado_patrulha": "observar"},
+    )
+    await bus.aguardar_fila_vazia()
+    assert len(alertas) == 1
+    assert alertas[0]["hora"] == "2026-12-15 06:00:00"
+    assert alertas[0]["na_patrulha"] is True and alertas[0]["foto"]
+    bus.parar()
+    await tarefa
+
+
+@pytest.mark.asyncio
+async def test_retencao_apaga_as_fotos_mais_velhas(tmp_path):
+    import os
+    import time as _time
+
+    pasta = tmp_path / "fotos"
+    pasta.mkdir()
+    for i in range(5):
+        foto = pasta / f"estranho_{i}.jpg"
+        foto.write_bytes(b"x")
+        os.utime(foto, (_time.time() + i, _time.time() + i))
+    bus = EventBus()
+    tarefa = asyncio.create_task(bus.iniciar())
+    sentinela = SentinelaVisao(
+        bus, cooldown_s=0.0, pasta_fotos=str(pasta),
+        salvar_foto=lambda c: open(c, "wb").write(b"x") or c,
+        retencao_fotos=3,
+    )
+    sentinela.registrar()
+    await bus.publish("vision.faces_desconhecidas", {"quantidade": 1})
+    await bus.aguardar_fila_vazia()
+    restantes = sorted(p.name for p in pasta.glob("*.jpg"))
+    assert len(restantes) == 3
+    assert "estranho_0.jpg" not in restantes
+    bus.parar()
+    await tarefa

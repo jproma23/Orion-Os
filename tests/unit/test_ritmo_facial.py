@@ -178,9 +178,10 @@ async def test_desconhecido_so_e_anunciado_quando_olhou_de_verdade():
         await vision.processar_um_frame()
     await bus.aguardar_fila_vazia()
 
-    assert len(avisos) == 3, (
-        f"esperava 1 aviso por reconhecimento real (3 em 9 quadros), houve {len(avisos)}"
+    assert len(avisos) == 2, (
+        f"esperava aviso so apos a confirmacao (2o e 3o reconhecimento), houve {len(avisos)}"
     )
+    assert avisos[0]["hora"] and avisos[0]["na_patrulha"] is False
 
     bus.parar()
     await tarefa
@@ -217,5 +218,40 @@ async def test_valor_invalido_nao_quebra():
 
     assert reconhecedor.chamadas == 3
 
+    bus.parar()
+    await tarefa
+
+
+@pytest.mark.asyncio
+async def test_rosto_pequeno_demais_nao_vira_estranho():
+    """TV/cartaz/fundo da sala: rosto abaixo do minimo nao alerta."""
+    bus = EventBus()
+    tarefa = asyncio.create_task(bus.iniciar())
+    avisos = []
+    bus.subscribe("vision.faces_desconhecidas", lambda e: avisos.append(e.dados))
+    pequeno = RostoReconhecido(pessoa_id=None, nome=None, confianca=0.0, caixa=(150, 120, 175, 150))
+    vision, _, _ = _montar(1, [pequeno], bus)
+    for _ in range(4):
+        await vision.processar_um_frame()
+    await bus.aguardar_fila_vazia()
+    assert avisos == []
+    bus.parar()
+    await tarefa
+
+
+@pytest.mark.asyncio
+async def test_observar_da_patrulha_a_cabeca_e_da_navegacao():
+    """EDR-0039 fatia 4: no Observar, a visao nao segue a pessoa com a
+    cabeca - quem varre esquerda/centro/direita e a navegacao."""
+    bus = EventBus()
+    tarefa = asyncio.create_task(bus.iniciar())
+    vision, _, _ = _montar(1, [], bus)
+    assert vision._cabeca_de_outro is False
+    await bus.publish("navigation.patrulha_estado", {"estado": "observar"})
+    await bus.aguardar_fila_vazia()
+    assert vision._cabeca_de_outro is True
+    await bus.publish("navigation.patrulha_estado", {"estado": "andar_varrer"})
+    await bus.aguardar_fila_vazia()
+    assert vision._cabeca_de_outro is False
     bus.parar()
     await tarefa

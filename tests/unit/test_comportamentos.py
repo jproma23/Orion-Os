@@ -1444,3 +1444,22 @@ async def test_ia_nao_interrompe_patrulha_em_curso():
     await ia._consultar()
     assert comm.pedidos == [], "nem pergunta: a recuperacao nao se interrompe"
     assert ia._acao_atual == "explorar"
+
+
+@pytest.mark.asyncio
+async def test_vigilia_nao_tira_segunda_foto_quando_alerta_ja_traz_foto():
+    """EDR-0039 fatia 4: registro unico - a foto do alerta basta."""
+    bus = EventBus()
+    tarefa_bus = asyncio.create_task(bus.iniciar())
+    fotos_pedidas = []
+    bus.subscribe("sentinela.capturar_foto", lambda e: fotos_pedidas.append(e.dados))
+    vigilia = Vigilia(bus, duracao_alerta_s=0.01)
+    await vigilia._ao_receber_alerta(
+        _EventoFalso({"tipo": "pessoa", "foto": "data/sentinela/estranho_1.jpg",
+                      "desconhecidos": 1, "na_patrulha": True})
+    )
+    await vigilia.executar()
+    await bus.aguardar_fila_vazia()
+    assert fotos_pedidas == []
+    bus.parar()
+    await tarefa_bus

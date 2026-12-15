@@ -81,6 +81,9 @@ class VisionCore:
         confianca_para_descrever: float | None = None,
         odometria_visual: OdometriaVisual | None = None,
         olhar: ConfigOlhar | None = None,
+        confirmacoes_estranho: int = 2,
+        rosto_min_px: int = 40,
+        limiar_distancia_facial: float = 0.6,
     ) -> None:
         # captura/detector/reconhecedor sao injetaveis para testar a logica
         # de orquestracao (associacao de identidade, eventos, rastreamento)
@@ -110,7 +113,16 @@ class VisionCore:
         self._detector = detector or DetectorYolo(
             modelo=modelo_yolo, confianca_minima=self._confianca_descrever, imgsz=imgsz
         )
-        self._reconhecedor = reconhecedor or ReconhecedorFacial()
+        self._reconhecedor = reconhecedor or ReconhecedorFacial(
+            limiar_distancia=limiar_distancia_facial
+        )
+        #: ESTRANHO SO COM CONFIRMACAO (EDR-0039, fatia 4): um quadro so
+        #: decidia - conhecido de perfil/contraluz virava alerta com foto,
+        #: e rosto pequeno (TV, cartaz) tambem. Numeros no orion.yaml
+        #: (behavior.sentinela_visao).
+        self._confirmacoes_estranho = max(1, int(confirmacoes_estranho))
+        self._rosto_min_px = max(0, int(rosto_min_px))
+        self._estranho_seguido = 0
         self._rastreador = Rastreador(
             timeout_perdido_s=timeout_alvo_perdido_s, frames_confirmacao=frames_confirmacao_alvo
         )
@@ -196,6 +208,12 @@ class VisionCore:
         #: cabeca - seguir alguem com a camera agora a tiraria do caminho.
         self._varredura_chao = False
         event_bus.subscribe("vision.varredura_chao", self._ao_mudar_varredura_chao)
+        #: ESTADO DA PATRULHA (EDR-0039, fatia 4): no Observar a cabeca e
+        #: da navegacao (varredura esquerda/centro/direita) - seguir a
+        #: pessoa aqui anulava a observacao. E o alerta de estranho passa
+        #: a carregar o contexto: na patrulha ou nao.
+        self._estado_patrulha: str | None = None
+        event_bus.subscribe("navigation.patrulha_estado", self._ao_mudar_estado_patrulha)
 
     async def _ao_outro_dono_mover_a_cabeca(self, evento) -> None:
         """Ressincroniza a posicao assumida dos servos.
@@ -233,10 +251,18 @@ class VisionCore:
     async def _ao_mudar_varredura_chao(self, evento) -> None:
         self._varredura_chao = bool(evento.dados.get("ativo"))
 
+    async def _ao_mudar_estado_patrulha(self, evento) -> None:
+        self._estado_patrulha = str(evento.dados.get("estado") or "") or None
+
     @property
     def _cabeca_de_outro(self) -> bool:
-        """MANUAL (operador) ou varredura ao andar (Pi): a visao nao mexe."""
-        return self._modo_manual or getattr(self, "_varredura_chao", False)
+        """MANUAL (operador), varredura ao andar ou Observar da patrulha
+        (Pi): a visao nao mexe na cabeca."""
+        return (
+            self._modo_manual
+            or getattr(self, "_varredura_chao", False)
+            or getattr(self, "_estado_patrulha", None) == "observar"
+        )
 
     def salvar_ultimo_frame(self, caminho: str) -> str | None:
         """Grava em disco a ultima imagem lida. Devolve o caminho, ou None se
@@ -247,7 +273,11 @@ class VisionCore:
         """
         if self._ultimo_frame is None:
             return None
-        cv2.imwrite(caminho, self._ultimo_frame)
+        # O retorno importa: foto que nao gravou nao pode virar caminho no
+        # alerta (auditoria 2026-12-15).
+        if not cv2.imwrite(caminho, self._ultimo_frame):
+            logger.warning("salvar_ultimo_frame: imwrite falhou em %s", caminho)
+            return None
         return caminho
 
     def ultimo_frame_jpeg(self, qualidade: int = 80) -> bytes | None:
@@ -473,11 +503,28 @@ class VisionCore:
         # olhar. Sem isso, um mesmo rosto reaproveitado dispararia o evento a
         # cada quadro e a Sentinela salvaria a mesma cara N vezes - ela ja
         # tinha 37 fotos acumuladas em data/sentinela antes desta mudanca.
-        desconhecidos = [rosto for rosto in rostos if rosto.pessoa_id is None]
-        if desconhecidos and reconheceu_agora:
+        desconhecidos = [
+            rosto
+            for rosto in rostos
+            if rosto.pessoa_id is None
+            and (rosto.caixa[2] - rosto.caixa[0]) >= self._rosto_min_px
+        ]
+        if reconheceu_agora:
+            # Confirmacao em reconhecimentos seguidos (EDR-0039, fatia 4):
+            # o primeiro avistamento arma, o segundo confirma. Sumiu ou
+            # reconheceu alguem, a conta zera.
+            self._estranho_seguido = self._estranho_seguido + 1 if desconhecidos else 0
+        if desconhecidos and reconheceu_agora and self._estranho_seguido >= self._confirmacoes_estranho:
             await self._event_bus.publish(
                 "vision.faces_desconhecidas",
-                {"quantidade": len(desconhecidos), "timestamp": agora},
+                {
+                    "quantidade": len(desconhecidos),
+                    "timestamp": agora,
+                    "hora": time.strftime("%Y-%m-%d %H:%M:%S"),
+                    "estado_patrulha": self._estado_patrulha,
+                    "na_patrulha": self._estado_patrulha
+                    in ("andar_varrer", "observar", "desviar", "recuperar"),
+                },
                 prioridade=Prioridade.ALTA,
             )
 

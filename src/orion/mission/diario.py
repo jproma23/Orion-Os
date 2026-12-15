@@ -166,7 +166,15 @@ class DiarioObservacoes:
             return  # alerta de barulho etc. não é "alguém apareceu"
         if not self._passou_a_janela("__desconhecido__"):
             return
-        await self._gravar(TIPO_DESCONHECIDO, {})
+        # Registro vinculado (EDR-0039, fatia 4): foto, hora e contexto da
+        # patrulha no mesmo fato - antes era uma linha vazia e a foto
+        # ficava orfa numa pasta do Notebook.
+        dados = {
+            chave: evento.dados.get(chave)
+            for chave in ("desconhecidos", "foto", "hora", "estado_patrulha", "na_patrulha")
+            if evento.dados.get(chave) is not None
+        }
+        await self._gravar(TIPO_DESCONHECIDO, dados)
 
     async def _ao_ver_objeto(self, evento: Evento) -> None:
         """A câmera vendo o ambiente - móveis, objetos, o que existe na casa."""

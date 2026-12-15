@@ -69,6 +69,8 @@ class ModuloVisao:
         self._sentinela: Any | None = None
         self._tarefa: asyncio.Task | None = None
         self._tarefa_familia: asyncio.Task | None = None
+        #: A Sentinela so alerta estranho depois disto (EDR-0039, fatia 4).
+        self._familia_carregada = False
 
     async def iniciar(self) -> None:
         if self._nucleo is None:
@@ -97,6 +99,7 @@ class ModuloVisao:
         if self._carregar_conhecidos is None:
             # Unico caminho legitimamente mudo: nao ha de onde carregar
             # (testes e maquina de desenvolvimento). Nao ha o que reter.
+            self._familia_carregada = True
             return True
         try:
             pessoas = await self._carregar_conhecidos()
@@ -118,6 +121,9 @@ class ModuloVisao:
             return False
         self._nucleo.carregar_pessoas_conhecidas(conhecidos)
         logger.info("Vision Core: %d rosto(s) conhecido(s) carregado(s)", len(conhecidos))
+        self._familia_carregada = True
+        if self._sentinela is not None:
+            self._sentinela.liberar_alertas()
         return True
 
     async def _insistir_familia(self) -> None:
@@ -197,6 +203,10 @@ class ModuloVisao:
             cooldown_s=self._conf_sentinela["cooldown_s"],
             pasta_fotos=self._conf_sentinela["pasta_fotos"],
             salvar_foto=self._nucleo.salvar_ultimo_frame,
+            # Sem familia carregada, todo mundo e estranho: nao alerta
+            # ate a primeira carga dar certo (EDR-0039, fatia 4).
+            alertas_liberados=self._familia_carregada,
+            retencao_fotos=self._conf_sentinela.get("retencao_fotos", 0),
         )
         self._sentinela.registrar()
 
@@ -405,6 +415,11 @@ class ModuloVisao:
             # Mirar o rosto e procurar quando nao ve (2026-11-08). Sem a
             # secao no orion.yaml, os padroes de ConfigOlhar valem.
             olhar=ConfigOlhar.de_dict(self._conf.get("olhar")),
+            # Estranho com confirmacao (EDR-0039, fatia 4): numeros na
+            # secao da sentinela, com defaults para orion.yaml antigo.
+            confirmacoes_estranho=(self._conf_sentinela or {}).get("confirmacoes", 2),
+            rosto_min_px=(self._conf_sentinela or {}).get("rosto_min_px", 40),
+            limiar_distancia_facial=(self._conf_sentinela or {}).get("limiar_distancia", 0.6),
         )
 
 
