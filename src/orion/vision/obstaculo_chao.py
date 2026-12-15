@@ -26,6 +26,12 @@ Quem decide e a IA (decisao do dono, 2026-07-30: "sensores medem e
 informam"). Sem resposta da IA o robo NAO para sozinho - fica so o aviso no
 log e na webui.
 
+PARAR NAO E MAIS HOLD DEFINITIVO (EDR-0039, fatia 2, 2026-12-15): a IA
+decide o semantico (a roda nao passa por cima disto) e o detector diz de
+que lado o obstaculo esta; quem manobra e o Pi, local: para na hora,
+desvia pelo lado oposto conferindo o espaco no LiDAR e retoma a patrulha.
+HOLD so sobra quando nao ha lado seguro para desviar.
+
 So roda com a varredura ao andar ligada pelo Pi (`vision.varredura_chao`):
 com a cabeca olhando para frente, "parte de baixo da imagem" nao e chao.
 """
@@ -128,6 +134,31 @@ class DetectorChao:
                 no_corredor=x / w < CORREDOR[1] and (x + bw) / w > CORREDOR[0],
             ))
         return achados
+
+
+#: Campo de visao da DV20 - o mesmo valor da ponte camera->LiDAR do estado
+#: do mundo e da navegacao. NAO MEDIDO.
+FOV_CAMERA_GRAUS = 60.0
+#: Obstaculo a menos disto da frente conta como CENTRO: o Pi escolhe o lado
+#: do desvio pelo espaco que o LiDAR ve, nao pelo sinal de um desvio pequeno.
+CENTRO_MAX_GRAUS = 10.0
+
+
+def lado_do_obstaculo(pan_graus: float, x: float) -> tuple[str, float]:
+    """De que lado do robo esta o obstaculo: (lado, direcao em graus).
+
+    `x` e o centro do achado no quadro (0 esquerda, 1 direita) e `pan` para
+    onde a cabeca estava virada. Direcao positiva = direita, como no resto
+    do projeto. E esta conta que permite desviar pelo lado OPOSTO em vez de
+    so parar (EDR-0039): sem ela, o Pi recebia um HOLD sem saber onde a
+    coisa estava.
+    """
+    direcao = pan_graus + (x - 0.5) * FOV_CAMERA_GRAUS
+    if direcao > CENTRO_MAX_GRAUS:
+        return "DIREITA", round(direcao, 1)
+    if direcao < -CENTRO_MAX_GRAUS:
+        return "ESQUERDA", round(direcao, 1)
+    return "CENTRO", round(direcao, 1)
 
 
 #: Pergunta a IA. Curta: a resposta e lida por codigo (1a palavra).
@@ -250,16 +281,32 @@ class VigiaChao:
             logger.exception("obstaculo no chao: a IA nao respondeu")
             resposta = ""
         decisao, descricao = _ler_resposta(resposta)
+        lado_obstaculo, direcao_graus = lado_do_obstaculo(self._pan, achado.x)
         self.ultimo = {
             "decisao": decisao,
             "descricao": descricao,
             "pan": self._pan,
             "base": round(achado.base, 2),
+            "lado_obstaculo": lado_obstaculo,
+            "direcao_graus": direcao_graus,
             "quando": time.strftime("%H:%M:%S"),
         }
-        logger.info("obstaculo no chao: IA decidiu %s - %s", decisao, descricao)
+        logger.info(
+            "obstaculo no chao: IA decidiu %s - %s (lado %s, %+.0f graus)",
+            decisao, descricao, lado_obstaculo, direcao_graus,
+        )
         if decisao == "parar":
-            await self._comandar_navegacao({"acao": "HOLD", "origem": "visao_chao"})
+            # Nao e HOLD: e "para, desvia pelo outro lado e retoma"
+            # (EDR-0039). A manobra e do Pi, que confere o espaco lateral
+            # no LiDAR antes de girar; aqui so vai o fato e o lado.
+            await self._comandar_navegacao({
+                "acao": "DESVIO_CHAO",
+                "origem": "visao_chao",
+                "lado_obstaculo": lado_obstaculo,
+                "direcao_graus": direcao_graus,
+                "descricao": descricao,
+                "base": round(achado.base, 2),
+            })
         if self._publicar is not None:
             try:
                 await self._publicar("vision.obstaculo_chao", dict(self.ultimo))

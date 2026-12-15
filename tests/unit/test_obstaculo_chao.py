@@ -13,7 +13,13 @@ import cv2
 import numpy as np
 import pytest
 
-from orion.vision.obstaculo_chao import Achado, DetectorChao, VigiaChao, _ler_resposta
+from orion.vision.obstaculo_chao import (
+    Achado,
+    DetectorChao,
+    VigiaChao,
+    _ler_resposta,
+    lado_do_obstaculo,
+)
 
 FOTOS = Path(__file__).resolve().parents[1] / "fixtures" / "chao"
 
@@ -126,9 +132,27 @@ async def test_um_quadro_so_nao_basta_dois_confirmam_e_a_ia_manda_parar():
     assert len(perguntas) == 1
     prompt, jpeg = perguntas[0]
     assert "CHAO" in prompt and jpeg[:2] == b"\xff\xd8"
-    assert comandos == [{"acao": "HOLD", "origem": "visao_chao"}]
+    assert comandos == [{
+        "acao": "DESVIO_CHAO",
+        "origem": "visao_chao",
+        "lado_obstaculo": "CENTRO",
+        "direcao_graus": 0.0,
+        "descricao": "tapete enrolado",
+        "base": 0.8,
+    }]
     assert avisos[0][0] == "vision.obstaculo_chao"
     assert avisos[0][1]["decisao"] == "parar"
+
+
+@pytest.mark.parametrize("pan,x,esperado", [
+    (30.0, 0.9, ("DIREITA", 54.0)),    # cabeca a direita, achado a direita do quadro
+    (-30.0, 0.1, ("ESQUERDA", -54.0)),
+    (0.0, 0.6, ("CENTRO", 6.0)),       # perto da frente: o Pi escolhe o lado
+    (30.0, 0.1, ("CENTRO", 6.0)),      # cabeca a direita, achado a esquerda: a frente
+])
+def test_lado_do_obstaculo(pan, x, esperado):
+    """EDR-0039: sem o lado, o Pi nao sabe para onde desviar."""
+    assert lado_do_obstaculo(pan, x) == esperado
 
 
 @pytest.mark.asyncio

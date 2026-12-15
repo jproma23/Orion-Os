@@ -414,3 +414,57 @@ def escolher_recuperacao(
         f"sem re para recuar; direcao mais aberta esta {abs(desvio)} graus "
         f"a {lado} com {livre:.0f} cm",
     )
+
+
+#: Angulo de cada lado na convencao do projeto (0 esquerda, 180 direita).
+ANGULO_DO_LADO = {"ESQUERDA": 0.0, "DIREITA": 180.0}
+
+
+def escolher_lado_desvio_chao(
+    raios_cm,
+    lado_obstaculo: str,
+    limite_cm: float = 50.0,
+    deslocamento_max_cm: float = 40.0,
+    deslocamento_min_cm: float = 15.0,
+    meia_largura_cm: float = 25.0,
+) -> tuple[str, float] | None:
+    """Para que lado desviar de um obstaculo no chao, e quanto (EDR-0039).
+
+    O obstaculo de chao o LiDAR nao ve - quem viu foi a camera, e ela diz o
+    lado. A regra e desviar pelo lado OPOSTO, mas so se o LiDAR confirmar
+    espaco la: deslocar para cima de uma parede troca um obstaculo por
+    outro. Sem espaco no lado oposto, vale o outro lado se ele tiver
+    espaco de verdade; obstaculo no CENTRO, vale o lado mais aberto.
+
+    O deslocamento e o que cabe ate o limite de seguranca, no maximo
+    `deslocamento_max_cm` (a largura do corpo, para sair de cima do
+    obstaculo) e no minimo `deslocamento_min_cm` - menos que isso nao sai
+    do caminho da roda e so gasta manobra. Sem lado seguro, None: quem
+    chamou fica parado e devolve a decisao, em vez de girar no escuro.
+    """
+    if not raios_cm:
+        return None
+    lado_obstaculo = str(lado_obstaculo or "CENTRO").upper()
+    if lado_obstaculo == "ESQUERDA":
+        ordem = ("DIREITA", "ESQUERDA")
+    elif lado_obstaculo == "DIREITA":
+        ordem = ("ESQUERDA", "DIREITA")
+    else:
+        ordem = ("ESQUERDA", "DIREITA")
+
+    candidatos: list[tuple[str, float]] = []
+    for lado in ordem:
+        livre = livre_na_direcao(raios_cm, ANGULO_DO_LADO[lado], meia_largura_cm)
+        if livre is None:
+            continue
+        deslocamento = round(min(deslocamento_max_cm, livre - limite_cm), 1)
+        if deslocamento >= deslocamento_min_cm:
+            candidatos.append((lado, deslocamento))
+
+    if not candidatos:
+        return None
+    if lado_obstaculo == "CENTRO" and len(candidatos) == 2:
+        # Centro: o lado que comporta o maior deslocamento; empate, o
+        # primeiro da ordem (esquerda) - deterministico, sem vai-e-vem.
+        return max(candidatos, key=lambda c: c[1])
+    return candidatos[0]

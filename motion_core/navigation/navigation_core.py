@@ -36,6 +36,7 @@ from motion_core.navigation.desvio_local import (
     GIRAR,
     RECUAR,
     ajuste_de_rumo,
+    escolher_lado_desvio_chao,
     escolher_passo,
     escolher_recuperacao,
     livre_na_direcao,
@@ -256,6 +257,16 @@ class NavigationCore:
         self._recuperacao_recuo_max_cm = float(conf_recuperacao.get("recuo_max_cm", 20.0))
         self._recuperacao_recuo_min_cm = float(conf_recuperacao.get("recuo_min_cm", 10.0))
         self._recuperacao_piso_tras_cm = float(conf_recuperacao.get("piso_tras_cm", 35.0))
+        # DESVIO DE CHAO (EDR-0039, fatia 2): numeros em
+        # `navigation.desvio_chao` do orion.yaml.
+        conf_chao = config_navigation.get("desvio_chao", {}) or {}
+        self._chao_deslocamento_cm = float(conf_chao.get("deslocamento_cm", 40.0))
+        self._chao_deslocamento_min_cm = float(conf_chao.get("deslocamento_min_cm", 15.0))
+        self._chao_tentativas_max = int(conf_chao.get("tentativas_max", 3))
+        self._chao_janela_s = float(conf_chao.get("janela_s", 120.0))
+        #: Instantes dos desvios de chao recentes, para nao manobrar em laco
+        #: diante do mesmo obstaculo.
+        self._desvios_chao_em: list[float] = []
         #: Os 360 raios da ultima varredura (cm ou None), para o desvio local.
         self._raios_lidar: list | None = None
         self._raios_recebido_em: float | None = None
@@ -952,6 +963,21 @@ class NavigationCore:
         acao = dados.get("acao")
         if acao == "HOLD":
             self.parar_ja(str(dados.get("origem") or "hold"))
+            return
+        if acao == "DESVIO_CHAO":
+            # OBSTACULO NO CHAO (EDR-0039, fatia 2): para NA HORA, igual ao
+            # HOLD - a IA ja disse que a roda nao passa - mas nao morre em
+            # HOLD. A manobra (desviar pelo lado oposto e retomar) roda na
+            # vaga de comando, serializada com o resto: comando novo que
+            # chegar durante a manobra espera na vaga e o EXPLORE retomado
+            # o ve no primeiro passo. HOLD/STOP de gente cancelam a manobra
+            # pelo caminho de sempre (`_segurar_tudo` cancela a tarefa).
+            modo_anterior = self._modo
+            tarefa_parada = self.parar_ja(str(dados.get("origem") or "visao_chao"))
+            self._tarefa_comando = disparar(
+                self._executar_desvio_chao(tarefa_parada, dict(dados), modo_anterior),
+                "desvio_chao",
+            )
             return
         if acao == "MANUAL" and dados.get("comando") == "STOP":
             self.parar_ja(str(dados.get("origem") or "operador"))
@@ -2088,6 +2114,112 @@ class NavigationCore:
             "navigation.segment_completed", {"graus": 180.0, "distancia_cm": -distancia_cm}
         )
         return True
+
+    async def _executar_desvio_chao(
+        self, tarefa_parada: asyncio.Task, dados: dict[str, Any], modo_anterior: ModoNavegacao
+    ) -> None:
+        """Espera o STOP chegar ao corpo, desvia e drena a vaga de comandos.
+
+        Sem esperar a parada, o STOP assincrono podia chegar DEPOIS do
+        primeiro giro da manobra e matar o desvio no meio.
+        """
+        try:
+            await tarefa_parada
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.warning("desvio de chao: a parada nao confirmou - manobrando mesmo assim")
+        await self._desviar_chao_e_retomar(dados, modo_anterior)
+        await self._executar_pendentes()
+
+    async def _desviar_chao_e_retomar(
+        self, dados: dict[str, Any], modo_anterior: ModoNavegacao
+    ) -> None:
+        """Desvia do obstaculo no chao pelo lado oposto e retoma (EDR-0039).
+
+        A camera viu e a IA julgou (Notebook); a manobra e daqui, local,
+        conferindo o espaco lateral no LiDAR antes de girar. So retoma
+        sozinho o EXPLORE - era a patrulha andando. MANUAL e de gente (ou
+        do Nav2): nao manobra por cima do operador, so para e avisa. Os
+        outros modos devolvem a decisao a IA na hora (`behavior.reconsiderar`),
+        em vez de esperar o ciclo dela com o robo parado.
+        """
+        descricao = str(dados.get("descricao") or "obstaculo no chao")
+        lado_obstaculo = str(dados.get("lado_obstaculo") or "CENTRO").upper()
+
+        async def _ficar_e_avisar(motivo: str) -> None:
+            logger.warning(
+                "desvio de chao: nao desviei (%s) - parado, devolvendo a decisao", motivo
+            )
+            await self._event_bus.publish(
+                "navigation.desvio_chao",
+                {
+                    "descricao": descricao,
+                    "lado_obstaculo": lado_obstaculo,
+                    "desviou": False,
+                    "motivo": motivo,
+                },
+            )
+            await self._event_bus.publish(
+                "behavior.reconsiderar",
+                {"origem": "visao_chao", "motivo": f"obstaculo no chao: {descricao}"},
+            )
+
+        if modo_anterior in (ModoNavegacao.MANUAL, ModoNavegacao.FOLLOW):
+            await _ficar_e_avisar(f"modo {modo_anterior.value} nao e patrulha")
+            return
+
+        agora = time.monotonic()
+        self._desvios_chao_em = [
+            t for t in self._desvios_chao_em if agora - t <= self._chao_janela_s
+        ]
+        if len(self._desvios_chao_em) >= self._chao_tentativas_max:
+            await _ficar_e_avisar(
+                f"{self._chao_tentativas_max} desvios em {self._chao_janela_s:.0f} s"
+            )
+            return
+
+        escolha = escolher_lado_desvio_chao(
+            self._raios_lidar,
+            lado_obstaculo,
+            limite_cm=self._limite_desvio_cm,
+            deslocamento_max_cm=self._chao_deslocamento_cm,
+            deslocamento_min_cm=self._chao_deslocamento_min_cm,
+            meia_largura_cm=self._meia_largura_desvio_cm,
+        )
+        if escolha is None:
+            await _ficar_e_avisar("sem espaco lateral confirmado pelo LiDAR")
+            return
+        lado, deslocamento_cm = escolha
+        self._desvios_chao_em.append(agora)
+        giro = 90.0 if lado == "DIREITA" else -90.0
+        logger.info(
+            "desvio de chao: %s a %s - deslocando %.0f cm para a %s",
+            descricao, lado_obstaculo.lower(), deslocamento_cm, lado.lower(),
+        )
+        await self._girar_explore(giro)
+        completou = await self._avancar_explore(deslocamento_cm)
+        await self._girar_explore(-giro)
+        retomou = bool(completou and modo_anterior is ModoNavegacao.EXPLORE)
+        await self._event_bus.publish(
+            "navigation.desvio_chao",
+            {
+                "descricao": descricao,
+                "lado_obstaculo": lado_obstaculo,
+                "desviou": bool(completou),
+                "lado": lado,
+                "deslocamento_cm": deslocamento_cm,
+                "retomou": retomou,
+            },
+        )
+        if retomou:
+            logger.info("desvio de chao: desviado - retomando o EXPLORE")
+            await self.executar_explore()
+        else:
+            await self._event_bus.publish(
+                "behavior.reconsiderar",
+                {"origem": "visao_chao", "motivo": f"desviou de: {descricao}"},
+            )
 
     async def _olhar_para(self, graus: float) -> None:
         """A camera olha para onde o robo vai (2026-11-08, dono: "auto alinhamento").

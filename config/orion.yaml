@@ -318,6 +318,20 @@ navigation:
     recuo_min_cm: 10
     piso_tras_cm: 35
 
+  # DESVIO DE OBSTACULO NO CHAO (EDR-0039, fatia 2, 2026-12-15): a camera
+  # ve o que o LiDAR a 45 cm nao ve, a IA diz se a roda passa por cima e o
+  # Pi desvia pelo lado oposto e retoma, em vez de HOLD definitivo.
+  # - deslocamento_cm: quanto ele se desloca para o lado (a largura do
+  #   corpo e 39 cm; 40 sai de cima do obstaculo). So anda o que o LiDAR
+  #   confirmar livre naquele lado, no minimo deslocamento_min_cm.
+  # - tentativas_max/janela_s: desvios seguidos sem sair do lugar viram
+  #   parada com aviso, nao laco de manobra.
+  desvio_chao:
+    deslocamento_cm: 40
+    deslocamento_min_cm: 15
+    tentativas_max: 3
+    janela_s: 120
+
   # LiDAR LD06 (Motion Core, USB serial) na checagem tatica de obstaculo.
   # `lidar_frontal_angulos_graus` e a janela em torno da FRENTE do robo
   # (convencao do mapa da web: 0° = esquerda, 90° = frente, 180° = direita):

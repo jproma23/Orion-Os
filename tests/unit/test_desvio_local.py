@@ -253,3 +253,42 @@ def test_recuperacao_cercado_desiste():
 
 def test_recuperacao_sem_leitura_desiste():
     assert escolher_recuperacao(None).acao == BLOQUEADO
+
+
+# --- EDR-0039 fatia 2: lado do desvio de obstaculo no chao ---
+
+from motion_core.navigation.desvio_local import escolher_lado_desvio_chao  # noqa: E402
+
+
+def test_desvio_chao_vai_para_o_lado_oposto_ao_obstaculo():
+    raios = _sala()  # tudo aberto
+    assert escolher_lado_desvio_chao(raios, "ESQUERDA") == ("DIREITA", 40.0)
+    assert escolher_lado_desvio_chao(raios, "DIREITA") == ("ESQUERDA", 40.0)
+
+
+def test_desvio_chao_no_centro_vai_para_o_lado_mais_aberto():
+    raios = _sala(f150_210=70.0)  # direita curta: so cabem 20 cm de deslocamento
+    lado, deslocamento = escolher_lado_desvio_chao(raios, "CENTRO")
+    assert lado == "ESQUERDA"
+    assert deslocamento == 40.0
+
+
+def test_desvio_chao_sem_espaco_no_oposto_usa_o_outro_lado():
+    """Obstaculo a esquerda, parede a direita: deslocar a esquerda mesmo
+    assim, se la houver espaco confirmado - parar e o ultimo recurso."""
+    raios = _sala(f150_210=40.0)
+    assert escolher_lado_desvio_chao(raios, "ESQUERDA") == ("ESQUERDA", 40.0)
+
+
+def test_desvio_chao_deslocamento_e_o_que_cabe_ate_o_limite():
+    raios = _sala(f150_210=70.0)
+    lado, deslocamento = escolher_lado_desvio_chao(raios, "ESQUERDA")
+    assert lado == "DIREITA"
+    # O corredor mede a projecao: os pontos da diagonal encurtam os 70 cm
+    # para ~66 livres, entao desloca ~16 e para a 50 do obstaculo lateral.
+    assert deslocamento == pytest.approx(15.8, abs=1.0)
+
+
+def test_desvio_chao_cercado_nao_desvia():
+    assert escolher_lado_desvio_chao(_sala(padrao=40.0), "CENTRO") is None
+    assert escolher_lado_desvio_chao(None, "ESQUERDA") is None

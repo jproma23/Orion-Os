@@ -257,3 +257,87 @@ async def test_explore_desiste_depois_das_tentativas_e_avisa_uma_vez():
     assert robo.recuos == [20.0, 20.0, 20.0]
     assert robo.avancos == []
     assert robo.obstaculos == ["obstaculo_frontal"]
+
+
+# --- EDR-0039 fatia 2: desvio de obstaculo no chao e retomada ---
+
+
+class NavChao:
+    """So o que `_desviar_chao_e_retomar` usa - sem bus, sem hardware."""
+
+    def __init__(self, raios) -> None:
+        self._raios_lidar = raios
+        self._limite_desvio_cm = 50.0
+        self._meia_largura_desvio_cm = 25.0
+        self._chao_deslocamento_cm = 40.0
+        self._chao_deslocamento_min_cm = 15.0
+        self._chao_tentativas_max = 3
+        self._chao_janela_s = 120.0
+        self._desvios_chao_em: list[float] = []
+        self.giros: list[float] = []
+        self.avancos: list[float] = []
+        self.retomou_explore = False
+        self._event_bus = _BusFalso()
+
+    async def _girar_explore(self, graus):
+        self.giros.append(graus)
+
+    async def _avancar_explore(self, distancia_cm):
+        self.avancos.append(distancia_cm)
+        return True
+
+    async def executar_explore(self):
+        self.retomou_explore = True
+
+    _desviar_chao_e_retomar = nav.NavigationCore._desviar_chao_e_retomar
+
+
+@pytest.mark.asyncio
+async def test_desvio_chao_desloca_para_o_oposto_e_retoma_o_explore():
+    robo = NavChao([300.0] * 360)
+    await robo._desviar_chao_e_retomar(
+        {"lado_obstaculo": "ESQUERDA", "descricao": "tapete enrolado"},
+        nav.ModoNavegacao.EXPLORE,
+    )
+    assert robo.giros == [90.0, -90.0], "gira para a direita, desloca e volta ao rumo"
+    assert robo.avancos == [40.0]
+    assert robo.retomou_explore, "a patrulha continua, nao morre em HOLD"
+    eventos = [d for t, d in robo._event_bus.publicados if t == "navigation.desvio_chao"]
+    assert eventos[0]["desviou"] is True and eventos[0]["lado"] == "DIREITA"
+
+
+@pytest.mark.asyncio
+async def test_desvio_chao_sem_espaco_lateral_para_e_devolve_a_decisao():
+    robo = NavChao([40.0] * 360)
+    await robo._desviar_chao_e_retomar(
+        {"lado_obstaculo": "CENTRO", "descricao": "fio solto"},
+        nav.ModoNavegacao.EXPLORE,
+    )
+    assert robo.giros == [] and robo.avancos == []
+    assert not robo.retomou_explore
+    topicos = [t for t, _ in robo._event_bus.publicados]
+    assert "behavior.reconsiderar" in topicos
+
+
+@pytest.mark.asyncio
+async def test_desvio_chao_no_manual_nao_manobra_por_cima_do_operador():
+    robo = NavChao([300.0] * 360)
+    await robo._desviar_chao_e_retomar(
+        {"lado_obstaculo": "DIREITA", "descricao": "sapato"},
+        nav.ModoNavegacao.MANUAL,
+    )
+    assert robo.giros == [] and robo.avancos == []
+    assert not robo.retomou_explore
+
+
+@pytest.mark.asyncio
+async def test_desvio_chao_repetido_vira_parada_com_aviso():
+    robo = NavChao([300.0] * 360)
+    for _ in range(4):
+        robo.retomou_explore = False
+        await robo._desviar_chao_e_retomar(
+            {"lado_obstaculo": "CENTRO", "descricao": "pano"},
+            nav.ModoNavegacao.EXPLORE,
+        )
+    assert robo.avancos == [40.0, 40.0, 40.0], "3 desvios; o 4o nao manobra em laco"
+    assert not robo.retomou_explore

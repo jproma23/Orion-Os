@@ -9663,3 +9663,22 @@ estranhas. Hoje as travas fazem ele preferir ficar parado.
   com o dono ao lado e MANUAL à mão — vão estreito, ré livre e ré fechada —
   e medir com trena quanta ré é segura. Depois, fatia 2: obstáculo no chão
   com desvio pelo lado e retomada, em vez de `HOLD` definitivo.
+
+**Fatia 2 implementada — obstáculo no chão com desvio e retomada.** Antes:
+a IA dizia PARAR e o Notebook mandava `HOLD` — a patrulha morria ali, sem
+desvio e sem retomada, e o Pi nem sabia de que lado a coisa estava. Agora
+o Notebook manda `DESVIO_CHAO` com o lado do obstáculo (pan da cabeça +
+posição no quadro, `lado_do_obstaculo`) e a descrição da IA; o Pi para na
+hora igual ao HOLD, confere o espaço lateral no LiDAR
+(`desvio_local.escolher_lado_desvio_chao`), desloca até 40 cm para o lado
+oposto (só o que couber até o limite de 50 cm; sem espaço no oposto, vale
+o outro lado se tiver espaço de verdade), volta ao rumo e **retoma o
+EXPLORE**. Sem lado seguro, ou com 3 desvios em 120 s, fica parado e
+devolve a decisão à IA na hora (`behavior.reconsiderar`), em vez de
+esperar o ciclo dela. No MANUAL/FOLLOW não manobra por cima do operador:
+só para e avisa. Números em `navigation.desvio_chao` do `orion.yaml`;
+evento `navigation.desvio_chao` repassado pela webui. A IA continua
+decidindo o semântico (a roda passa ou não passa); a manobra é local no
+Pi, como manda o EDR-0039. Ainda não testado no robô: testar com tapete
+enrolado/pano no caminho, com o dono ao lado e MANUAL à mão. Próxima
+fatia: estados de patrulha (observar pessoas andando, pausas curtas).

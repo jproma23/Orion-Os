@@ -92,6 +92,9 @@ TOPICOS_REPASSADOS = (
     # Recuperacao do EXPLORE (EDR-0039): sem repassar, o robo recua e gira
     # sem explicacao nenhuma na tela.
     "navigation.recuperacao",
+    # Desvio de obstaculo no chao (EDR-0039, fatia 2): idem, o deslocamento
+    # lateral precisa de explicacao na tela.
+    "navigation.desvio_chao",
     # Banco recriado do zero (memoria perdida) e backup falhando: so linha
     # de log ate 12/11. Entram tambem nos erros recentes.
     "database.rebuilt",
