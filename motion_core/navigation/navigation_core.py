@@ -1584,6 +1584,9 @@ class NavigationCore:
         (08/11): "me siga".
         """
         await self._mudar_modo(ModoNavegacao.FOLLOW)
+        #: Sessao do siga-me: resposta da IA de sessao velha nao vale.
+        self._sessao_follow = getattr(self, "_sessao_follow", 0) + 1
+        self._pan_follow_graus = 0.0
         self._ultima_deteccao_follow_s = time.monotonic()
         self._alvo_follow = None
         self._alvo_lidar = None
@@ -1598,8 +1601,12 @@ class NavigationCore:
             "freios": 0,
             "decisoes": [],  # [(opcao, motivo, achou_depois)]
         }
-        if self._tarefa_follow is not None:
+        if self._tarefa_follow is not None and not self._tarefa_follow.done():
             self._tarefa_follow.cancel()
+            try:
+                await self._tarefa_follow
+            except asyncio.CancelledError:
+                pass
         self._tarefa_follow = disparar(self._laco_follow(), "follow")
         # CABECA PARA CIMA (teste de 08/11 16:38): com a camera a 45 cm do chao
         # e a cabeca nivelada, quem esta em pe perto do robo e so canela e pe -
@@ -1634,7 +1641,9 @@ class NavigationCore:
         self._ultima_deteccao_follow_s = agora
         sumida = self._camera_viu_em is None or agora - self._camera_viu_em > FOLLOW_IDADE_MAX_ALVO_S
         self._camera_viu_em = agora
-        self._deteccoes_follow += 1
+        # Confirmacao nao atravessa perda (auditoria geral 2026-12-15):
+        # depois de sumir, precisa ver 2 vezes de novo para avancar.
+        self._deteccoes_follow = 1 if sumida else self._deteccoes_follow + 1
         resumo = self._resumo_follow
         if resumo and resumo.get("achou_em") is None:
             resumo["achou_em"] = agora - resumo["inicio"]
@@ -1772,9 +1781,16 @@ class NavigationCore:
             and distancia > self._follow_distancia_cm
         ):
             livre = livre_na_direcao(self._raios_lidar, 90.0, self._meia_largura_desvio_cm)
-            if (livre is None or livre <= FOLLOW_FREIO_CM + FOLLOW_FOLGA_FREIO_CM) and self._resumo_follow:
+            if livre is None:
+                # SEM ECO NAO E PAREDE (dono, 2026-12-15: "simplesmente nao
+                # funciona"): em sala aberta a janela da frente volta sem
+                # eco, livre_na_direcao diz "nao sei" e o avanco nunca
+                # saia. A pessoa foi MEDIDA pelo LiDAR a `distancia`: ela
+                # e o limite do avanco, com o freio por cima.
+                livre = distancia
+            if livre <= FOLLOW_FREIO_CM + FOLLOW_FOLGA_FREIO_CM and self._resumo_follow:
                 self._resumo_follow["freios"] = self._resumo_follow.get("freios", 0) + 1
-            if livre is not None and livre > FOLLOW_FREIO_CM + FOLLOW_FOLGA_FREIO_CM:
+            if livre > FOLLOW_FREIO_CM + FOLLOW_FOLGA_FREIO_CM:
                 v = min(
                     FOLLOW_V_MAX_M_S,
                     (distancia - self._follow_distancia_cm) / 100.0 * FOLLOW_V_MAX_M_S,
@@ -1804,7 +1820,7 @@ class NavigationCore:
                         if decisao is None and self._camera_viu_em is not None:
                             self._resumo_follow["perdas"] = self._resumo_follow.get("perdas", 0) + 1
                         self._perguntando_follow = True
-                        disparar(self._perguntar_ia_follow(), "follow_pergunta_ia")
+                        disparar(self._perguntar_ia_follow(self._sessao_follow), "follow_pergunta_ia")
                 v, w = self._velocidade_follow()
                 ciclo = getattr(self, "_ciclo_follow", 0) + 1
                 self._ciclo_follow = ciclo
@@ -1898,7 +1914,7 @@ class NavigationCore:
         )
         return "\n".join(linhas)
 
-    async def _perguntar_ia_follow(self) -> None:
+    async def _perguntar_ia_follow(self, sessao: int | None = None) -> None:
         """Pergunta a IA o que fazer sem a pessoa a vista. Sem resposta: espera."""
         try:
             experiencias: list[dict] = []
@@ -1925,7 +1941,9 @@ class NavigationCore:
                     opcao, motivo = escolha, str(resposta.payload.get("motivo", ""))
             except Exception:
                 logger.debug("follow: IA indisponivel - espero", exc_info=True)
-            if self._modo != ModoNavegacao.FOLLOW:
+            if self._modo != ModoNavegacao.FOLLOW or (
+                sessao is not None and sessao != getattr(self, "_sessao_follow", 0)
+            ):
                 return
             self._decisao_follow = (opcao, motivo, time.monotonic())
             if self._resumo_follow is not None:

@@ -9771,3 +9771,11 @@ apagar: é histórico, mas não é o corpo atual. Ficou de fora, de
 propósito: config morta conhecida (o teste `test_config_sem_leitor` a
 lista; apagar é decisão separada) e `decisao_estrategica`/`conselho_protocolo`,
 que estão vivos.
+
+**Siga-me não funcionava.** Causa provável principal: em sala aberta a
+janela da frente do LiDAR volta sem eco, `livre_na_direcao` responde
+"não sei" e o avanço do FOLLOW nunca saía, mesmo com a pessoa medida.
+Agora, sem eco, o limite do avanço é a distância medida da pessoa, com
+o freio de 50 cm por cima. Junto: confirmação de 2 detecções zera após
+perda, resposta da IA de sessão velha é descartada, laço anterior é
+aguardado ao reiniciar e o pan zera no início. Não testado no robô.

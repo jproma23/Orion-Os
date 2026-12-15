@@ -1153,3 +1153,24 @@ async def test_pedido_de_cabeca_descartado_nao_muda_o_follow(cenario):
     await cenario.bus.publish("motion.cabeca_posicao", {"pan": 40.0, "tilt": 0, "origem": "visao"})
     await cenario.bus.aguardar_fila_vazia()
     assert cenario.nav._pan_follow_graus == 40.0
+
+
+@pytest.mark.asyncio
+async def test_follow_anda_em_sala_aberta_sem_eco_na_frente(cenario):
+    """Dono, 2026-12-15: "simplesmente nao funciona". Em sala aberta a
+    janela da frente volta sem eco, livre_na_direcao diz "nao sei" e o
+    avanco nunca saia - mesmo com a pessoa medida pelo LiDAR."""
+    raios = [None] * 360
+    for angulo in range(85, 96):  # so as pernas da pessoa ecoam, a 200 cm
+        raios[angulo] = 200.0
+    await cenario.bus.publish("lidar.scan", {"raios_cm": raios})
+    await cenario.nav.iniciar_follow()
+    await cenario.bus.publish("motion.cabeca_posicao", {"pan": 0.0, "tilt": 0})
+    await cenario.bus.aguardar_fila_vazia()
+    for _ in range(2):
+        await cenario.bus.publish(
+            "vision.person_detected", {"classe": "person", "caixa": (280, 100, 360, 400)}
+        )
+    await cenario.bus.aguardar_fila_vazia()
+    await asyncio.sleep(0.5)
+    assert any(v > 0 for v, _ in _cmd_vel(cenario))
