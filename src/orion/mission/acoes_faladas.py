@@ -85,7 +85,7 @@ SEPARADOR_ARGUMENTO = "|"
 #: entrega escrita errada ("cabeça", com cedilha) cairia em nenhum despachante
 #: e a acao nao faria nada, sem erro nenhum - a falha silenciosa de sempre.
 ENTREGAS = frozenset(
-    {"hardware", "cabeca", "recado", "conhecimento", "internet", "navegacao"}
+    {"hardware", "cabeca", "recado", "conhecimento", "internet", "navegacao", "karaoke"}
 )
 
 #: Limites dos servos da cabeca. Os MESMOS numeros do webui/server.py e do
@@ -164,6 +164,18 @@ class AcaoFalada:
 
 
 _CATALOGO: tuple[AcaoFalada, ...] = (
+    AcaoFalada(
+        nome="karaoke",
+        descricao=(
+            "abrir o karaoke na tela da frente e tocar uma musica para a "
+            "pessoa cantar junto, com a letra sincronizada. Escreva depois "
+            "do nome a musica pedida, se a pessoa disse; sem nome toca a primeira"
+        ),
+        entrega="karaoke",
+        precisa_argumento=False,
+        argumento_em_duas_partes=False,
+        resposta="Karaokê! A letra está na minha tela.",
+    ),
     AcaoFalada(
         nome="me_siga",
         descricao=(

@@ -674,6 +674,10 @@ async def principal() -> None:
             banco_ementas, texto, {a.id for a in banco_aulas.listar()}
         )
 
+    from orion.display.karaoke import Karaoke
+
+    _karaoke = Karaoke(bus)
+    _karaoke.registrar()
     planner = MissionPlanner(
         ia,
         professor=professor,
@@ -699,6 +703,7 @@ async def principal() -> None:
         # entre a conversa e o vault de longo prazo.
         guardar_conhecimento=guardar_conhecimento,
         comandar_navegacao=comandar_navegacao,
+        iniciar_karaoke=_karaoke.tocar,
         # JARVIS Plugins: code_executor, file_operations, system_control, etc.
     )
 

@@ -58,6 +58,7 @@ TOPICOS_REPASSADOS = (
     # Comeco/fim da aula (2026-11-12): o rosto leve abre o Firefox do quadro
     # so durante a aula (dono: "abre o firefox so durante a aula").
     "display.aula",
+    "display.karaoke",
 )
 
 #: Teto de blocos do quadro guardados para quem conecta depois (uma aula tem

@@ -450,11 +450,13 @@ class MissionPlanner:
         autoconhecimento=None,
         ementas=None,
         estado_corpo: CallbackEstadoCorpo | None = None,
+        iniciar_karaoke=None,
     ) -> None:
         #: O corpo agora (LiDAR, bussola, ultimo movimento conferido) - entra
         #: no prompt junto do catalogo de acoes. Sem isto o modelo decidia
         #: "anda para frente" sem saber se havia uma parede a 20 cm.
         self._estado_corpo = estado_corpo
+        self._iniciar_karaoke = iniciar_karaoke
         #: Responde "o que voce ensina?" a partir do mapa das ementas.
         self._ementas = ementas
         # A escuta da escolha de aula dura UM turno (modo aula,
@@ -1121,6 +1123,10 @@ class MissionPlanner:
                 await self._comandar_navegacao(
                     {"acao": acao.acao_navegacao, **_parametros_do_comando(acao, argumento)}
                 )
+            elif acao.entrega == "karaoke":
+                if self._iniciar_karaoke is None:
+                    raise _SemCaminho("sem callback de karaoke")
+                return await self._iniciar_karaoke(argumento)
             elif acao.entrega == "internet":
                 # SAI AQUI, e a saida antecipada e o ponto: nas outras acoes
                 # a fala do modelo vence (`falado or acao.resposta`), porque

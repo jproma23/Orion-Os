@@ -9779,3 +9779,12 @@ Agora, sem eco, o limite do avanço é a distância medida da pessoa, com
 o freio de 50 cm por cima. Junto: confirmação de 2 detecções zera após
 perda, resposta da IA de sessão velha é descartada, laço anterior é
 aguardado ao reiniciar e o pan zera no início. Não testado no robô.
+
+**Karaokê v1 + roteiro da diversão.** Dono aprovou todas as ideias e
+pediu karaokê na tela da frente; roteiro em
+`docs/roteiro-diversao-2026-12-15.md`. Karaokê: músicas locais em
+`data/karaoke/` no Notebook, pares `nome.lrc` + `nome.mp3`; comando de
+voz "karaokê"/"vamos cantar" (catálogo + gatilho local sem IA); letra
+sincronizada grande na tela do avatar com próxima linha e progresso;
+áudio pelo tocador do sistema. Sem música, ele diz o que tem e onde
+colocar. Pontuação pela voz fica para a fatia 2.

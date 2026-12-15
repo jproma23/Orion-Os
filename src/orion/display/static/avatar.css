@@ -321,3 +321,16 @@ body.aula #fala.legenda {
   #dedo { transition: opacity .3s; }
   .bloco { animation: none; }
 }
+
+/* KARAOKE (2026-12-15) */
+#karaoke { position: fixed; inset: auto 4vw 6vh 4vw; text-align: center;
+  opacity: 0; pointer-events: none; transition: opacity .4s; z-index: 40; }
+#karaoke.show { opacity: 1; }
+#karaoke .k-titulo { font-size: 3vh; opacity: .8; margin-bottom: 1vh; }
+#karaoke .k-linha { font-size: 7vh; font-weight: 800; line-height: 1.15;
+  text-shadow: 0 2px 18px rgba(0,0,0,.7); }
+#karaoke .k-proxima { font-size: 4vh; opacity: .55; margin-top: 1vh; }
+#karaoke .k-barra { height: 1vh; background: rgba(255,255,255,.18);
+  border-radius: 1vh; margin-top: 3vh; overflow: hidden; }
+#karaoke .k-progresso { height: 100%; width: 0; background: #ffd54d;
+  transition: width .5s linear; }
