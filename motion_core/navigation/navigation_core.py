@@ -1150,12 +1150,13 @@ class NavigationCore:
     # navegacao nem sabia (FOLLOW/EXPLORE voltavam a andar em <=200 ms); e
     # nenhum cancelava o goal do Nav2. Agora todo STOP que conta passa por aqui.
 
-    def _segurar_tudo(self) -> ModoNavegacao:
+    def _segurar_tudo(self) -> tuple[ModoNavegacao, EstadoPatrulha]:
         """A parte SINCRONA da parada: roda inteira antes de qualquer `await`.
 
         Sincrona de proposito: entre dois `await` nenhum outro handler roda,
         entao nada que chegue depois (uma VELOCIDADE, o proximo passo do
-        EXPLORE) consegue passar na frente. Devolve o modo anterior.
+        EXPLORE) consegue passar na frente. Devolve o modo e o estado de
+        patrulha anteriores.
         """
         atual = asyncio.current_task()
         self._comando_pendente = None
@@ -1175,12 +1176,28 @@ class NavigationCore:
         self._modo = ModoNavegacao.HOLD
         self._velocidade_travada = True
         self._avisou_velocidade_travada = False
-        return anterior
+        # A missao acabou junto: estado velho (ex.: OBSERVAR) deixava a
+        # varredura do chao suspensa para sempre e a cabeca sem dono
+        # depois de um STOP no meio da pausa (auditoria 2026-12-15).
+        estado_anterior = self._estado_patrulha
+        self._estado_patrulha = EstadoPatrulha.ENCERRADA
+        return anterior, estado_anterior
 
-    async def _anunciar_e_parar(self, origem: str, anterior: ModoNavegacao) -> None:
+    async def _anunciar_e_parar(
+        self, origem: str, anterior: ModoNavegacao, estado_anterior: EstadoPatrulha
+    ) -> None:
         """A parte que espera: avisa o bus e manda o STOP ao corpo."""
         humana = origem in ORIGENS_HUMANAS_DE_PARADA
         logger.info("navegacao: PARAR (origem=%s, era %s)", origem, anterior.value)
+        if estado_anterior is not EstadoPatrulha.ENCERRADA:
+            await self._event_bus.publish(
+                "navigation.patrulha_estado",
+                {
+                    "estado": EstadoPatrulha.ENCERRADA.value,
+                    "anterior": estado_anterior.value,
+                    "motivo": f"parada ({origem})",
+                },
+            )
         if anterior is not ModoNavegacao.HOLD:
             await self._event_bus.publish(
                 "navigation.mode_changed", {"modo": ModoNavegacao.HOLD.value}
@@ -1207,8 +1224,8 @@ class NavigationCore:
         comando e o FOLLOW, poe em HOLD e trava a VELOCIDADE do Nav2. Depois
         publica `navigation.parar` {origem, humana} e manda STOP ao corpo.
         """
-        anterior = self._segurar_tudo()
-        await self._anunciar_e_parar(origem, anterior)
+        anterior, estado_anterior = self._segurar_tudo()
+        await self._anunciar_e_parar(origem, anterior, estado_anterior)
 
     def parar_ja(self, origem: str) -> asyncio.Task:
         """O mesmo `parar_tudo`, para quem NAO pode esperar o ACK do corpo.
@@ -1218,8 +1235,10 @@ class NavigationCore:
         numa tarefa, para o bus e a recepcao do Notebook nao ficarem presos
         ate 1,5 s esperando o ACK de um corpo que talvez esteja fora.
         """
-        anterior = self._segurar_tudo()
-        return disparar(self._anunciar_e_parar(origem, anterior), "parar_tudo")
+        anterior, estado_anterior = self._segurar_tudo()
+        return disparar(
+            self._anunciar_e_parar(origem, anterior, estado_anterior), "parar_tudo"
+        )
 
     # ---------- MANUAL ----------
 

@@ -503,6 +503,14 @@ class IaEstrategica(Comportamento):
         #: uma pessoa ("Jarvis, me siga") - ver `_consultar`.
         self._modo_navegacao: str | None = None
         event_bus.subscribe("navigation.mode_changed", self._ao_mudar_modo_navegacao)
+        #: Estado da missao de patrulha (EDR-0039). Sem isto a IA decidia
+        #: cada trecho as cegas - e, pior, repetir "explorar" depois de um
+        #: trecho concluido era engolido pelo `mudou` de `_consultar`,
+        #: porque a acao nao tinha mudado: a patrulha andava um trecho e
+        #: ficava parada com a IA "decidindo explorar" no dashboard.
+        self._estado_patrulha: str | None = None
+        self._motivo_patrulha: str = ""
+        event_bus.subscribe("navigation.patrulha_estado", self._ao_mudar_estado_patrulha)
 
     async def _ao_pedirem_reconsideracao(self, evento: Evento) -> None:
         """Alguém viu algo que não dá para esperar 30s - decida agora.
@@ -538,11 +546,14 @@ class IaEstrategica(Comportamento):
         if self._espera_inicial_s > 0:
             await asyncio.sleep(self._espera_inicial_s)
         while self._executando:
+            # Limpar ANTES de consultar: um `reconsiderar` que chega DURANTE
+            # a consulta (ate 25 s) e pedido para a PROXIMA decisao. Com o
+            # clear depois, ele era apagado e a urgencia esperava o ciclo
+            # inteiro - ate 600 s parado (auditoria 2026-12-15).
+            self._reconsiderar.clear()
             await self._consultar()
             # Espera o intervalo normal OU um pedido de pressa, o que vier
-            # primeiro. `clear()` antes de esperar para não consumir um pedido
-            # que chegou durante a consulta que acabou de rodar.
-            self._reconsiderar.clear()
+            # primeiro.
             try:
                 await asyncio.wait_for(self._reconsiderar.wait(), timeout=self._intervalo_s)
             except TimeoutError:
@@ -550,6 +561,23 @@ class IaEstrategica(Comportamento):
 
     async def _ao_mudar_modo_navegacao(self, evento: Evento) -> None:
         self._modo_navegacao = str(evento.dados.get("modo") or "") or None
+
+    async def _ao_mudar_estado_patrulha(self, evento: Evento) -> None:
+        """A missao de patrulha mudou de estado (EDR-0039).
+
+        Trecho concluido ou parada segura sao o momento de decidir de
+        novo - e decidir "explorar" outra vez TEM que virar comando novo.
+        Como `executar()` publica uma vez por ativacao e `_consultar` so
+        reavalia quando a acao muda, repetir a mesma palavra era engolido:
+        a patrulha morria no fim do primeiro trecho. Zerar a acao atual
+        aqui faz a proxima escolha, mesmo igual, contar como mudanca.
+        """
+        self._estado_patrulha = str(evento.dados.get("estado") or "") or None
+        self._motivo_patrulha = str(evento.dados.get("motivo") or "")
+        if self._estado_patrulha in ("concluida", "parar_seguro"):
+            if self._acao_atual == "explorar":
+                self._acao_atual = None
+            self._reconsiderar.set()
 
     async def _consultar(self) -> None:
         # ORDEM DE GENTE VENCE A INICIATIVA (teste de 08/11 16:41): seis
@@ -559,6 +587,25 @@ class IaEstrategica(Comportamento):
         # pessoa ou alguem disse para).
         if (self._modo_navegacao or "").upper() == "FOLLOW":
             logger.debug("IA: seguindo uma pessoa - nao decido movimento agora")
+            return
+        # PATRULHA EM CURSO NAO SE INTERROMPE POR CONSULTA (EDR-0039,
+        # auditoria 2026-12-15). A IA decide a MISSAO; quem executa os
+        # trechos e a navegacao, com estados proprios. Consultada no meio
+        # do trecho, uma acao trivial ("acender_luz", "olhar_em_volta")
+        # entrava na vaga unica da navegacao e matava a missao, e um
+        # "parar" cancelava justamente a recuperacao da fatia 1. Ela volta
+        # a opinar quando a navegacao publicar concluida/parar_seguro
+        # (que seta o reconsiderar). Interrupcao continua existindo pelos
+        # canais certos: voz, gesto, STOP e seguranca.
+        if self._estado_patrulha in (
+            "andar_varrer",
+            "observar",
+            "desviar",
+            "recuperar",
+        ):
+            logger.debug(
+                "IA: patrulha em curso (%s) - nao interrompo o trecho", self._estado_patrulha
+            )
             return
         nome_ativo = self._maestro.ativo_nome if self._maestro else None
         # Seguranca nao se negocia: com a vigilancia de obstaculo no comando,
@@ -595,6 +642,13 @@ class IaEstrategica(Comportamento):
                 logger.warning("falha ao medir os impulsos", exc_info=True)
                 retrato_agora, estado_goap = None, None
         partes.append(f"comportamento_ativo: {nome_ativo}")
+        if self._estado_patrulha:
+            # A IA precisa saber que existe uma missao e como ela terminou,
+            # senao ve um robo parado e escolhe "parar" com razao - e a
+            # patrulha acaba sem ninguem ter decidido acabar com ela.
+            partes.append(
+                f"patrulha: estado={self._estado_patrulha} motivo={self._motivo_patrulha}"
+            )
         estado = "\n".join(p for p in partes if p)
         # COM GOAP a IA escolhe um OBJETIVO; sem ele, uma acao. A lista muda,
         # o protocolo nao: o conselheiro do Notebook e generico quanto as

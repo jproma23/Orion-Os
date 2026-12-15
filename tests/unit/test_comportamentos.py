@@ -1393,3 +1393,54 @@ async def test_nav2_pausar_nao_dispara_o_hold_do_joystick_solto():
     await laco
     bus.parar()
     await tarefa_bus
+
+
+# --- EDR-0039: continuidade da patrulha no maestro (auditoria 2026-12-15) ---
+
+
+class _EventoFalso:
+    def __init__(self, dados):
+        self.dados = dados
+
+
+@pytest.mark.asyncio
+async def test_explorar_repetido_apos_trecho_concluido_vira_comando_novo():
+    """A patrulha morria no fim do primeiro trecho: a IA escolhia
+    "explorar" de novo, a acao nao tinha mudado e nada era publicado."""
+    bus = EventBus()
+    comm = _ComunicacaoFalsa(acao="explorar")
+    ia = IaEstrategica(bus, comm)
+    reavaliacoes = []
+    ia._reavaliar = lambda: reavaliacoes.append(True)
+
+    await ia._consultar()
+    assert ia._acao_atual == "explorar" and len(reavaliacoes) == 1
+
+    await ia._consultar()  # mesma palavra, sem trecho no meio: nao repete
+    assert len(reavaliacoes) == 1
+
+    await ia._ao_mudar_estado_patrulha(
+        _EventoFalso({"estado": "concluida", "motivo": "trecho concluido"})
+    )
+    assert ia._acao_atual is None
+    assert ia._reconsiderar.is_set(), "decide agora, nao no ciclo de 600 s"
+
+    await ia._consultar()  # "explorar" de novo = trecho novo
+    assert ia._acao_atual == "explorar" and len(reavaliacoes) == 2
+    assert "patrulha: estado=concluida" in comm.pedidos[-1]["contexto"]
+
+
+@pytest.mark.asyncio
+async def test_ia_nao_interrompe_patrulha_em_curso():
+    """A IA decide a missao; o trecho e da navegacao. Consultada no meio,
+    uma acao trivial matava a patrulha na vaga unica da navegacao."""
+    bus = EventBus()
+    comm = _ComunicacaoFalsa(acao="parar")
+    ia = IaEstrategica(bus, comm)
+    ia._acao_atual = "explorar"
+    await ia._ao_mudar_estado_patrulha(
+        _EventoFalso({"estado": "recuperar", "motivo": "bloqueado"})
+    )
+    await ia._consultar()
+    assert comm.pedidos == [], "nem pergunta: a recuperacao nao se interrompe"
+    assert ia._acao_atual == "explorar"

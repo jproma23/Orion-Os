@@ -9698,3 +9698,21 @@ LiDAR e desvio de chão passam pelo estado `desviar`; bloqueio, por
 `parar_seguro` com motivo. Ainda não testado no robô: ajustar o intervalo
 de observação vendo ele andar em casa. Próxima fatia: registro de
 estranho no estado Observar.
+
+**Análise geral da patrulha + continuidade no maestro.** Auditoria em três
+frentes (navegação, maestro, visão) registrada em
+`docs/analise-patrulha-2026-12-15.md`. O achado principal: as fatias 1–3
+fizeram a navegação saber andar, mas quem liga a patrulha é a IA
+estratégica — e repetir "explorar" depois de um trecho concluído era
+engolido (a ação não tinha mudado), então a patrulha andava um trecho e
+ficava parada até o ciclo de 600 s. Aplicado: a IA assina
+`navigation.patrulha_estado` e trecho concluído/parada segura zeram a
+ação "explorar" e pedem reconsideração imediata; o `clear()` do
+reconsiderar passou para antes da consulta (pedido durante a consulta
+era apagado); guarda de missão — patrulha em curso não se interrompe por
+consulta, a IA decide a missão e a navegação executa os trechos; o
+contexto da IA leva o estado e o motivo da patrulha; STOP encerra o
+estado da patrulha junto (antes a varredura do chão ficava suspensa se o
+STOP caísse no meio do Observar). Ficaram para decisão do dono:
+prioridade do AcompanharPessoa, silêncio/bateria como trava dura,
+retomada após Atender e os furos da cadeia de estranho (fatia 4).
