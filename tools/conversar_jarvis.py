@@ -892,6 +892,7 @@ async def principal() -> None:
         bus,
         secao_visao,
         conf_sentinela=config.secao("behavior")["sentinela_visao"],
+        conf_alerta_email=config.secao("behavior").get("alerta_email"),
         carregar_conhecidos=lambda: MemoryClient(comm).recall("pessoas"),
         comm=comm,
     )

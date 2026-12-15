@@ -9734,3 +9734,14 @@ teto de 200 fotos em `data/sentinela`, as mais velhas saem. Continua sem
 aviso fora do robô (não há canal) — decisão do dono. Ainda não testado
 no robô: testar com pessoa não cadastrada durante a patrulha e conferir
 foto + diário.
+
+**Aviso de estranho por e-mail.** Decisão do dono: e-mail, marcando como
+confiável uma vez se cair no spam. Novo `src/orion/vision/alerta_email.py`
+no Notebook (é lá que a foto está): ouve `sentinela.alerta` de pessoa e
+envia foto anexada, hora e contexto da patrulha, com cooldown próprio de
+300 s. Config em `behavior.alerta_email` (remetente, destinatário, SMTP);
+a senha é senha de app do provedor e fica só na variável de ambiente
+`ORION_EMAIL_SENHA` — nunca no código nem no yaml. Sem preencher
+remetente/destinatário/senha, não envia e avisa no log; falha de e-mail
+não derruba alerta nem patrulha. Falta o dono preencher os endereços e a
+senha de app no Notebook para o primeiro envio real.

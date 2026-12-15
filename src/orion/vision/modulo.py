@@ -51,6 +51,7 @@ class ModuloVisao:
         publicar_pan_tilt: CallbackPanTilt | None = None,
         nucleo: Any | None = None,
         conf_sentinela: dict[str, Any] | None = None,
+        conf_alerta_email: dict[str, Any] | None = None,
         carregar_conhecidos: Any | None = None,
         comm: Any | None = None,
     ) -> None:
@@ -61,6 +62,7 @@ class ModuloVisao:
         self._publicar_pan_tilt = publicar_pan_tilt
         self._nucleo = nucleo
         self._conf_sentinela = conf_sentinela
+        self._conf_alerta_email = conf_alerta_email
         self._carregar_conhecidos = carregar_conhecidos
         self._comm = comm
         self._ultimo_pan_tilt_ts = 0.0
@@ -209,6 +211,12 @@ class ModuloVisao:
             retencao_fotos=self._conf_sentinela.get("retencao_fotos", 0),
         )
         self._sentinela.registrar()
+        # Aviso fora do robo (decisao do dono, 2026-12-15): mesmo alerta,
+        # e-mail com a foto. Senha so na variavel ORION_EMAIL_SENHA.
+        if self._conf_alerta_email and self._conf_alerta_email.get("habilitado"):
+            from orion.vision.alerta_email import AlertaEmail
+
+            AlertaEmail(self._event_bus, self._conf_alerta_email).registrar()
 
     async def encerrar(self) -> None:
         # A retentativa dos rostos morre junto: deixa-la viva depois do

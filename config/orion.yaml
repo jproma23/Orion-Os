@@ -1116,6 +1116,17 @@ behavior:                        # Behavior Core / maestro (EDR-0020)
     rosto_min_px: 40
     limiar_distancia: 0.6
     retencao_fotos: 200
+  # Aviso de estranho por e-mail (decisao do dono, 2026-12-15): mesmo
+  # sentinela.alerta, com a foto anexada. A senha NAO vai aqui: e a senha
+  # de app do provedor, na variavel de ambiente ORION_EMAIL_SENHA do
+  # Notebook. Preencher remetente e destinatario para ligar.
+  alerta_email:
+    habilitado: true
+    remetente: ""
+    destinatario: ""
+    smtp_servidor: "smtp.gmail.com"
+    smtp_porta: 465
+    cooldown_s: 300
   # IA estrategica (EDR-0022) - ocupa a vaga da antiga "Patrulha agendada"
   # (EDR-0020, nunca implementada). Consulta a IA em ritmo proprio (nunca
   # no tick de 200ms do maestro) e escolhe entre um vocabulario FECHADO -
