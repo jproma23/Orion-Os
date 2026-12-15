@@ -9788,3 +9788,12 @@ voz "karaokê"/"vamos cantar" (catálogo + gatilho local sem IA); letra
 sincronizada grande na tela do avatar com próxima linha e progresso;
 áudio pelo tocador do sistema. Sem música, ele diz o que tem e onde
 colocar. Pontuação pela voz fica para a fatia 2.
+
+**Plano de atualização com backup** (pedido do dono):
+`docs/plano-atualizacao-backup.md` + `tools/atualizar.sh`. Um comando
+por máquina: confere árvore limpa, faz backup datado (data/, config
+local, segredos, commit anotado; mantém 5), pull só para frente,
+dependências se mudaram, reinicia serviços e confere saúde.
+`--backup` só guarda; `--voltar` restaura código e dados do backup
+mais recente guardando o estado atual antes. Sem atualização
+automática de madrugada, sem firmware no script, sem nuvem.
