@@ -31,6 +31,12 @@ class NavFalsa:
         self._recuperacao_recuo_max_cm = 20.0
         self._recuperacao_recuo_min_cm = 10.0
         self._recuperacao_piso_tras_cm = 35.0
+        self._patrulha_observar_a_cada = 10
+        self._patrulha_observar_permanencia_s = 0.0
+        self._patrulha_observar_pan_graus = 45.0
+        self._patrulha_observar_tilt_graus = 15.0
+        self._estado_patrulha = nav.EstadoPatrulha.ENCERRADA
+        self.olhares: list[tuple[float, float]] = []
         self.avancos: list[float] = []
         self.recuos: list[float] = []
         #: O recuo abre a frente (saiu do vao) ou o cenario continua igual.
@@ -42,8 +48,9 @@ class NavFalsa:
         self.ordem: list[tuple[str, float]] = []
         self._event_bus = _BusFalso()
 
-    async def _olhar_para(self, graus):
+    async def _olhar_para(self, graus, tilt=0.0):
         self.ordem.append(("olhar", graus))
+        self.olhares.append((graus, tilt))
 
     async def _mudar_modo(self, modo):
         self._modo = modo
@@ -82,6 +89,8 @@ class NavFalsa:
     _girar_explore = nav.NavigationCore._girar_explore
     _recuperar_explore = nav.NavigationCore._recuperar_explore
     _olhar_lados_recuperacao = nav.NavigationCore._olhar_lados_recuperacao
+    _mudar_estado_patrulha = nav.NavigationCore._mudar_estado_patrulha
+    _observar_patrulha = nav.NavigationCore._observar_patrulha
 
 
 class _BusFalso:
@@ -96,6 +105,7 @@ class _BusFalso:
 def _sem_espera(monkeypatch):
     monkeypatch.setattr(nav, "ESPERA_VARREDURA_APOS_GIRO_S", 0.0)
     monkeypatch.setattr(nav, "PERMANENCIA_OLHAR_LADO_S", 0.0)
+    monkeypatch.setattr(nav, "ESPERA_VARREDURA_SUSPENDER_S", 0.0)
 
 
 @pytest.mark.asyncio
@@ -274,6 +284,7 @@ class NavChao:
         self._chao_tentativas_max = 3
         self._chao_janela_s = 120.0
         self._desvios_chao_em: list[float] = []
+        self._estado_patrulha = nav.EstadoPatrulha.ANDAR_VARRER
         self.giros: list[float] = []
         self.avancos: list[float] = []
         self.retomou_explore = False
@@ -290,6 +301,7 @@ class NavChao:
         self.retomou_explore = True
 
     _desviar_chao_e_retomar = nav.NavigationCore._desviar_chao_e_retomar
+    _mudar_estado_patrulha = nav.NavigationCore._mudar_estado_patrulha
 
 
 @pytest.mark.asyncio
@@ -341,3 +353,56 @@ async def test_desvio_chao_repetido_vira_parada_com_aviso():
         )
     assert robo.avancos == [40.0, 40.0, 40.0], "3 desvios; o 4o nao manobra em laco"
     assert not robo.retomou_explore
+
+
+# --- EDR-0039 fatia 3: estados de patrulha e pausa Observar ---
+
+
+def _estados(robo) -> list[str]:
+    return [
+        d["estado"] for t, d in robo._event_bus.publicados
+        if t == "navigation.patrulha_estado"
+    ]
+
+
+@pytest.mark.asyncio
+async def test_patrulha_para_para_observar_e_volta_a_andar_sozinha():
+    """A cada N avancos: para, levanta a cabeca, olha os lados e continua
+    sem esperar a IA mandar (teste 6 do EDR-0039)."""
+    robo = NavFalsa(_raios(300.0))
+    robo._patrulha_observar_a_cada = 2
+    robo.parar_no_avanco = 3
+    await robo.executar_explore()
+    assert len(robo.avancos) == 3, "observou no meio e seguiu andando"
+    assert _estados(robo)[:3] == ["andar_varrer", "observar", "andar_varrer"]
+    olhares_observar = [o for o in robo.olhares if o[1] == 15.0]
+    assert olhares_observar == [(-45.0, 15.0), (0.0, 15.0), (45.0, 15.0), (0.0, 15.0)]
+
+
+@pytest.mark.asyncio
+async def test_patrulha_sem_observar_quando_desligado():
+    robo = NavFalsa(_raios(300.0))
+    robo._patrulha_observar_a_cada = 0
+    robo.parar_no_avanco = 3
+    await robo.executar_explore()
+    assert "observar" not in _estados(robo)
+
+
+@pytest.mark.asyncio
+async def test_patrulha_bloqueada_passa_por_recuperar_e_volta_a_andar():
+    robo = NavFalsa(_vao_com_re_livre())
+    robo.parar_no_avanco = 1
+    await robo.executar_explore()
+    estados = _estados(robo)
+    assert estados[0] == "andar_varrer"
+    assert "recuperar" in estados
+    assert estados.index("recuperar") < len(estados) - 1
+    assert estados[-1] == "encerrada", "comando de parada encerra a missao"
+
+
+@pytest.mark.asyncio
+async def test_patrulha_cercada_termina_em_parar_seguro():
+    robo = NavFalsa(_raios(30.0, resto_cm=30.0))
+    await robo.executar_explore()
+    assert _estados(robo)[-1] == "parar_seguro"
+    assert robo._estado_patrulha is nav.EstadoPatrulha.PARAR_SEGURO

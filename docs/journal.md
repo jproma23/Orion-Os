@@ -9682,3 +9682,19 @@ decidindo o semântico (a roda passa ou não passa); a manobra é local no
 Pi, como manda o EDR-0039. Ainda não testado no robô: testar com tapete
 enrolado/pano no caminho, com o dono ao lado e MANUAL à mão. Próxima
 fatia: estados de patrulha (observar pessoas andando, pausas curtas).
+
+**Fatia 3 implementada — estados de patrulha.** O EXPLORE virou missão com
+estados explícitos (`EstadoPatrulha`): `andar_varrer`, `observar`,
+`desviar`, `recuperar`, `parar_seguro`, `concluida`, `encerrada`, publicados
+em `navigation.patrulha_estado` e mostrados pela webui. A cada 10 avanços
+(`navigation.patrulha.observar_a_cada_avancos` no `orion.yaml`, 0 desliga)
+ele para curto, levanta a cabeça (tilt +15), olha esquerda/centro/direita/
+centro por 1,2 s em cada posição e volta a andar sozinho, sem esperar a
+IA. Um dono da cabeça por estado: no `observar`, a varredura ao andar se
+suspende — avisa o Notebook para desligar o detector de chão e não
+recentra a cabeça — e religa quando a patrulha volta a andar. Desvio pelo
+LiDAR e desvio de chão passam pelo estado `desviar`; bloqueio, por
+`recuperar`; sem saída, LiDAR cego ou avanço recusado terminam em
+`parar_seguro` com motivo. Ainda não testado no robô: ajustar o intervalo
+de observação vendo ele andar em casa. Próxima fatia: registro de
+estranho no estado Observar.

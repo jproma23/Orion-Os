@@ -157,6 +157,9 @@ IDADE_MAXIMA_VARREDURA_S = 1.5
 #: tempo de chegar e a visao pegar um quadro parado.
 PAN_OLHAR_LADO_RECUPERACAO_GRAUS = 45.0
 PERMANENCIA_OLHAR_LADO_S = 0.8
+#: Quanto esperar a varredura ao andar soltar a cabeca ao entrar no estado
+#: OBSERVAR (o laco dela roda a cada 0,1 s; 0,3 s e folga, nao chute).
+ESPERA_VARREDURA_SUSPENDER_S = 0.3
 #: Quanto esperar o corpo COMECAR um movimento recem-mandado. Logo apos o
 #: envio o estado ainda e IDLE, e `_aguardar_ocioso` passava direto - medido
 #: em 01/11 17:31: dois giros de 120 graus e dois avancos sairam no mesmo
@@ -227,6 +230,24 @@ class ModoNavegacao(str, Enum):
     EXPLORE = "EXPLORE"
 
 
+class EstadoPatrulha(str, Enum):
+    """Estados da missao de patrulha (EDR-0039, fatia 3).
+
+    Um dono so da missao e da cabeca em cada estado: andando, a cabeca e
+    do chao (varredura); observando, e das pessoas; desviando/recuperando,
+    e da manobra. Sair de um estado leva a outro da missao - nunca a
+    "acabou, decide ai" - exceto operador, risco real ou fim do trecho.
+    """
+
+    ANDAR_VARRER = "andar_varrer"
+    OBSERVAR = "observar"
+    DESVIAR = "desviar"
+    RECUPERAR = "recuperar"
+    PARAR_SEGURO = "parar_seguro"
+    CONCLUIDA = "concluida"
+    ENCERRADA = "encerrada"
+
+
 class ErroNavegacao(Exception):
     """Comando/missao invalida ou navegacao bloqueada por seguranca."""
 
@@ -267,6 +288,18 @@ class NavigationCore:
         #: Instantes dos desvios de chao recentes, para nao manobrar em laco
         #: diante do mesmo obstaculo.
         self._desvios_chao_em: list[float] = []
+        # ESTADOS DE PATRULHA (EDR-0039, fatia 3): numeros em
+        # `navigation.patrulha` do orion.yaml.
+        conf_patrulha = config_navigation.get("patrulha", {}) or {}
+        self._patrulha_observar_a_cada = int(conf_patrulha.get("observar_a_cada_avancos", 10))
+        self._patrulha_observar_permanencia_s = float(
+            conf_patrulha.get("observar_permanencia_s", 1.2)
+        )
+        self._patrulha_observar_pan_graus = float(conf_patrulha.get("observar_pan_graus", 45.0))
+        self._patrulha_observar_tilt_graus = float(
+            conf_patrulha.get("observar_tilt_graus", 15.0)
+        )
+        self._estado_patrulha = EstadoPatrulha.ENCERRADA
         #: Os 360 raios da ultima varredura (cm ou None), para o desvio local.
         self._raios_lidar: list | None = None
         self._raios_recebido_em: float | None = None
@@ -382,6 +415,15 @@ class NavigationCore:
     @property
     def modo(self) -> ModoNavegacao:
         return self._modo
+
+    @property
+    def estado_patrulha(self) -> EstadoPatrulha:
+        """Estado atual da missao de patrulha (EDR-0039).
+
+        Lido pela varredura ao andar: no OBSERVAR ela solta a cabeca e
+        desliga o detector de chao do Notebook, para a visao olhar pessoas.
+        """
+        return self._estado_patrulha
 
     @property
     def velocidade_travada(self) -> bool:
@@ -1913,6 +1955,9 @@ class NavigationCore:
         """
         logger.info("explore: comecando - desvio local pelo LiDAR")
         await self._mudar_modo(ModoNavegacao.EXPLORE)
+        await self._mudar_estado_patrulha(EstadoPatrulha.ANDAR_VARRER, "trecho comecou")
+        #: Avancos desde a ultima pausa de observacao (EDR-0039, fatia 3).
+        avancos_desde_observar = 0
         #: Ja alinhou desde o ultimo avanco? Alinha no maximo UMA vez entre dois
         #: avancos - senao o ruido da parede vira um vai-e-vem sem sair do lugar.
         alinhou = False
@@ -1931,6 +1976,9 @@ class NavigationCore:
                     self._comando_pendente.get("acao"),
                     passo,
                 )
+                await self._mudar_estado_patrulha(
+                    EstadoPatrulha.ENCERRADA, "comando novo chegou"
+                )
                 return
 
             idade = (
@@ -1944,6 +1992,9 @@ class NavigationCore:
                     "nenhuma" if idade is None else f"{idade:.1f}s",
                 )
                 await self._publicar_obstaculo(contexto="explore", motivo="frente_desconhecida")
+                await self._mudar_estado_patrulha(
+                    EstadoPatrulha.PARAR_SEGURO, "LiDAR sem leitura recente"
+                )
                 return
 
             decisao = escolher_passo(
@@ -1975,16 +2026,32 @@ class NavigationCore:
                 alinhou = False
                 await self._olhar_para(0.0)
                 if not await self._avancar_explore(decisao.valor):
+                    await self._mudar_estado_patrulha(
+                        EstadoPatrulha.PARAR_SEGURO, "avanco recusado"
+                    )
                     return
                 recuperacoes_sem_avanco = 0
+                avancos_desde_observar += 1
+                if (
+                    self._patrulha_observar_a_cada > 0
+                    and avancos_desde_observar >= self._patrulha_observar_a_cada
+                    and passo < SEGMENTOS_POR_EXPLORE
+                ):
+                    avancos_desde_observar = 0
+                    await self._observar_patrulha()
             elif decisao.acao == GIRAR:
+                await self._mudar_estado_patrulha(EstadoPatrulha.DESVIAR, decisao.motivo)
                 await self._girar_explore(decisao.valor)
+                await self._mudar_estado_patrulha(
+                    EstadoPatrulha.ANDAR_VARRER, "desvio feito"
+                )
             else:
                 # BLOQUEADO nao encerra a missao (EDR-0039): recupera e
                 # tenta de novo no proximo passo, com varredura nova. So
                 # depois das tentativas sem avancar e que avisa e encerra -
                 # uma vez, com o motivo, sem laco infinito de giro.
                 recuperacoes_sem_avanco += 1
+                await self._mudar_estado_patrulha(EstadoPatrulha.RECUPERAR, decisao.motivo)
                 if recuperacoes_sem_avanco > self._recuperacao_tentativas_max:
                     logger.warning(
                         "explore: bloqueado apos %d recuperacoes sem avancar - "
@@ -1997,6 +2064,9 @@ class NavigationCore:
                         motivo="obstaculo_frontal",
                         distancia_cm=decisao.livre_cm,
                     )
+                    await self._mudar_estado_patrulha(
+                        EstadoPatrulha.PARAR_SEGURO, "recuperacao esgotada"
+                    )
                     return
                 if not await self._recuperar_explore(recuperacoes_sem_avanco):
                     await self._publicar_obstaculo(
@@ -2004,9 +2074,16 @@ class NavigationCore:
                         motivo="obstaculo_frontal",
                         distancia_cm=decisao.livre_cm,
                     )
+                    await self._mudar_estado_patrulha(
+                        EstadoPatrulha.PARAR_SEGURO, "sem manobra de recuperacao"
+                    )
                     return
+                await self._mudar_estado_patrulha(
+                    EstadoPatrulha.ANDAR_VARRER, "recuperou, tentando de novo"
+                )
 
         logger.info("explore: trecho concluido - devolvendo a decisao a IA")
+        await self._mudar_estado_patrulha(EstadoPatrulha.CONCLUIDA, "trecho concluido")
         # NO MOMENTO CERTO (2026-11-08): o trecho acabou, a IA decide o proximo
         # agora - e nao no fim do ciclo de 5 min, com o robo parado esperando.
         await self._event_bus.publish(
@@ -2151,6 +2228,7 @@ class NavigationCore:
             logger.warning(
                 "desvio de chao: nao desviei (%s) - parado, devolvendo a decisao", motivo
             )
+            await self._mudar_estado_patrulha(EstadoPatrulha.PARAR_SEGURO, motivo)
             await self._event_bus.publish(
                 "navigation.desvio_chao",
                 {
@@ -2197,6 +2275,9 @@ class NavigationCore:
             "desvio de chao: %s a %s - deslocando %.0f cm para a %s",
             descricao, lado_obstaculo.lower(), deslocamento_cm, lado.lower(),
         )
+        await self._mudar_estado_patrulha(
+            EstadoPatrulha.DESVIAR, f"obstaculo no chao: {descricao}"
+        )
         await self._girar_explore(giro)
         completou = await self._avancar_explore(deslocamento_cm)
         await self._girar_explore(-giro)
@@ -2221,17 +2302,57 @@ class NavigationCore:
                 {"origem": "visao_chao", "motivo": f"desviou de: {descricao}"},
             )
 
-    async def _olhar_para(self, graus: float) -> None:
+    async def _olhar_para(self, graus: float, tilt: float = 0.0) -> None:
         """A camera olha para onde o robo vai (2026-11-08, dono: "auto alinhamento").
 
         Antes ela ficava onde o ultimo dono deixou - no teto, numa pessoa que
         ja saiu - e o YOLO nao via o caminho. Passa pelo mesmo `motion.pan_tilt`
         dos comportamentos: o operador no MANUAL continua mandando na cabeca.
+        `tilt` positivo levanta a cabeca (observar pessoas, EDR-0039).
         """
         pan = max(-PAN_MAX_NAVEGACAO_GRAUS, min(PAN_MAX_NAVEGACAO_GRAUS, float(graus)))
         await self._event_bus.publish(
-            "motion.pan_tilt", {"pan": pan, "tilt": 0.0, "origem": "navegacao"}
+            "motion.pan_tilt", {"pan": pan, "tilt": float(tilt), "origem": "navegacao"}
         )
+
+    async def _mudar_estado_patrulha(self, estado: EstadoPatrulha, motivo: str = "") -> None:
+        """Transicao de estado da patrulha, publicada uma vez por mudanca.
+
+        A webui mostra em que estado a missao esta; sem isto, a pausa do
+        Observar e o robo "parado a toa" na tela.
+        """
+        if estado is self._estado_patrulha:
+            return
+        anterior = self._estado_patrulha
+        self._estado_patrulha = estado
+        logger.info("patrulha: %s -> %s (%s)", anterior.value, estado.value, motivo)
+        await self._event_bus.publish(
+            "navigation.patrulha_estado",
+            {"estado": estado.value, "anterior": anterior.value, "motivo": motivo},
+        )
+
+    async def _observar_patrulha(self) -> None:
+        """Pausa curta de observacao: cabeca levantada, olhando os lados.
+
+        E o outro olhar da patrulha (EDR-0039): andando, a cabeca e do
+        chao; aqui, das pessoas - rosto nao se reconhece com a cabeca a
+        -25 graus. A varredura ao andar ve o estado OBSERVAR, solta a
+        cabeca e desliga o detector de chao do Notebook; a espera inicial
+        e para ela fazer isso antes do primeiro pan, senao o pedido da
+        navegacao e ignorado como disputa de cabeca. Comando novo no meio
+        encerra a pausa: quem chamou manda mais que a rotina.
+        """
+        await self._mudar_estado_patrulha(EstadoPatrulha.OBSERVAR, "pausa para observar pessoas")
+        await asyncio.sleep(ESPERA_VARREDURA_SUSPENDER_S)
+        pan = self._patrulha_observar_pan_graus
+        tilt = self._patrulha_observar_tilt_graus
+        for posicao in (-pan, 0.0, pan, 0.0):
+            if self._comando_pendente is not None:
+                break
+            await self._olhar_para(posicao, tilt=tilt)
+            await asyncio.sleep(self._patrulha_observar_permanencia_s)
+        await self._olhar_para(0.0)
+        await self._mudar_estado_patrulha(EstadoPatrulha.ANDAR_VARRER, "observacao terminada")
 
     async def _avancar_explore(self, distancia_cm: float) -> bool:
         """Um avanco do EXPLORE, ja medido pelo desvio local.

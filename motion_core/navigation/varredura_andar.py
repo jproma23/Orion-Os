@@ -26,6 +26,11 @@ FOLLOW fica de fora: ali a cabeca e da pessoa que ele segue.
 Enquanto a varredura esta ativa, o `__main__` ignora o pan/tilt dos
 comportamentos (`ativa`): dois donos da cabeca ao mesmo tempo e o defeito
 mais antigo deste projeto ("os servos estao loucos", 03/08).
+
+NO ESTADO OBSERVAR DA PATRULHA (EDR-0039, fatia 3) a cabeca e das pessoas:
+a varredura se suspende - avisa o Notebook para desligar o detector de
+chao e NAO recentra a cabeca, quem manda nela e a navegacao - e religa
+sozinha quando a patrulha volta a andar.
 """
 from __future__ import annotations
 
@@ -72,6 +77,8 @@ class VarreduraAoAndar:
         self._comm = comm
         self._relogio = relogio or (lambda: asyncio.get_running_loop().time())
         self._ativa = False
+        #: Suspensa pelo estado OBSERVAR da patrulha (EDR-0039).
+        self._suspensa_observar = False
         self._andou_em: float | None = None
         self._indice = 0
         self._proxima_posicao_em = 0.0
@@ -94,6 +101,21 @@ class VarreduraAoAndar:
     async def passo(self) -> None:
         """Uma iteracao do laco - separada para os testes."""
         agora = self._relogio()
+        estado = getattr(self._navigation, "estado_patrulha", None)
+        observando = getattr(estado, "value", estado) == "observar"
+        if observando:
+            if self._ativa:
+                # Solta a cabeca SEM recentrar: quem manda nela agora e a
+                # navegacao, olhando pessoas. O Notebook desliga o
+                # detector de chao - quadro de rosto nao e chao.
+                self._ativa = False
+                self._suspensa_observar = True
+                logger.info("varredura ao andar: suspensa - patrulha observando pessoas")
+                await self._avisar_notebook(False)
+            return
+        if self._suspensa_observar:
+            self._suspensa_observar = False
+            self._andou_em = None
         if self._andando():
             self._andou_em = agora
             if not self._ativa:

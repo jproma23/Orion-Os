@@ -95,6 +95,10 @@ TOPICOS_REPASSADOS = (
     # Desvio de obstaculo no chao (EDR-0039, fatia 2): idem, o deslocamento
     # lateral precisa de explicacao na tela.
     "navigation.desvio_chao",
+    # Estado da patrulha (EDR-0039, fatia 3): andar/varrer, observar,
+    # desviar, recuperar, parar seguro - a pausa do Observar precisa de
+    # nome na tela.
+    "navigation.patrulha_estado",
     # Banco recriado do zero (memoria perdida) e backup falhando: so linha
     # de log ate 12/11. Entram tambem nos erros recentes.
     "database.rebuilt",

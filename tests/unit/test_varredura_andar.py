@@ -39,6 +39,7 @@ class Trava:
 
 class Nav:
     modo = "HOLD"
+    estado_patrulha = "encerrada"
 
 
 def _montar():
@@ -146,3 +147,24 @@ async def test_giro_no_meio_do_caminho_nao_levanta_a_cabeca():
     assert v.ativa
     assert bus.avisos() == [True]
     assert (0.0, 0.0) not in bus.cabeca()
+
+
+@pytest.mark.asyncio
+async def test_observar_da_patrulha_suspende_a_varredura_e_solta_a_cabeca():
+    """EDR-0039 fatia 3: observando pessoas, a cabeca e da navegacao e o
+    detector de chao do Notebook desliga. Ao voltar a andar, religa."""
+    v, bus, comm, trava, nav, relogio = _montar()
+    trava.sentido_em_curso = FRENTE
+    await _avancar(v, relogio, 1.0)
+    assert v.ativa and bus.avisos() == [True]
+    cabeca_antes = len(bus.cabeca())
+
+    nav.estado_patrulha = "observar"
+    await _avancar(v, relogio, 1.0)
+    assert not v.ativa
+    assert bus.avisos() == [True, False], "Notebook desliga o detector de chao"
+    assert len(bus.cabeca()) == cabeca_antes, "nao recentra: a cabeca e da navegacao"
+
+    nav.estado_patrulha = "andar_varrer"
+    await _avancar(v, relogio, 1.0)
+    assert v.ativa and bus.avisos() == [True, False, True]

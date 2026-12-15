@@ -332,6 +332,16 @@ navigation:
     tentativas_max: 3
     janela_s: 120
 
+  # ESTADOS DE PATRULHA (EDR-0039, fatia 3, 2026-12-15): andando, ele olha
+  # o chao; de tempos em tempos para curto, levanta a cabeca e observa
+  # pessoas (rosto nao se reconhece com a cabeca no chao). Comeco pelo
+  # numero de avancos - ajustar vendo ele andar em casa. 0 desliga a pausa.
+  patrulha:
+    observar_a_cada_avancos: 10
+    observar_permanencia_s: 1.2
+    observar_pan_graus: 45
+    observar_tilt_graus: 15
+
   # LiDAR LD06 (Motion Core, USB serial) na checagem tatica de obstaculo.
   # `lidar_frontal_angulos_graus` e a janela em torno da FRENTE do robo
   # (convencao do mapa da web: 0° = esquerda, 90° = frente, 180° = direita):
