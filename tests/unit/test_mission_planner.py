@@ -939,13 +939,15 @@ async def test_acao_com_numero_entrega_os_parametros_ao_corpo():
     """O callback real aceitava so o comando e 'vira 90' falhava (08/11)."""
     recebidos = []
 
-    async def enviar(comando, parametros=None):
-        recebidos.append((comando, parametros))
+    async def comandar_navegacao(dados):
+        recebidos.append(dados)
 
-    planner = MissionPlanner(ai_manager=AiManagerFalso(), enviar_comando_hardware=enviar)
+    # Movimento falado vai pela navegacao do Pi, nao direto ao hardware
+    # (auditoria geral 2026-12-15).
+    planner = MissionPlanner(ai_manager=AiManagerFalso(), comandar_navegacao=comandar_navegacao)
     await planner._cumprir_acao_pedida("#acao:virar_direita 90", "vira para a direita")
-    assert recebidos and recebidos[0][0] == "TURN_RIGHT"
-    assert recebidos[0][1]["graus"] == 90
+    assert recebidos and recebidos[0]["acao"] == "GIRAR"
+    assert recebidos[0]["graus"] == 90 and recebidos[0]["sentido"] == "DIREITA"
 
 
 # ---- recado para nome que nao existe (achado 06/08, consertado 12/11) ----

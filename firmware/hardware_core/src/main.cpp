@@ -371,6 +371,27 @@ void enviarNackDesconhecido(const char* comando, const char* origem, const char*
 // alvos e pinos (microssegundos), entao o ACK nao atrasa de forma visivel.
 bool tratarComando(JsonDocument& msg, const char* origem, const char* idMsg) {
   const char* comando = msg["payload"]["comando"] | "";
+  // DEDUP (auditoria geral 2026-12-15): ACK perdido + retransmissao
+  // executava MOVE_DISTANCE/TURN duas vezes. Comando de movimento com
+  // id ja visto recebe ACK de novo, sem reexecutar.
+  static char idsVistos[16][40] = {};
+  static uint8_t proximoId = 0;
+  const bool moveRodas = strcmp(comando, "MOVE_DISTANCE") == 0 ||
+                         strcmp(comando, "TURN_LEFT") == 0 ||
+                         strcmp(comando, "TURN_RIGHT") == 0 ||
+                         strcmp(comando, "TEST_WHEEL") == 0 ||
+                         strcmp(comando, "CALIBRATE_COMPASS") == 0;
+  if (moveRodas && idMsg[0] != '\0') {
+    for (auto& visto : idsVistos) {
+      if (strcmp(visto, idMsg) == 0) {
+        enviarPayloadVazio("ACK", origem, idMsg);
+        return true;
+      }
+    }
+    strncpy(idsVistos[proximoId], idMsg, sizeof(idsVistos[0]) - 1);
+    idsVistos[proximoId][sizeof(idsVistos[0]) - 1] = '\0';
+    proximoId = (proximoId + 1) % 16;
+  }
 
   if (strcmp(comando, "WHO_ARE_YOU") == 0) {
     enviarPayloadVazio("ACK", origem, idMsg);

@@ -152,7 +152,20 @@ class TravaLidar:
         eixo_dist_cm: float = 10.0,
         raio_giro_cm: float = 37.5,
         cegas_para_parar: int = 2,
+        velocidade_max_percent: float = 30.0,
+        distancia_max_cm: float = 300.0,
+        giro_max_graus: float = 720.0,
+        cmd_vel_max_m_s: float = 0.5,
+        cmd_vel_max_rad_s: float = 1.5,
     ) -> None:
+        #: TETOS DUROS (auditoria geral 2026-12-15): este porteiro ve todo
+        #: comando de roda; velocidade/distancia/giro acima do teto sao
+        #: cortados aqui, venham de onde vierem. Numeros em motion.tetos.
+        self._velocidade_max = float(velocidade_max_percent)
+        self._distancia_max = float(distancia_max_cm)
+        self._giro_max = float(giro_max_graus)
+        self._cmd_vel_max = float(cmd_vel_max_m_s)
+        self._cmd_vel_w_max = float(cmd_vel_max_rad_s)
         self._bloquear = bloquear
         #: Do LiDAR ate a ponta do corpo em cada sentido: ponto com avanco
         #: menor que isto e o proprio robo (ou esta ao lado dele).
@@ -196,6 +209,9 @@ class TravaLidar:
         payload (folga de frente) - o ComunicacaoService envia o mesmo dict.
         """
         comando = payload.get("comando")
+        motivo_teto = self._aplicar_tetos(payload)
+        if motivo_teto is not None:
+            return motivo_teto
         sentido = sentido_do_comando(payload)
         if sentido is None:
             if comando in ("STOP", "CMD_VEL"):
@@ -234,6 +250,47 @@ class TravaLidar:
         self._comando_em_curso_em = self._relogio()
         self._cegas_seguidas = 0
 
+    def _aplicar_tetos(self, payload: dict[str, Any]) -> str | None:
+        """Corta velocidade/distancia/giro/CMD_VEL nos tetos; recusa nao-finito."""
+        def numero(chave: str) -> float | None:
+            valor = payload.get(chave)
+            if valor is None:
+                return None
+            try:
+                valor = float(valor)
+            except (TypeError, ValueError):
+                return math.nan
+            return valor
+
+        for chave, teto in (
+            ("velocidade_percent", self._velocidade_max),
+            ("distancia_cm", self._distancia_max),
+            ("graus", self._giro_max),
+            ("v_m_s", self._cmd_vel_max),
+            ("w_rad_s", self._cmd_vel_w_max),
+        ):
+            valor = numero(chave)
+            if valor is None:
+                continue
+            if not math.isfinite(valor):
+                return f"{chave} nao finito ({payload.get(chave)!r}) - comando recusado"
+            limitado = max(-teto, min(teto, valor))
+            if chave == "velocidade_percent":
+                limitado = max(0.0, limitado)
+                if payload.get("comando") == "CALIBRATE_COMPASS":
+                    continue  # 70% medidos: a bussola precisa ver todos os lados
+            if limitado != valor:
+                logger.warning("teto de movimento: %s %s -> %s", chave, valor, limitado)
+                payload[chave] = limitado
+        return None
+
+    def _leitura_fresca(self) -> bool:
+        return (
+            self._raios_cm is not None
+            and self._recebido_em is not None
+            and self._relogio() - self._recebido_em <= self._idade_max_s
+        )
+
     def _folga_de_frente_cm(self) -> float | None:
         """Espaco livre (cm) entre a PONTA do corpo e o obstaculo mais perto
         no corredor da frente. None = leitura velha/ausente ou corredor livre."""
@@ -248,6 +305,15 @@ class TravaLidar:
 
     def _garantir_folga_de_frente(self, payload: dict[str, Any]) -> str | None:
         """Encurta o passo ou recusa o avanco que encostaria. Ver FOLGA_FRENTE_CM."""
+        if not self._leitura_fresca():
+            # FAIL-CLOSED (auditoria geral 2026-12-15): sem leitura fresca,
+            # "corredor livre" e "LiDAR morto" eram o mesmo None e o avanco
+            # autonomo seguia as cegas. No manual o operador esta olhando:
+            # avisa e obedece. Giro e re nao passam por aqui.
+            if self._modo_controle == "manual":
+                logger.warning("folga de frente: sem leitura do LiDAR, manual obedece")
+                return None
+            return "sem leitura fresca do LiDAR - nao avanco as cegas"
         folga = self._folga_de_frente_cm()
         if folga is None:
             return None
@@ -314,8 +380,10 @@ class TravaLidar:
 
     async def checar_watchdog(self) -> None:
         """Andando e o LiDAR calado alem de `idade_max_s`: STOP."""
-        if self._sentido_em_curso is None or not self._bloquear or self._parar is None:
+        if self._sentido_em_curso is None or self._parar is None:
             return
+        if not self._bloquear and self._sentido_em_curso != FRENTE:
+            return  # sem a trava cheia, so o avanco as cegas para
         if self._recebido_em is None:
             idade = None
         else:
@@ -440,7 +508,11 @@ class TravaLidar:
     async def _ao_falhar(self, evento: Evento) -> None:
         self._raios_cm = None
         self._recebido_em = None
-        if self._sentido_em_curso is not None and self._parar is not None and self._bloquear:
+        if (
+            self._sentido_em_curso is not None
+            and self._parar is not None
+            and (self._bloquear or self._sentido_em_curso == FRENTE)
+        ):
             logger.warning("trava do LiDAR PAROU o movimento em curso: o LiDAR falhou")
             self._sentido_em_curso = None
             await self._parar()

@@ -503,6 +503,11 @@ async def principal() -> None:
         eixo_dist_cm=eixo_lidar_cm,
         raio_giro_cm=raio_giro_cm,
         cegas_para_parar=int(conf_trava.get("cegas_para_parar", 2)),
+        velocidade_max_percent=float(config_motion.get("max_speed_percent", 30)),
+        distancia_max_cm=float((config_motion.get("tetos") or {}).get("distancia_max_cm", 300)),
+        giro_max_graus=float((config_motion.get("tetos") or {}).get("giro_max_graus", 720)),
+        cmd_vel_max_m_s=float((config_motion.get("tetos") or {}).get("cmd_vel_max_m_s", 0.5)),
+        cmd_vel_max_rad_s=float((config_motion.get("tetos") or {}).get("cmd_vel_max_rad_s", 1.5)),
     )
 
     async def _parar_rodas() -> None:
@@ -1322,6 +1327,12 @@ async def principal() -> None:
     await parar.wait()
 
     logger.info("Motion Core: iniciando desligamento seguro")
+    # Rodas param ANTES de qualquer outra coisa (auditoria geral
+    # 2026-12-15): desligar nao pode deixar o robo andando.
+    try:
+        await navigation.parar_tudo("desligamento")
+    except Exception:  # noqa: BLE001
+        logger.warning("desligamento: STOP inicial falhou", exc_info=True)
     heartbeat.parar()
     tarefa_heartbeat.cancel()
     tarefa_watchdog_trava.cancel()

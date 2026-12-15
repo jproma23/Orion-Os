@@ -51,6 +51,9 @@ class Nav2Goal:
     def __init__(self, event_bus: EventBus, gerente: Any | None = None) -> None:
         self._event_bus = event_bus
         self._proxima_tentativa_s = 0.0
+        #: Geracao: STOP incrementa; goal de geracao velha nao parte
+        #: depois da subida do Nav2 (auditoria geral 2026-12-15).
+        self._geracao = 0
         #: Quem liga/desliga o container (GerenteNav2). None = modo antigo,
         #: com o Nav2 de pe o tempo todo - e o que os testes usam.
         self._gerente = gerente
@@ -64,6 +67,7 @@ class Nav2Goal:
         sido outro (RViz, um teste a mao) e o custo de cancelar o nada e um
         POST. Nav2 desligado = conexao recusada = so log.
         """
+        self._geracao += 1
         disparar(self._cancelar(evento.dados.get("origem")), "nav2_cancelar")
 
     async def _cancelar(self, origem: Any) -> None:
@@ -86,9 +90,9 @@ class Nav2Goal:
         except (KeyError, TypeError, ValueError):
             logger.warning("navigation.goal sem x_m/y_m validos: %r", dados)
             return
-        disparar(self._processar_goal(x, y, yaw), "nav2_goal")
+        disparar(self._processar_goal(x, y, yaw, self._geracao), "nav2_goal")
 
-    async def _processar_goal(self, x: float, y: float, yaw: float) -> None:
+    async def _processar_goal(self, x: float, y: float, yaw: float, geracao: int = 0) -> None:
         agora = asyncio.get_running_loop().time()
         if agora < self._proxima_tentativa_s:
             logger.warning("goal %r ignorado (cooldown apos falha)", (x, y))
@@ -102,6 +106,10 @@ class Nav2Goal:
             await self._publicar("falhou", {"motivo": "nav2_indisponivel", "x_m": x, "y_m": y})
             return
 
+        if geracao != self._geracao:
+            logger.warning("goal %r descartado: houve STOP durante a subida do Nav2", (x, y))
+            await self._publicar("cancelado", {"motivo": "stop_durante_subida", "x_m": x, "y_m": y})
+            return
         payload = {"x": x, "y": y, "yaw_rad": yaw}
         # Enquanto o robo ANDA, o gerente tem que saber que o Nav2 esta em
         # uso. `_enviar` so volta quando o goal termina (timeout de 600 s), e

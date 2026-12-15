@@ -643,3 +643,20 @@ async def test_avanco_em_curso_para_ao_chegar_na_folga():
     await trava._ao_receber_scan(Evento(topico="lidar.scan", dados={"raios_cm": perto}))
     assert paradas == [1]
     assert trava.sentido_em_curso is None
+
+
+def test_tetos_cortam_velocidade_distancia_e_giro():
+    trava = TravaLidar(EventBus(), relogio=Relogio(), bloquear=False)
+    payload = {"comando": "MOVE_DISTANCE", "distancia_cm": 5000, "velocidade_percent": 100}
+    trava.motivo_recusa(payload)
+    assert payload["distancia_cm"] == 300 and payload["velocidade_percent"] == 30
+    giro = {"comando": "TURN_LEFT", "graus": 5000, "velocidade_percent": 90}
+    trava.motivo_recusa(giro)
+    assert giro["graus"] == 720 and giro["velocidade_percent"] == 30
+    assert trava.motivo_recusa({"comando": "MOVE_DISTANCE", "distancia_cm": float("nan")})
+
+
+def test_sem_leitura_do_lidar_avanco_autonomo_nao_anda():
+    trava = TravaLidar(EventBus(), relogio=Relogio(), bloquear=False)
+    motivo = trava.motivo_recusa({"comando": "MOVE_DISTANCE", "distancia_cm": 30})
+    assert motivo and "sem leitura" in motivo

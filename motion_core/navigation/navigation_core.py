@@ -1186,9 +1186,16 @@ class NavigationCore:
     async def _anunciar_e_parar(
         self, origem: str, anterior: ModoNavegacao, estado_anterior: EstadoPatrulha
     ) -> None:
-        """A parte que espera: avisa o bus e manda o STOP ao corpo."""
+        """STOP ao corpo PRIMEIRO; anunciar depois (auditoria geral
+        2026-12-15: publish travado atrasava ou engolia o STOP)."""
         humana = origem in ORIGENS_HUMANAS_DE_PARADA
         logger.info("navegacao: PARAR (origem=%s, era %s)", origem, anterior.value)
+        erro_stop = None
+        try:
+            await self._comm.send(DESTINO_HARDWARE, {"comando": "STOP"})
+        except ErroComunicacao as erro:
+            erro_stop = erro
+            logger.warning("navegacao: STOP nao chegou ao corpo (origem=%s): %s", origem, erro)
         if estado_anterior is not EstadoPatrulha.ENCERRADA:
             await self._event_bus.publish(
                 "navigation.patrulha_estado",
@@ -1202,18 +1209,13 @@ class NavigationCore:
             await self._event_bus.publish(
                 "navigation.mode_changed", {"modo": ModoNavegacao.HOLD.value}
             )
-        # `navigation.parar`: o Nav2Goal cancela o goal; o maestro tira o
-        # volante da IA quando quem pediu foi gente (`humana`).
         await self._event_bus.publish(
             "navigation.parar", {"origem": origem, "humana": humana}, prioridade=Prioridade.ALTA
         )
-        try:
-            await self._comm.send(DESTINO_HARDWARE, {"comando": "STOP"})
-        except ErroComunicacao as erro:
-            logger.warning("navegacao: STOP nao chegou ao corpo (origem=%s): %s", origem, erro)
+        if erro_stop is not None:
             await self._event_bus.publish(
                 "navigation.error",
-                {"acao": "STOP", "motivo": str(erro)},
+                {"acao": "STOP", "motivo": str(erro_stop)},
                 prioridade=Prioridade.ALTA,
             )
 

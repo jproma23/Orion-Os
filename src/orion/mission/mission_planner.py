@@ -1152,7 +1152,9 @@ class MissionPlanner:
                 if acao.precisa_ver and (cego := self._perguntar_motivo_cego()):
                     logger.warning("acao %r recusada: camera cega (%s)", acao.nome, cego)
                     return f"Nao consigo fazer isso agora: {cego}."
-                await self._comandar_navegacao({"acao": acao.acao_navegacao})
+                await self._comandar_navegacao(
+                    {"acao": acao.acao_navegacao, **_parametros_do_comando(acao, argumento)}
+                )
             elif acao.entrega == "internet":
                 # SAI AQUI, e a saida antecipada e o ponto: nas outras acoes
                 # a fala do modelo vence (`falado or acao.resposta`), porque

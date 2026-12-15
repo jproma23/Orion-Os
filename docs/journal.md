@@ -9745,3 +9745,17 @@ a senha é senha de app do provedor e fica só na variável de ambiente
 remetente/destinatário/senha, não envia e avisa no log; falha de e-mail
 não derruba alerta nem patrulha. Falta o dono preencher os endereços e a
 senha de app no Notebook para o primeiro envio real.
+
+**Críticos de movimento da auditoria geral.** Tetos duros no porteiro da
+trava (`motion.tetos`: distância 300 cm, giro 720°, CMD_VEL 0,5 m/s e
+1,5 rad/s; velocidade cortada no `max_speed_percent`, exceto calibração
+da bússola nos 70% medidos; não-finito recusado). Sem leitura fresca do
+LiDAR, avanço autônomo não anda às cegas (manual avisa e obedece; giro e
+ré livres, como o dono decidiu); watchdog e erro do LiDAR param o avanço
+em curso mesmo com `bloquear: false`. STOP ao corpo sai antes dos avisos
+internos; STOP durante a subida do Nav2 descarta o goal (geração);
+desligamento para as rodas primeiro. Movimento falado (andar/virar) vai
+pela navegação do Pi (GOTO/GIRAR a 30%), não direto ao hardware — agir
+sem pedido continua permitido, muda o caminho. Firmware: comando de
+movimento com id repetido recebe ACK sem reexecutar. Ainda não testado
+no robô nem compilado o firmware.

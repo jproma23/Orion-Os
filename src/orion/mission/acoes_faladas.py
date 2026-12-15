@@ -299,8 +299,11 @@ _CATALOGO: tuple[AcaoFalada, ...] = (
     # encoder); quem confere se andou de verdade e o LiDAR, depois.
     #
     # Numero opcional depois do nome: `#acao:andar_para_frente 30` = 30 cm.
-    # Sem numero vale o padrao dos `parametros`. Velocidade 40%: a bateria
-    # de 10 V num motor de 6 V nao pode ir a 100% (medido na bancada).
+    # Sem numero vale o padrao dos `parametros`. Desde a auditoria geral
+    # de 2026-12-15 o movimento falado vai pela NAVEGACAO do Pi (GOTO/GIRAR),
+    # nao direto ao hardware: passa pela vaga unica, pela trava e pelo teto
+    # de 30% (EDR-0037), e um STOP cancela. Agir sem pedido continua
+    # permitido (decisao do dono, 09/08); o que muda e o caminho.
     AcaoFalada(
         nome="andar_para_frente",
         descricao=(
@@ -308,8 +311,9 @@ _CATALOGO: tuple[AcaoFalada, ...] = (
             "quantos CENTIMETROS, se a pessoa disse (ex.: 30); sem numero "
             "voce anda 50 cm. Maximo 200 cm por vez"
         ),
-        comando="MOVE_DISTANCE",
-        parametros={"distancia_cm": 50.0, "velocidade_percent": 40.0},
+        entrega="navegacao",
+        acao_navegacao="GOTO",
+        parametros={"distancia_cm": 50.0, "velocidade_percent": 30.0},
         parametro_numerico="distancia_cm",
         maximo=200.0,
         resposta="Indo para frente.",
@@ -323,8 +327,9 @@ _CATALOGO: tuple[AcaoFalada, ...] = (
             "a pessoa disse; sem numero voce recua 30 cm. Maximo 100 cm: "
             "atras de voce nao ha olho nenhum alem do LiDAR"
         ),
-        comando="MOVE_DISTANCE",
-        parametros={"distancia_cm": -30.0, "velocidade_percent": 35.0},
+        entrega="navegacao",
+        acao_navegacao="GOTO",
+        parametros={"distancia_cm": -30.0, "velocidade_percent": 30.0},
         parametro_numerico="distancia_cm",
         maximo=100.0,
         sinal=-1.0,
@@ -337,8 +342,9 @@ _CATALOGO: tuple[AcaoFalada, ...] = (
             "so a cabeca). Escreva os GRAUS depois do nome, se a pessoa disse; "
             "sem numero voce gira 90. Meia volta = 180"
         ),
-        comando="TURN_LEFT",
-        parametros={"graus": 90.0, "velocidade_percent": 35.0},
+        entrega="navegacao",
+        acao_navegacao="GIRAR",
+        parametros={"graus": 90.0, "sentido": "ESQUERDA", "velocidade_percent": 30.0},
         parametro_numerico="graus",
         maximo=360.0,
         resposta="Virando a esquerda.",
@@ -350,8 +356,9 @@ _CATALOGO: tuple[AcaoFalada, ...] = (
             "so a cabeca). Escreva os GRAUS depois do nome, se a pessoa disse; "
             "sem numero voce gira 90. Meia volta = 180"
         ),
-        comando="TURN_RIGHT",
-        parametros={"graus": 90.0, "velocidade_percent": 35.0},
+        entrega="navegacao",
+        acao_navegacao="GIRAR",
+        parametros={"graus": 90.0, "sentido": "DIREITA", "velocidade_percent": 30.0},
         parametro_numerico="graus",
         maximo=360.0,
         resposta="Virando a direita.",
