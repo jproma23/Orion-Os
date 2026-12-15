@@ -34,7 +34,8 @@ alinhada ao documento do TCC pela decisão **EDR-0018**
 responsabilidades do **EDR-0019** (`docs/edr/EDR-0019-divisao-final-e-ssd.md`).
 **Nenhuma funcionalidade pode violar a especificação.** Em caso de dúvida,
 consulte o capítulo correspondente antes de implementar. Mudanças
-arquiteturais exigem um novo EDR em `docs/edr/` — o último é o EDR-0036.
+arquiteturais exigem um novo EDR em `docs/edr/` — o último é o EDR-0039
+(patrulha autônoma; o 0038 fica reservado para a navegação pelo Nav2).
 
 Mapa rápido: Cap 5 = protocolo | Cap 6 = Kernel | Cap 7 = Mission (Raspberry, EDR-0036) | Cap 8 = Vision (Notebook) |
 Cap 9 = Voice | Cap 10 = Hardware Core/firmware | Cap 11 = Memória (Raspberry/SSD) | Cap 12 = Motion Core/Navegação (Raspberry) |
@@ -80,7 +81,7 @@ orion-os/
 ├── config/orion.yaml          ← configuração única (Cap 17)
 ├── docs/
 │   ├── ses/                   ← especificação oficial (20 capítulos)
-│   └── edr/                   ← Engineering Decision Records (último: 0036)
+│   └── edr/                   ← Engineering Decision Records (último: 0039)
 ├── src/orion/                 ← Kernel + Mission (Pi) + Vision/Voice (Notebook), EDR-0036
 │   ├── kernel/                ← Event Bus, Service Registry, HAL, Watchdog
 │   ├── communication/         ← TCP (Raspberry), enquadramento, heartbeat (Cap 14)
