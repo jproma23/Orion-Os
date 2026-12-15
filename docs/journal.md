@@ -9797,3 +9797,9 @@ dependências se mudaram, reinicia serviços e confere saúde.
 `--backup` só guarda; `--voltar` restaura código e dados do backup
 mais recente guardando o estado atual antes. Sem atualização
 automática de madrugada, sem firmware no script, sem nuvem.
+
+Correção do dono no plano de backup: backup é do que está rodando nas
+máquinas, não do repositório. `tools/atualizar.sh` agora captura por
+máquina: patch das mudanças locais, arquivos novos, banco e vault do
+SSD, unidades systemd instaladas, pacotes do venv, serviços de pé e
+commit exato; pacote nomeado com a máquina.

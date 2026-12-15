@@ -17,22 +17,58 @@ dizer() { echo "[atualizar] $*"; }
 morrer() { echo "[atualizar] PAROU: $*" >&2; exit 1; }
 
 fazer_backup() {
+    # BACKUP DO QUE ESTA RODANDO NESTA MAQUINA, nao do repositorio
+    # (dono, 2026-12-15). O GitHub guarda o codigo publicado; o estado
+    # real do robo inclui mudanca local nao commitada, banco no SSD,
+    # vault, unidades systemd instaladas, versoes do venv e quais
+    # servicos estavam de pe. E isso que entra no pacote.
     mkdir -p "$PASTA_BACKUPS"
-    local carimbo pacote commit
+    local carimbo pacote commit palco
     carimbo="$(date +%Y-%m-%d-%H%M)"
-    pacote="$PASTA_BACKUPS/backup-$carimbo.tar.gz"
+    pacote="$PASTA_BACKUPS/backup-$(hostname)-$carimbo.tar.gz"
     commit="$(git rev-parse HEAD)"
+    palco="$(mktemp -d)"
+    mkdir -p "$palco/estado"
+    echo "$commit" > "$palco/.orion-commit-backup.txt"
+    {
+        echo "maquina: $(hostname)"
+        echo "data: $(date -Is)"
+        echo "commit: $commit"
+        echo "branch: $(git branch --show-current)"
+        echo "--- git status ---"
+        git status --porcelain || true
+        echo "--- servicos orion ---"
+        systemctl --user list-units 'orion-*' --no-legend 2>/dev/null || echo "(sem systemd de usuario)"
+        echo "--- processos python do orion ---"
+        pgrep -af 'motion_core|conversar_jarvis|python -m orion' || true
+    } > "$palco/estado/estado.txt"
+    # Mudanca local nao commitada e o que mais se perde numa atualizacao.
+    git diff > "$palco/estado/mudancas-locais.patch" || true
+    git diff --cached > "$palco/estado/mudancas-preparadas.patch" || true
+    git ls-files --others --exclude-standard > "$palco/estado/arquivos-novos.txt" || true
+    [ -x .venv/bin/pip ] && .venv/bin/pip freeze > "$palco/estado/venv-pacotes.txt" 2>/dev/null || true
+    if [ -d "$HOME/.config/systemd/user" ]; then
+        mkdir -p "$palco/estado/systemd"
+        cp "$HOME"/.config/systemd/user/orion-*.service "$palco/estado/systemd/" 2>/dev/null || true
+    fi
+    # Banco e vault moram fora da arvore, no SSD do Pi (config/orion.yaml).
+    if [ -f /mnt/ssd/orion/orion.db ]; then
+        mkdir -p "$palco/ssd"
+        if command -v sqlite3 >/dev/null; then
+            sqlite3 /mnt/ssd/orion/orion.db ".backup '$palco/ssd/orion.db'" || cp /mnt/ssd/orion/orion.db "$palco/ssd/"
+        else
+            cp /mnt/ssd/orion/orion.db "$palco/ssd/"
+        fi
+    fi
+    [ -d /mnt/ssd/orion/obsidian_vault ] && cp -r /mnt/ssd/orion/obsidian_vault "$palco/ssd/" 2>/dev/null || true
     local itens=()
     [ -d data ] && itens+=(data)
     [ -f config/orion.local.yaml ] && itens+=(config/orion.local.yaml)
     [ -f config/secrets.env ] && itens+=(config/secrets.env)
-    # O commit vai DENTRO do pacote: e ele que o --voltar usa.
-    echo "$commit" > "$PASTA_BACKUPS/.orion-commit-backup.txt"
-    tar -czf "$pacote" -C "$PASTA_BACKUPS" .orion-commit-backup.txt \
-        -C "$RAIZ" ${itens[@]+"${itens[@]}"} \
-        || morrer "backup falhou, nada foi atualizado"
-    dizer "backup feito: $pacote (commit ${commit:0:7})"
-    # Mantem os ultimos $MANTER pacotes.
+    tar -czf "$pacote" -C "$palco" . -C "$RAIZ" ${itens[@]+"${itens[@]}"} \
+        || { rm -rf "$palco"; morrer "backup falhou, nada foi atualizado"; }
+    rm -rf "$palco"
+    dizer "backup da maquina feito: $pacote (commit ${commit:0:7})"
     ls -t "$PASTA_BACKUPS"/backup-*.tar.gz 2>/dev/null | tail -n +$((MANTER + 1)) \
         | while read -r velho; do rm -f "$velho"; done
     echo "$pacote"
@@ -73,7 +109,14 @@ case "${1:-}" in
         commit="$(tar -xzOf "$ultimo" .orion-commit-backup.txt)"
         dizer "voltando codigo para ${commit:0:7} e restaurando dados de $ultimo"
         git checkout --quiet "$commit" || morrer "nao consegui voltar o codigo"
-        tar -xzf "$ultimo" --exclude=.orion-commit-backup.txt -C "$RAIZ"
+        tar -xzf "$ultimo" --exclude=.orion-commit-backup.txt \
+            --exclude=estado --exclude=ssd -C "$RAIZ"
+        if tar -tzf "$ultimo" | grep -q '^./ssd/orion.db$'; then
+            mkdir -p /mnt/ssd/orion 2>/dev/null || true
+            tar -xzf "$ultimo" -C /tmp ./ssd/orion.db 2>/dev/null \
+                && cp /tmp/ssd/orion.db /mnt/ssd/orion/orion.db 2>/dev/null \
+                || dizer "banco do backup ficou em /tmp/ssd/orion.db (sem permissao no SSD)"
+        fi
         reiniciar_servicos
         conferir_saude
         dizer "voltou. Para atualizar de novo: git checkout master && tools/atualizar.sh"

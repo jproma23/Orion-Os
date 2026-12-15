@@ -5,6 +5,17 @@ volta testado**. O robô tem duas máquinas (Notebook e Raspberry Pi) e
 três coisas que não podem se perder: o código (GitHub), os dados da
 casa (banco, rostos, fotos, karaokê) e os segredos locais.
 
+## Backup é do que está rodando nas máquinas, não do repositório
+
+Correção do dono (15/12/2026): o GitHub guarda o código publicado,
+mas o estado real do robô é o que está rodando no Notebook e no Pi.
+Por isso o script roda **em cada máquina** e o pacote de cada uma
+inclui, além dos dados: mudanças locais não commitadas (patch),
+arquivos novos, banco do SSD e vault quando existirem, unidades
+systemd instaladas, versões dos pacotes do venv, quais serviços
+estavam de pé e o commit exato. Nome do pacote leva o nome da
+máquina, para não misturar backup do Pi com o do Notebook.
+
 ## O que é backup de quê
 
 | Coisa | Onde vive | Backup |
