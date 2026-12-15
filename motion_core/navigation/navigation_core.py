@@ -31,7 +31,15 @@ from orion.communication.service import ComunicacaoService, ErroComunicacao
 from orion.kernel.event_bus import EventBus, Evento, Prioridade
 from orion.kernel.tarefas import disparar
 
-from motion_core.navigation.desvio_local import AVANCAR, GIRAR, escolher_passo, ajuste_de_rumo, livre_na_direcao
+from motion_core.navigation.desvio_local import (
+    AVANCAR,
+    GIRAR,
+    RECUAR,
+    ajuste_de_rumo,
+    escolher_passo,
+    escolher_recuperacao,
+    livre_na_direcao,
+)
 
 logger = logging.getLogger("motion_core.navigation.navigation_core")
 
@@ -142,6 +150,12 @@ FOV_CAMERA_GRAUS = 60.0
 PAN_MAX_NAVEGACAO_GRAUS = 60.0
 #: Varredura mais velha que isto nao serve para decidir um passo.
 IDADE_MAXIMA_VARREDURA_S = 1.5
+#: RECUPERACAO DO EXPLORE (EDR-0039): bloqueado, a cabeca olha os dois lados
+#: antes de manobrar - a camera confirma o que o LiDAR mediu. 45 graus para
+#: cada lado e 0,8 s por posicao: o servo anda ~60 graus/s, entao 0,8 s e o
+#: tempo de chegar e a visao pegar um quadro parado.
+PAN_OLHAR_LADO_RECUPERACAO_GRAUS = 45.0
+PERMANENCIA_OLHAR_LADO_S = 0.8
 #: Quanto esperar o corpo COMECAR um movimento recem-mandado. Logo apos o
 #: envio o estado ainda e IDLE, e `_aguardar_ocioso` passava direto - medido
 #: em 01/11 17:31: dois giros de 120 graus e dois avancos sairam no mesmo
@@ -234,6 +248,14 @@ class NavigationCore:
         conf_trava = config_motion.get("trava_lidar", {}) or {}
         self._limite_desvio_cm = float(conf_trava.get("distancia_cm", 50.0))
         self._meia_largura_desvio_cm = float(conf_trava.get("meia_largura_cm", 25.0))
+        # RECUPERACAO DO EXPLORE (EDR-0039): numeros em
+        # `navigation.recuperacao_explore` do orion.yaml, com os mesmos
+        # padroes de `desvio_local.escolher_recuperacao` se a chave faltar.
+        conf_recuperacao = config_navigation.get("recuperacao_explore", {}) or {}
+        self._recuperacao_tentativas_max = int(conf_recuperacao.get("tentativas_max", 3))
+        self._recuperacao_recuo_max_cm = float(conf_recuperacao.get("recuo_max_cm", 20.0))
+        self._recuperacao_recuo_min_cm = float(conf_recuperacao.get("recuo_min_cm", 10.0))
+        self._recuperacao_piso_tras_cm = float(conf_recuperacao.get("piso_tras_cm", 35.0))
         #: Os 360 raios da ultima varredura (cm ou None), para o desvio local.
         self._raios_lidar: list | None = None
         self._raios_recebido_em: float | None = None
@@ -1851,8 +1873,11 @@ class NavigationCore:
 
         Cada passo olha o LiDAR que ja esta na memoria e decide (ver
         `desvio_local.escolher_passo`): avanca o que cabe, gira para a
-        direcao mais aberta, ou - so quando nenhuma direcao tem espaco -
-        encerra e avisa a IA. A IA escolhe EXPLORAR; o desvio e daqui.
+        direcao mais aberta, ou - quando nenhuma direcao tem espaco -
+        RECUPERA (EDR-0039): olha os lados, recua se a re estiver livre,
+        gira para a direcao mais aberta e tenta de novo. So encerra e
+        avisa a IA depois de esgotar as tentativas de recuperacao sem
+        avancar. A IA escolhe EXPLORAR; o desvio e a recuperacao sao daqui.
 
         Ate esta data o trecho andava reto 30 cm por passo sem conferir se
         cabiam 30 cm, e chamava o radar de servo que saiu do robo
@@ -1865,6 +1890,9 @@ class NavigationCore:
         #: Ja alinhou desde o ultimo avanco? Alinha no maximo UMA vez entre dois
         #: avancos - senao o ruido da parede vira um vai-e-vem sem sair do lugar.
         alinhou = False
+        #: Recuperacoes seguidas sem avancar (EDR-0039). Avancar zera: o que
+        #: conta e ficar preso, nao o total de manobras do trecho.
+        recuperacoes_sem_avanco = 0
 
         for passo in range(1, SEGMENTOS_POR_EXPLORE + 1):
             # O TRECHO E INTERROMPIVEL A CADA PASSO (2026-07-30): joystick ou
@@ -1922,15 +1950,35 @@ class NavigationCore:
                 await self._olhar_para(0.0)
                 if not await self._avancar_explore(decisao.valor):
                     return
+                recuperacoes_sem_avanco = 0
             elif decisao.acao == GIRAR:
                 await self._girar_explore(decisao.valor)
             else:
-                await self._publicar_obstaculo(
-                    contexto="explore",
-                    motivo="obstaculo_frontal",
-                    distancia_cm=decisao.livre_cm,
-                )
-                return
+                # BLOQUEADO nao encerra a missao (EDR-0039): recupera e
+                # tenta de novo no proximo passo, com varredura nova. So
+                # depois das tentativas sem avancar e que avisa e encerra -
+                # uma vez, com o motivo, sem laco infinito de giro.
+                recuperacoes_sem_avanco += 1
+                if recuperacoes_sem_avanco > self._recuperacao_tentativas_max:
+                    logger.warning(
+                        "explore: bloqueado apos %d recuperacoes sem avancar - "
+                        "parando e avisando (%s)",
+                        self._recuperacao_tentativas_max,
+                        decisao.motivo,
+                    )
+                    await self._publicar_obstaculo(
+                        contexto="explore",
+                        motivo="obstaculo_frontal",
+                        distancia_cm=decisao.livre_cm,
+                    )
+                    return
+                if not await self._recuperar_explore(recuperacoes_sem_avanco):
+                    await self._publicar_obstaculo(
+                        contexto="explore",
+                        motivo="obstaculo_frontal",
+                        distancia_cm=decisao.livre_cm,
+                    )
+                    return
 
         logger.info("explore: trecho concluido - devolvendo a decisao a IA")
         # NO MOMENTO CERTO (2026-11-08): o trecho acabou, a IA decide o proximo
@@ -1946,6 +1994,100 @@ class NavigationCore:
         await self._aguardar_movimento_terminar()
         await self._olhar_para(0.0)
         await asyncio.sleep(ESPERA_VARREDURA_APOS_GIRO_S)
+
+    async def _recuperar_explore(self, tentativa: int) -> bool:
+        """Uma tentativa de sair do bloqueio (EDR-0039). True = manobrou.
+
+        Olha os dois lados com a camera, decide pelo LiDAR
+        (`desvio_local.escolher_recuperacao`) e executa: recuar para criar
+        espaco, ou girar para a direcao mais aberta. False = nao ha manobra
+        segura (cercado, ou a trava recusou a re) e quem chamou encerra
+        avisando. O evento vai para a webui: recuperacao invisivel e o robo
+        "maluco" andando para tras sem explicacao na tela.
+        """
+        await self._olhar_lados_recuperacao()
+        decisao = escolher_recuperacao(
+            self._raios_lidar,
+            limite_cm=self._limite_desvio_cm,
+            recuo_max_cm=self._recuperacao_recuo_max_cm,
+            recuo_min_cm=self._recuperacao_recuo_min_cm,
+            piso_tras_cm=self._recuperacao_piso_tras_cm,
+            meia_largura_cm=self._meia_largura_desvio_cm,
+        )
+        logger.info(
+            "explore: recuperacao %d/%d - %s %s (%s)",
+            tentativa,
+            self._recuperacao_tentativas_max,
+            decisao.acao,
+            "" if decisao.valor is None else f"{decisao.valor:.0f}",
+            decisao.motivo,
+        )
+        await self._event_bus.publish(
+            "navigation.recuperacao",
+            {
+                "tentativa": tentativa,
+                "tentativas_max": self._recuperacao_tentativas_max,
+                "acao": decisao.acao,
+                "valor": decisao.valor,
+                "motivo": decisao.motivo,
+            },
+        )
+        if decisao.acao == RECUAR:
+            return await self._recuar_explore(decisao.valor)
+        if decisao.acao == GIRAR:
+            await self._girar_explore(decisao.valor)
+            return True
+        return False
+
+    async def _olhar_lados_recuperacao(self) -> None:
+        """Cabeca para a esquerda, direita e centro, tilt nivelado.
+
+        E o "olhar para os lados" do EDR-0039 antes de manobrar: a visao
+        ve o que ha ao lado (pessoa, movel baixo) enquanto o LiDAR mede.
+        Quem decide a manobra continua sendo a conta local do Pi.
+        """
+        for pan in (
+            -PAN_OLHAR_LADO_RECUPERACAO_GRAUS,
+            PAN_OLHAR_LADO_RECUPERACAO_GRAUS,
+            0.0,
+        ):
+            await self._olhar_para(pan)
+            await asyncio.sleep(PERMANENCIA_OLHAR_LADO_S)
+
+    async def _recuar_explore(self, distancia_cm: float) -> bool:
+        """Recuo curto da recuperacao: MOVE_DISTANCE negativo, medido.
+
+        A distancia ja saiu da conta da re livre (`escolher_recuperacao`);
+        a trava do LiDAR no enlace confere de novo e pode recusar - nesse
+        caso devolve False e o explore encerra avisando, sem insistir na
+        re, que e o movimento menos protegido do robo.
+        """
+        await self._aguardar_ocioso()
+        await self._event_bus.publish(
+            "navigation.segment_started", {"graus": 180.0, "distancia_cm": -distancia_cm}
+        )
+        logger.info(
+            "explore: recuando %.0f cm a %s%% para criar espaco",
+            distancia_cm,
+            self._velocidade_padrao,
+        )
+        try:
+            await self._comm.send(
+                DESTINO_HARDWARE,
+                {
+                    "comando": "MOVE_DISTANCE",
+                    "distancia_cm": -distancia_cm,
+                    "velocidade_percent": self._velocidade_padrao,
+                },
+            )
+        except ErroComunicacao as erro:
+            logger.warning("explore: recuo recusado/nao entregue: %s", erro)
+            return False
+        await self._aguardar_movimento_terminar()
+        await self._event_bus.publish(
+            "navigation.segment_completed", {"graus": 180.0, "distancia_cm": -distancia_cm}
+        )
+        return True
 
     async def _olhar_para(self, graus: float) -> None:
         """A camera olha para onde o robo vai (2026-11-08, dono: "auto alinhamento").

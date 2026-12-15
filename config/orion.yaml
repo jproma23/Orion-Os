@@ -306,6 +306,18 @@ navigation:
   obstacle_recorrente_limite: 2
   reduced_speed_near_person_percent: 30
 
+  # RECUPERACAO DO EXPLORE (EDR-0039, 2026-12-15): bloqueado nao encerra a
+  # missao. Ele olha os lados, recua se a re estiver livre, gira para a
+  # direcao mais aberta e tenta de novo; so para e avisa depois das
+  # tentativas. Numeros iniciais, a medir com trena em casa:
+  # - piso_tras_cm: o recuo para a esta distancia do LiDAR. A traseira do
+  #   corpo fica a 22 cm do LiDAR, entao 35 deixa 13 cm de folga atras.
+  recuperacao_explore:
+    tentativas_max: 3
+    recuo_max_cm: 20
+    recuo_min_cm: 10
+    piso_tras_cm: 35
+
   # LiDAR LD06 (Motion Core, USB serial) na checagem tatica de obstaculo.
   # `lidar_frontal_angulos_graus` e a janela em torno da FRENTE do robo
   # (convencao do mapa da web: 0° = esquerda, 90° = frente, 180° = direita):

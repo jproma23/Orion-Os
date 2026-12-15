@@ -9627,3 +9627,39 @@ Pedido do dono: *"vamos ver os bugs do chat e checar todos seus sistemas e verif
 **9. Curiosidade e companhia (pedido do dono: *"o robo tem q ter curiosidade e buscar companhia"*).** O `motion_core/behavior/impulsos.py` (solidão, curiosidade, proteção, corpo) existia desde 05/08 e **nunca foi chamado**: o próprio commit `4411a5b` dizia "AINDA NÃO ESTÁ LIGADO", e o log inteiro não tinha um único "impulso:". `683fbd8` + `4402c85`: o que ele sente entra no contexto da IA estratégica; com a IA calada, o impulso mais forte escolhe a ação (GOAP segue desligado, decisão do dono de 01/11); impulso novo **tédio** (parado 20 min → explorar); **`horario_silencio: [22, 7]`** no `orion.yaml` (de madrugada não procura ninguém). 11 testes novos (o módulo não tinha nenhum). Ao vivo às 09:32: "proteção: tem coisa na minha frente e eu não passo (obstáculo a 18 cm) [urgência 0,50, forte]". **Ainda não visto ao vivo:** a solidão chegando ao forte (15 min sem ninguém) e virando `explorar`.
 
 **10. "Ao encerrar a aula o face do robô sumiu."** O `tools/rosto.py` continuava rodando, mas a captura da tela (`scrot`) mostrava a área de trabalho do XFCE, com a janela "Atom" em `WM_STATE Iconic`. O SDL **minimiza uma janela de tela cheia quando ela perde o foco**, e o Firefox do quadro toma o foco; fechada a aula, ninguém a desminimizava (o código só redesenhava). `0c1c535`: `SDL_VIDEO_MINIMIZE_ON_FOCUS_LOSS=0` antes do `display.init`, e, sem aula aberta, o rosto escondido se traz de volta (`restore()` + `set_mode`, no máximo a cada 2 s). Provado: Firefox em kiosk por cima e fechado → janela `Normal`, tela cheia, com foco, e a captura mostra os olhos. O rosto foi reiniciado à mão com `setsid` (no boot ele sobe pelo autostart).
+
+## 2026-12-15 — Patrulha autônoma (EDR-0039) e recuperação do EXPLORE
+
+Pedido do dono: não é um bug, é estratégia errada. O Atom tem webcam baixa
+perto das rodas e LiDAR no alto da cabeça; para mapear, ele tem que andar
+sozinho, varrer o chão com pan/tilt, patrulhar a casa e registrar pessoas
+estranhas. Hoje as travas fazem ele preferir ficar parado.
+
+- `490970d`: **EDR-0039 — Patrulha autônoma: andar é a missão, parar é a
+  exceção** (`docs/edr/EDR-0039-patrulha-autonoma.md`; 0038 segue reservado
+  para o Nav2). Estados da patrulha, papel de cada sensor, quem decide o
+  desvio (manobra local no Pi, semântico na IA), zonas em vez de trava
+  binária, recuperação, estranhos, fatias de implementação e perguntas
+  abertas (intervalo de observação, ré segura medida com trena, aviso de
+  estranho, patrulha no horário de silêncio).
+- **Fatia 1 implementada — recuperação no EXPLORE.** Bloqueado não encerra
+  mais o trecho: ele olha os lados com a câmera (pan -45/+45/0), recua se a
+  ré estiver livre (`desvio_local.escolher_recuperacao`), senão gira para a
+  direção mais aberta, e tenta de novo. Só para e avisa depois de 3
+  tentativas sem avançar; avançar zera a conta. Números em
+  `navigation.recuperacao_explore` do `orion.yaml` (tentativas 3, recuo
+  10–20 cm, piso de trás 35 cm do LiDAR = 13 cm de folga atrás do corpo) —
+  iniciais, a medir com trena em casa. Ré sem eco não é ré livre: sem
+  medida atrás, não recua. Evento `navigation.recuperacao` repassado pela
+  webui, para o recuo não ser invisível na tela.
+- Testes: 10 novos (decisão de recuperação + explore bloqueado recuando,
+  olhando os lados e desistindo após as tentativas). Suíte unitária:
+  1519 passando, 22 pulados; 4 arquivos fora da rodada por falta de
+  dependência opcional no ambiente de teste (cv2 e afins) e
+  `test_conselheiro_comportamento` conferido à parte com `openai`
+  instalado (8 passando). Ruff da versão atual aponta erros pré-existentes
+  no repositório inteiro; nenhum nos trechos novos.
+- **Ainda não testado no robô.** Próximo passo: puxar no Atom, teste real
+  com o dono ao lado e MANUAL à mão — vão estreito, ré livre e ré fechada —
+  e medir com trena quanta ré é segura. Depois, fatia 2: obstáculo no chão
+  com desvio pelo lado e retomada, em vez de `HOLD` definitivo.

@@ -34,6 +34,7 @@ from dataclasses import dataclass
 
 AVANCAR = "avancar"
 GIRAR = "girar"
+RECUAR = "recuar"
 BLOQUEADO = "bloqueado"
 
 #: Desvios testados, em graus a partir da frente (positivo = direita, como o
@@ -336,4 +337,80 @@ def escolher_passo(
         livre,
         f"frente curta ({'sem medida' if frente is None else f'{frente:.0f} cm'}); "
         f"{abs(desvio)} graus a {lado} tem {livre:.0f} cm",
+    )
+
+
+def escolher_recuperacao(
+    raios_cm,
+    limite_cm: float = 50.0,
+    recuo_max_cm: float = 20.0,
+    recuo_min_cm: float = 10.0,
+    piso_tras_cm: float = 35.0,
+    meia_largura_cm: float = 25.0,
+) -> Passo:
+    """O que fazer quando `escolher_passo` disse BLOQUEADO (EDR-0039).
+
+    Bloqueado nao encerra a missao: primeiro tenta CRIAR espaco. A ordem e
+    a do EDR-0039 - recuar um pouco se a re estiver livre, senao girar para
+    a direcao mais aberta, e so entao desistir.
+
+    Recuar vem primeiro porque e o que devolve folga a frente para o
+    desvio normal escolher a passagem no passo seguinte. Mas a re e o
+    movimento menos protegido do robo, entao ela so anda com medida de
+    verdade atras: `livre_na_direcao` devolve None sem eco suficiente, e
+    None aqui e "nao recua", nunca "esta livre". O recuo para a
+    `piso_tras_cm` do LiDAR - com a traseira do corpo a 22 cm do LiDAR
+    (`corpo_tras_cm` da trava), o piso padrao de 35 cm deixa 13 cm de
+    folga atras do corpo. Numero inicial, a medir com trena em casa.
+
+    Sem re, vale girar para a direcao mais aberta que tenha ao menos
+    `limite_cm` livres - menos que isso e girar para continuar bloqueado,
+    raspando o canto a toa. O giro minimo e 30 graus: menos nao muda o
+    rumo o bastante para sair do vao.
+    """
+    if not raios_cm:
+        return Passo(BLOQUEADO, None, None, "sem leitura do LiDAR")
+
+    tras = livre_na_direcao(raios_cm, 270.0, meia_largura_cm)
+    if tras is not None:
+        # Arredonda antes de comparar: 45,0 - 35,0 em float e 9,999... e o
+        # recuo minimo de 10 cm sumia por erro de representacao.
+        recuo = round(min(recuo_max_cm, tras - piso_tras_cm), 1)
+        if recuo >= recuo_min_cm:
+            return Passo(
+                RECUAR,
+                recuo,
+                tras,
+                f"bloqueado a frente; re com {tras:.0f} cm, recua {recuo:.0f} cm "
+                f"para criar espaco",
+            )
+
+    melhor: tuple[float, int] | None = None  # (livre, desvio)
+    for desvio in range(-180, 181, PASSO_BUSCA_GRAUS):
+        if abs(desvio) < 30:
+            continue
+        livre = livre_na_direcao(raios_cm, (90.0 + desvio) % 360.0, meia_largura_cm)
+        if livre is None or livre < limite_cm:
+            continue
+        if melhor is None or livre > melhor[0] or (
+            livre == melhor[0] and abs(desvio) < abs(melhor[1])
+        ):
+            melhor = (livre, desvio)
+
+    if melhor is None:
+        return Passo(
+            BLOQUEADO,
+            None,
+            tras,
+            "sem re para recuar e nenhuma direcao com "
+            f"{limite_cm:.0f} cm livres para girar",
+        )
+    livre, desvio = melhor
+    lado = "direita" if desvio > 0 else "esquerda"
+    return Passo(
+        GIRAR,
+        float(desvio),
+        livre,
+        f"sem re para recuar; direcao mais aberta esta {abs(desvio)} graus "
+        f"a {lado} com {livre:.0f} cm",
     )

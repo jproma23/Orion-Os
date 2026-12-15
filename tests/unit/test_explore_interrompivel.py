@@ -27,7 +27,14 @@ class NavFalsa:
         self._raios_recebido_em = time.monotonic()
         self._limite_desvio_cm = 50.0
         self._meia_largura_desvio_cm = 25.0
+        self._recuperacao_tentativas_max = 3
+        self._recuperacao_recuo_max_cm = 20.0
+        self._recuperacao_recuo_min_cm = 10.0
+        self._recuperacao_piso_tras_cm = 35.0
         self.avancos: list[float] = []
+        self.recuos: list[float] = []
+        #: O recuo abre a frente (saiu do vao) ou o cenario continua igual.
+        self.recuo_abre_frente = True
         self.giros: list[tuple[float, str]] = []
         self.obstaculos: list[str] = []
         self.parar_no_avanco = None
@@ -50,6 +57,14 @@ class NavFalsa:
             self._comando_pendente = {"acao": "MANUAL", "comando": "STOP"}
         return True
 
+    async def _recuar_explore(self, distancia_cm):
+        self.recuos.append(distancia_cm)
+        self.ordem.append(("recuar", distancia_cm))
+        if self.recuo_abre_frente:
+            self._raios_lidar = _raios(300.0)
+            self._raios_recebido_em = time.monotonic()
+        return True
+
     async def girar(self, graus, sentido):
         self.giros.append((graus, sentido))
         self.ordem.append(("girar", graus if sentido == "DIREITA" else -graus))
@@ -65,6 +80,8 @@ class NavFalsa:
 
     executar_explore = nav.NavigationCore.executar_explore
     _girar_explore = nav.NavigationCore._girar_explore
+    _recuperar_explore = nav.NavigationCore._recuperar_explore
+    _olhar_lados_recuperacao = nav.NavigationCore._olhar_lados_recuperacao
 
 
 class _BusFalso:
@@ -78,6 +95,7 @@ class _BusFalso:
 @pytest.fixture(autouse=True)
 def _sem_espera(monkeypatch):
     monkeypatch.setattr(nav, "ESPERA_VARREDURA_APOS_GIRO_S", 0.0)
+    monkeypatch.setattr(nav, "PERMANENCIA_OLHAR_LADO_S", 0.0)
 
 
 @pytest.mark.asyncio
@@ -111,7 +129,7 @@ async def test_explore_nunca_manda_mais_do_que_cabe():
 async def test_explore_cercado_avisa_a_ia_e_nao_mexe():
     robo = NavFalsa(_raios(30.0, resto_cm=30.0))
     await robo.executar_explore()
-    assert robo.avancos == [] and robo.giros == []
+    assert robo.avancos == [] and robo.giros == [] and robo.recuos == []
     assert robo.obstaculos == ["obstaculo_frontal"]
 
 
@@ -182,3 +200,60 @@ async def test_fim_do_trecho_pede_a_ia_na_hora():
     nav_falsa = NavFalsa(_raios(300.0))
     await nav_falsa.executar_explore()
     assert ("behavior.reconsiderar", {"origem": "explore", "motivo": "trecho concluido"}) in nav_falsa._event_bus.publicados
+
+
+def _vao_com_re_livre() -> list:
+    """Sala apertada: frente a 30, lados a 40, parede de tras a 55 cm.
+
+    Nenhuma direcao tem os 60 cm que o passo pede, entao o desvio normal
+    diz BLOQUEADO - mas a re tem espaco para recuar e criar folga.
+    """
+    raios = []
+    for angulo in range(360):
+        a = math.radians(angulo)
+        x, y = math.cos(a), math.sin(a)
+        candidatos = []
+        if y > 1e-9:
+            candidatos.append(30.0 / y)
+        if y < -1e-9:
+            candidatos.append(55.0 / -y)
+        if abs(x) > 1e-9:
+            candidatos.append(40.0 / abs(x))
+        raios.append(min(candidatos))
+    return raios
+
+
+@pytest.mark.asyncio
+async def test_explore_bloqueado_recua_e_continua_em_vez_de_parar():
+    """EDR-0039: bloqueado nao encerra a missao - recua, sai do vao e anda."""
+    robo = NavFalsa(_vao_com_re_livre())
+    robo.parar_no_avanco = 1
+    await robo.executar_explore()
+    assert robo.recuos == [20.0]
+    assert robo.avancos == [30.0], "depois do recuo ele volta a andar"
+    assert robo.obstaculos == [], "nao avisa obstaculo se a recuperacao resolveu"
+    recuperacoes = [d for t, d in robo._event_bus.publicados if t == "navigation.recuperacao"]
+    assert len(recuperacoes) == 1
+    assert recuperacoes[0]["acao"] == "recuar"
+    assert recuperacoes[0]["tentativa"] == 1
+
+
+@pytest.mark.asyncio
+async def test_explore_bloqueado_olha_os_lados_antes_de_recuar():
+    robo = NavFalsa(_vao_com_re_livre())
+    robo.parar_no_avanco = 1
+    await robo.executar_explore()
+    recuo = next(i for i, (o, _) in enumerate(robo.ordem) if o == "recuar")
+    olhares = [v for o, v in robo.ordem[:recuo] if o == "olhar"]
+    assert olhares == [-45.0, 45.0, 0.0]
+
+
+@pytest.mark.asyncio
+async def test_explore_desiste_depois_das_tentativas_e_avisa_uma_vez():
+    """Recuar nao abre nada: 3 tentativas, para e avisa uma vez so."""
+    robo = NavFalsa(_vao_com_re_livre())
+    robo.recuo_abre_frente = False
+    await robo.executar_explore()
+    assert robo.recuos == [20.0, 20.0, 20.0]
+    assert robo.avancos == []
+    assert robo.obstaculos == ["obstaculo_frontal"]

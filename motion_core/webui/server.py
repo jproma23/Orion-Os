@@ -89,6 +89,9 @@ TOPICOS_REPASSADOS = (
     "vision.varredura_chao",
     "vision.obstaculo_chao",
     "navigation.desvio",
+    # Recuperacao do EXPLORE (EDR-0039): sem repassar, o robo recua e gira
+    # sem explicacao nenhuma na tela.
+    "navigation.recuperacao",
     # Banco recriado do zero (memoria perdida) e backup falhando: so linha
     # de log ate 12/11. Entram tambem nos erros recentes.
     "database.rebuilt",

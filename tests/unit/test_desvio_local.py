@@ -181,3 +181,75 @@ def test_gira_para_o_meio_da_porta_e_nao_para_a_borda():
     assert passo.acao == GIRAR
     assert passo.valor == pytest.approx(50, abs=10)
     assert "passagem" in passo.motivo
+
+
+# --- EDR-0039: recuperacao quando o passo fica BLOQUEADO ---
+
+from motion_core.navigation.desvio_local import RECUAR, escolher_recuperacao  # noqa: E402
+
+
+def _parede_atras(distancia_cm, frente_cm=30.0, lado_cm=40.0):
+    """Sala retangular: frente a 30, lados a 40, parede de tras a `distancia`.
+
+    Cada raio bate na primeira parede que encontra - um padrao fixo nos
+    outros angulos poria obstaculo de 40 cm na diagonal da re e o corredor
+    traseiro mediria 31 cm mesmo com a parede a 55.
+    """
+    raios = []
+    for angulo in range(360):
+        a = math.radians(angulo)
+        x, y = math.cos(a), math.sin(a)
+        candidatos = []
+        if y > 1e-9:
+            candidatos.append(frente_cm / y)
+        if y < -1e-9:
+            candidatos.append(distancia_cm / -y)
+        if abs(x) > 1e-9:
+            candidatos.append(lado_cm / abs(x))
+        raios.append(min(candidatos))
+    return raios
+
+
+def test_recuperacao_recua_para_criar_espaco_quando_a_re_esta_livre():
+    """Vao de ~85 cm: frente e lados curtos, atras 55 cm. Recua o teto, 20."""
+    passo = escolher_recuperacao(_parede_atras(55.0))
+    assert passo.acao == RECUAR
+    assert passo.valor == 20.0
+
+
+def test_recuperacao_recuo_respeita_o_piso_de_tras():
+    """Atras a 45 cm: so recua 10, para parar a 35 cm do LiDAR."""
+    passo = escolher_recuperacao(_parede_atras(45.0))
+    assert passo.acao == RECUAR
+    assert passo.valor == 10.0
+
+
+def test_recuperacao_nao_recua_com_a_re_curta():
+    """Atras a 44 cm nao cabe nem o recuo minimo sem furar o piso."""
+    assert escolher_recuperacao(_parede_atras(44.0)).acao == BLOQUEADO
+
+
+def test_recuperacao_re_sem_eco_nao_e_re_livre():
+    """Sem eco atras pode ser vidro ou coisa colada: nao recua as cegas."""
+    raios = _sala(padrao=40.0)
+    for angulo in range(240, 301):
+        raios[angulo] = None
+    assert escolher_recuperacao(raios).acao == BLOQUEADO
+
+
+def test_recuperacao_sem_re_gira_para_a_direcao_mais_aberta():
+    """Re fechada, esquerda com 55 cm: gira para la em vez de desistir."""
+    raios = _sala(padrao=40.0)
+    for delta in range(-60, 61):
+        raios[delta % 360] = max(40.0, 55.0 / math.cos(math.radians(delta)))
+    passo = escolher_recuperacao(raios)
+    assert passo.acao == GIRAR
+    assert passo.valor < 0, "a esquerda e o lado aberto (giro negativo = esquerda)"
+
+
+def test_recuperacao_cercado_desiste():
+    assert escolher_recuperacao(_sala(padrao=30.0)).acao == BLOQUEADO
+
+
+def test_recuperacao_sem_leitura_desiste():
+    assert escolher_recuperacao(None).acao == BLOQUEADO
