@@ -9759,3 +9759,15 @@ pela navegação do Pi (GOTO/GIRAR a 30%), não direto ao hardware — agir
 sem pedido continua permitido, muda o caminho. Firmware: comando de
 movimento com id repetido recebe ACK sem reexecutar. Ainda não testado
 no robô nem compilado o firmware.
+
+**Limpeza de arquivos mortos (auditoria geral).** Apagados: plugins
+JARVIS inteiros e o degrau deles no planner (executar código, apagar
+arquivo e controlar sistema pela IA remota, mortos e sem teste),
+`sensores_termicos` e `voice/localizacao` sem chamador (com o teste),
+`CameraCompartilhada` dos gestos e ferramentas de bancada de hardware
+que saiu do robô (ultrassom, radar, servo do Mega, diagnóstico do
+snapshot morto). `firmware/motor_core` ganhou `NAO_GRAVAR.md` em vez de
+apagar: é histórico, mas não é o corpo atual. Ficou de fora, de
+propósito: config morta conhecida (o teste `test_config_sem_leitor` a
+lista; apagar é decisão separada) e `decisao_estrategica`/`conselho_protocolo`,
+que estão vivos.

@@ -67,7 +67,6 @@ from orion.mission.internet import ConsultaInternet  # noqa: E402
 from orion.mission.memory_client import MemoryClient  # noqa: E402
 from orion.mission.sentidos import LeitorEstadoPi, PainelSentidos
 from orion.mission.mission_planner import MissionPlanner  # noqa: E402
-from orion.mission.jarvis_plugins import get_registry  # noqa: E402
 from orion_api import set_camera, set_mission_planner, app as orion_api_app  # noqa: E402
 import uvicorn  # noqa: E402
 from orion.mission.ponte_conselho import PonteConselho  # noqa: E402
@@ -701,7 +700,6 @@ async def principal() -> None:
         guardar_conhecimento=guardar_conhecimento,
         comandar_navegacao=comandar_navegacao,
         # JARVIS Plugins: code_executor, file_operations, system_control, etc.
-        jarvis_plugins=get_registry(),
     )
 
 

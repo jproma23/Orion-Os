@@ -19,10 +19,7 @@ Duas peças, separadas de propósito:
   câmera/mediapipe → testável com pontos sintéticos.
 - `LacoGestos`: o laço ao vivo - lê a câmera (~5 fps), extrai os pontos
   com o MediaPipe Hands (model_complexity=0, o mais leve) e publica
-  `gesto.detectado {tipo: "sim"|"nao"}` no Event Bus. Também guarda o
-  último frame num cache que a `CameraCompartilhada` serve à sentinela de
-  rostos - UMA leitura de câmera para os dois consumidores, sem briga
-  pelo dispositivo.
+  `gesto.detectado` no Event Bus, observando os frames do VisionCore.
 
 Índices dos pontos do MediaPipe Hands usados aqui:
     0=pulso  2=polegar_mcp 3=polegar_ip 4=polegar_ponta
@@ -183,9 +180,6 @@ class DetectorGestos:
 class LacoGestos:
     """Lê a câmera, roda o MediaPipe e publica gesto.detectado.
 
-    Também é a FONTE de frames da casa: `ultimo_frame_bgr` guarda o quadro
-    mais novo para a CameraCompartilhada (sentinela de rostos) - assim só
-    existe um leitor do dispositivo físico.
     """
 
     def __init__(
@@ -343,34 +337,3 @@ class LacoGestos:
             )
 
 
-class CameraCompartilhada:
-    """Adaptador com a mesma cara da CapturaCamera, servindo o frame do
-    cache do LacoGestos - a sentinela de rostos usa isto no lugar da câmera
-    real (dois VideoCapture no mesmo dispositivo brigam)."""
-
-    def __init__(self, laco: LacoGestos, validade_s: float = 3.0) -> None:
-        self._laco = laco
-        self._validade_s = validade_s
-
-    @property
-    def aberta(self) -> bool:
-        return self._laco.ultimo_frame_bgr is not None
-
-    async def abrir(self) -> None:
-        # a câmera real é aberta pelo LacoGestos; aqui só esperamos o
-        # primeiro frame chegar (ou desistimos - sentinela tolera).
-        for _ in range(50):
-            if self._laco.ultimo_frame_bgr is not None:
-                return
-            await asyncio.sleep(0.2)
-        raise RuntimeError("LacoGestos não produziu nenhum frame em 10s")
-
-    async def ler_frame(self) -> Any:
-        frame = self._laco.ultimo_frame_bgr
-        idade = time.monotonic() - self._laco.momento_ultimo_frame
-        if frame is None or idade > self._validade_s:
-            raise RuntimeError(f"sem frame fresco (idade {idade:.1f}s)")
-        return frame
-
-    async def fechar(self) -> None:
-        pass  # a câmera real pertence ao LacoGestos
