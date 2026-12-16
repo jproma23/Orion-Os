@@ -40,6 +40,9 @@ TOPICOS_REPASSADOS = (
     # jamais apareceu na tela, e publicar nao falha: nada denunciava.
     # Quarta vez que este projeto paga pelo mesmo defeito.
     "voice.saudacao",
+    # Orfao com dono (costura 2026-12-15): o que ele ouviu aparece na
+    # tela como legenda, para a pessoa conferir se entendeu certo.
+    "voice.transcription_ready",
     # O ROSTO LEVE (tools/rosto.py, 2026-11-12) le este mesmo SSE: o volume
     # da fala para a boca, e onde esta a pessoa para os olhos olharem.
     "voice.fala_envelope",

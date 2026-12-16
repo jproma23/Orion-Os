@@ -102,6 +102,10 @@ TOPICOS_REPASSADOS = (
     # Banco recriado do zero (memoria perdida) e backup falhando: so linha
     # de log ate 12/11. Entram tambem nos erros recentes.
     "database.rebuilt",
+    # Orfaos com dono (costura 2026-12-15): banco pronto e buscas da
+    # memoria aparecem no dashboard em vez de falar sozinhos no log.
+    "database.ready",
+    "memory.recall_executed",
     "database.backup_failed",
     "navigation.target_lost",
     "navigation.error",
@@ -1263,6 +1267,10 @@ class WebUIServer:
             "diagnostic.alerta",
             "comm.protocol_mismatch",
             "database.rebuilt",
+    # Orfaos com dono (costura 2026-12-15): banco pronto e buscas da
+    # memoria aparecem no dashboard em vez de falar sozinhos no log.
+    "database.ready",
+    "memory.recall_executed",
             "database.backup_failed",
         ):
             self._registrar_erro(topico, dados)

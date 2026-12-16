@@ -9820,3 +9820,10 @@ consciência e fala em fatias - `docs/plano-costura-2026-12-15.md`.
 Mapa do barramento rodado; fio solto de verdade era
 `karaoke.pedir/parar` (assinatura morta removida). Novo
 `test_fios_soltos.py`: órfão novo sem justificativa derruba a suíte.
+
+**Órfãos com dono** (dono, 2026-12-15): `database.ready` e
+`memory.recall_executed` agora aparecem no dashboard (webui);
+`voice.transcription_ready` vira legenda "Ouvi: ..." na tela do
+avatar. `behavior.conselho` já tinha dono do outro lado da ponte
+(constante, falso órfão). Restam só exceções justificadas no teste
+de fios soltos: máquina cruzada e nome dinâmico do firmware.

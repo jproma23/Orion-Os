@@ -16,8 +16,6 @@ EXCECOES = {
     "vision.person_detected", "vision.object_detected", "vision.obstaculo_chao",
     # Nome montado dinamicamente no comm (motion.* do firmware).
     "motion.status", "motion.obstacle_front",
-    # Telemetria sem consumidor ainda - fatia futura da costura.
-    "database.ready", "memory.recall_executed", "voice.transcription_ready",
 }
 
 

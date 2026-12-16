@@ -263,6 +263,12 @@ function conectar() {
   // O QUADRO (2026-08-07). Vocabulario FECHADO: o que nao esta em
   // `renderizadores` nao desenha nada. Mesma trava do catalogo de acoes
   // faladas - tipo desconhecido nao vira chute, vira nada.
+  fonte.addEventListener('voice.transcription_ready', (evento) => {
+    try {
+      const d = JSON.parse(evento.data);
+      if (d.texto) dizer('Ouvi: ' + d.texto);
+    } catch (e) { /* malformado: ignora */ }
+  });
   fonte.addEventListener('display.karaoke', (evento) => {
     try { mostrarKaraoke(JSON.parse(evento.data)); } catch (e) { /* malformado: ignora */ }
   });
