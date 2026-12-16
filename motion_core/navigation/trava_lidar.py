@@ -209,6 +209,9 @@ class TravaLidar:
         payload (folga de frente) - o ComunicacaoService envia o mesmo dict.
         """
         comando = payload.get("comando")
+        if comando == "STOP":
+            self._sentido_em_curso = None
+            return None  # STOP nunca e recusado, nem por teto (auditoria ECC)
         motivo_teto = self._aplicar_tetos(payload)
         if motivo_teto is not None:
             return motivo_teto
@@ -314,6 +317,10 @@ class TravaLidar:
                 logger.warning("folga de frente: sem leitura do LiDAR, manual obedece")
                 return None
             return "sem leitura fresca do LiDAR - nao avanco as cegas"
+        if self._raios_cm is not None:
+            fracao = fracao_sem_eco(self._raios_cm, ANGULO_DO_SENTIDO[FRENTE])
+            if fracao > FRACAO_CEGA_MAXIMA and self._modo_controle != "manual":
+                return f"frente cega ({fracao:.0%} sem eco) - nao avanco"
         folga = self._folga_de_frente_cm()
         if folga is None:
             return None
@@ -484,7 +491,9 @@ class TravaLidar:
                 return
         else:
             self._cegas_seguidas = 0
-        if motivo is not None and self._parar is not None and self._bloquear:
+        if motivo is not None and self._parar is not None and (
+            self._bloquear or motivo.startswith(("frente cega", "traseira cega"))
+        ):
             logger.warning("trava do LiDAR PAROU o movimento em curso: %s", motivo)
             self._sentido_em_curso = None
             await self._parar()

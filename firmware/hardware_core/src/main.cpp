@@ -77,6 +77,7 @@ bool heartbeatPiVisto = false;
 // O robo esta girando no lugar PARA calibrar a bussola (CALIBRATE_COMPASS
 // com "girar": true). O loop() para as rodas quando a coleta acaba.
 bool girandoParaCalibrar = false;
+unsigned long inicioGiroCalibracao = 0;  // prazo duro (auditoria ECC)
 
 // Instrumentacao do tempo de volta do loop (2026-07-25). Motivo real: o
 // ultrassom e lido por sondagem, e o eco de um obstaculo a 30 cm dura so
@@ -193,8 +194,11 @@ void responderCalibrarBussola(JsonObjectConst p, const char* origem, const char*
   if (ok && girar) {
     // Devagar: a bussola le a 10 Hz, e em 25 s a 30% o robo da varias
     // voltas - amostras de todos os lados, sem borrar.
-    motores.girarContinuo(true, p["velocidade_percent"] | 30.0f);
+    float velCal = p["velocidade_percent"] | 30.0f;
+    if (velCal > 70.0f) velCal = 70.0f;  // teto medido da calibracao
+    motores.girarContinuo(true, velCal);
     girandoParaCalibrar = true;
+    inicioGiroCalibracao = millis();
   }
   payload["ok"] = ok;
   payload["girando"] = girandoParaCalibrar;
@@ -721,7 +725,9 @@ void loop() {
     // com fim (safety_manager.h): heartbeat do Pi velho = para.
     const bool piVivo = heartbeatPiVisto &&
                         (millis() - ultimoHeartbeatPi) <= orion::TIMEOUT_HEARTBEAT_PI_MS;
-    if (!bussola.calibrando() || !motores.emMovimento() || !piVivo) {
+    const bool prazoEstourado =
+        (millis() - inicioGiroCalibracao) > orion::DURACAO_CALIBRACAO_BUSSOLA_MS + 5000UL;
+    if (!bussola.calibrando() || !motores.emMovimento() || !piVivo || prazoEstourado) {
       motores.parar();
       girandoParaCalibrar = false;
     } else {

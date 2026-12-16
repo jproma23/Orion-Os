@@ -9863,3 +9863,11 @@ para atacar o gargalo com número, não com chute.
 frentes com checklist. Corrigidos laços que morriam calados
 (visão/voz/tela), retenção de fotos default 200 e acesso de
 /log e /api/conversas. Relatório em docs/auditoria-ecc-2026-12-15.md.
+
+**Lista de movimento da auditoria ECC** (dono: "vamos fazer logo,
+sexta so implementar"): STOP nunca recusado por teto; frente cega
+para o avanco mesmo com bloquear=false; desvio nao gira com
+obstaculo na traseira dentro do raio de giro; patrulha nao fica
+presa em DESVIAR; raios limpos no lidar.error; firmware com prazo
+duro no giro de calibracao, teto de 70% nela e default de
+velocidade em 30%. Firmware nao compilado aqui.

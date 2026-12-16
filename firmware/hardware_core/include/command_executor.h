@@ -89,7 +89,7 @@ class CommandExecutor {
   // este firmware nao conhece, e o main.cpp responde NACK
   // {"motivo": "comando_desconhecido"} em vez de ACK (2026-11-10, C4-01).
   bool executar(const char* comando, JsonObjectConst payload) {
-    float velocidade = payload["velocidade_percent"] | 50.0f;
+    float velocidade = payload["velocidade_percent"] | 30.0f;  // default no teto (ECC)
 
     // Camada reativa (Cap 18 s.9, regra 7 do ARQUITETURA.txt): enquanto uma
     // parada de seguranca estiver ativa (obstaculo ou timeout), nenhum

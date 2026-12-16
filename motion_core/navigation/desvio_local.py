@@ -273,6 +273,19 @@ def ajuste_de_rumo(raios_cm) -> tuple[float, str] | None:
     return round(giro, 1), motivo
 
 
+RAIO_GIRO_CM = 37.5  # varredura do canto traseiro (trava_lidar)
+
+
+def _area_de_giro_livre(raios_cm, raio_cm: float = RAIO_GIRO_CM) -> bool:
+    # So a traseira/laterais raspam no giro; obstaculo na frente e o motivo
+    # do giro (caso da comoda). Janela traseira: 200..340 graus.
+    return all(
+        d is None or d >= raio_cm
+        for angulo, d in enumerate(raios_cm)
+        if 210 <= angulo <= 330
+    )
+
+
 def escolher_passo(
     raios_cm,
     limite_cm: float = 50.0,
@@ -299,6 +312,9 @@ def escolher_passo(
     # junta as direcoes vizinhas que comportam um passo inteiro em ARCOS
     # (cada arco e uma passagem) e aponta para o CENTRO do arco que pede o
     # menor giro.
+    if not _area_de_giro_livre(raios_cm):
+        return Passo(BLOQUEADO, None, frente,
+                     "obstaculo dentro do raio de giro - nao giro raspando")
     passagem = _centro_da_passagem(raios_cm, passo_inteiro, meia_largura_cm)
     if passagem is not None:
         desvio, livre, largura = passagem

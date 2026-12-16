@@ -604,6 +604,7 @@ class NavigationCore:
         aviso de falha dele deixou de ser barato.
         """
         self._frontal_sensor_ok = False
+        self._raios_lidar = None  # raio velho nao guia FOLLOW nem desvio (ECC)
         self._setores_lidar = None
         self._distancia_frontal_atual_cm = None
         logger.warning(
@@ -2336,6 +2337,11 @@ class NavigationCore:
             logger.info("desvio de chao: desviado - retomando o EXPLORE")
             await self.executar_explore()
         else:
+            # Estado terminal garantido (auditoria ECC): sem isto a patrulha
+            # ficava presa em DESVIAR e a IA nunca voltava a decidir.
+            await self._mudar_estado_patrulha(
+                EstadoPatrulha.CONCLUIDA, f"desviou de: {descricao}"
+            )
             await self._event_bus.publish(
                 "behavior.reconsiderar",
                 {"origem": "visao_chao", "motivo": f"desviou de: {descricao}"},
