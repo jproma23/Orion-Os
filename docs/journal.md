@@ -9814,3 +9814,9 @@ genéricas de segredo. CI simples no GitHub Actions rodando a suíte.
 Histórico antigo continua contendo os dados - limpar daqui para frente
 foi a opção escolhida; repositório privado/reescrita ficam para decisão
 do dono.
+
+**Plano de costura** (dono, 2026-12-15): ligar memória, IA,
+consciência e fala em fatias - `docs/plano-costura-2026-12-15.md`.
+Mapa do barramento rodado; fio solto de verdade era
+`karaoke.pedir/parar` (assinatura morta removida). Novo
+`test_fios_soltos.py`: órfão novo sem justificativa derruba a suíte.

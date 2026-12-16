@@ -62,8 +62,11 @@ class Karaoke:
         self._processo: asyncio.subprocess.Process | None = None
 
     def registrar(self) -> None:
-        self._event_bus.subscribe("karaoke.pedir", self._ao_pedir)
-        self._event_bus.subscribe("karaoke.parar", self._ao_parar)
+        # Sem assinatura de karaoke.pedir/parar: ninguem publicava nesses
+        # topicos (auditoria do barramento 2026-12-15) e assinatura morta
+        # finge uma ligacao que nao existe. O caminho real e o callback
+        # do MissionPlanner (iniciar_karaoke -> tocar).
+        pass
 
     def musicas(self) -> list[str]:
         if not self._pasta.is_dir():
@@ -80,12 +83,6 @@ class Karaoke:
             if alvo and alvo in _normalizar(caminho.stem):
                 return caminho
         return candidatas[0] if candidatas and not alvo else None
-
-    async def _ao_pedir(self, evento) -> None:
-        await self.tocar(str(evento.dados.get("musica", "")))
-
-    async def _ao_parar(self, evento) -> None:
-        await self.parar()
 
     async def tocar(self, pedido: str = "") -> str:
         """Começa a música pedida (ou a primeira). Devolve o que falar.
