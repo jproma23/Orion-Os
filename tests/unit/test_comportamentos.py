@@ -1463,3 +1463,20 @@ async def test_vigilia_nao_tira_segunda_foto_quando_alerta_ja_traz_foto():
     assert fotos_pedidas == []
     bus.parar()
     await tarefa_bus
+
+
+@pytest.mark.asyncio
+async def test_falha_recente_entra_no_contexto_da_decisao():
+    """Costura 2026-12-15: quem decide le quem lembrou da falha."""
+    bus = EventBus()
+    tarefa_bus = asyncio.create_task(bus.iniciar())
+    comm = _ComunicacaoFalsa()
+    ia = IaEstrategica(bus, comm)
+    await bus.publish("navigation.target_lost", {"motivo": "perdi a pessoa no corredor"})
+    await bus.aguardar_fila_vazia()
+    await ia._consultar()
+    contexto = comm.pedidos[-1]["contexto"]
+    assert "falhas_recentes" in contexto
+    assert "perdi a pessoa no corredor" in contexto
+    bus.parar()
+    await tarefa_bus

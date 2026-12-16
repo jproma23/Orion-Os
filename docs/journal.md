@@ -9827,3 +9827,8 @@ Mapa do barramento rodado; fio solto de verdade era
 avatar. `behavior.conselho` já tinha dono do outro lado da ponte
 (constante, falso órfão). Restam só exceções justificadas no teste
 de fios soltos: máquina cruzada e nome dinâmico do firmware.
+
+**Costura fatia 1: memória → decisão.** Falhas recentes de navegação
+(alvo perdido, erro, patrulha em parada segura) entram no contexto
+da IA estratégica com a instrução de não repetir a mesma ação sem
+mudar algo. Quem decide passa a ler quem lembrou.

@@ -526,6 +526,12 @@ class IaEstrategica(Comportamento):
         self._estado_patrulha: str | None = None
         self._motivo_patrulha: str = ""
         event_bus.subscribe("navigation.patrulha_estado", self._ao_mudar_estado_patrulha)
+        #: Falhas recentes entram no contexto da proxima decisao (costura
+        #: 2026-12-15): sem isto ele registrava "avancar falhou" e tentava
+        #: igual, porque quem decide nao lia quem lembrou.
+        self._falhas_recentes: list[str] = []
+        event_bus.subscribe("navigation.target_lost", self._ao_registrar_falha)
+        event_bus.subscribe("navigation.error", self._ao_registrar_falha)
 
     async def _ao_pedirem_reconsideracao(self, evento: Evento) -> None:
         """Alguém viu algo que não dá para esperar 30s - decida agora.
@@ -589,10 +595,16 @@ class IaEstrategica(Comportamento):
         """
         self._estado_patrulha = str(evento.dados.get("estado") or "") or None
         self._motivo_patrulha = str(evento.dados.get("motivo") or "")
+        if self._estado_patrulha == "parar_seguro" and self._motivo_patrulha:
+            self._falhas_recentes = (self._falhas_recentes + [f"patrulha parou: {self._motivo_patrulha}"])[-5:]
         if self._estado_patrulha in ("concluida", "parar_seguro"):
             if self._acao_atual == "explorar":
                 self._acao_atual = None
             self._reconsiderar.set()
+
+    async def _ao_registrar_falha(self, evento: Evento) -> None:
+        motivo = str(evento.dados.get("motivo") or evento.dados.get("resumo") or evento.topico)
+        self._falhas_recentes = (self._falhas_recentes + [motivo])[-5:]
 
     async def _consultar(self) -> None:
         # ORDEM DE GENTE VENCE A INICIATIVA (teste de 08/11 16:41): seis
@@ -657,6 +669,11 @@ class IaEstrategica(Comportamento):
                 logger.warning("falha ao medir os impulsos", exc_info=True)
                 retrato_agora, estado_goap = None, None
         partes.append(f"comportamento_ativo: {nome_ativo}")
+        if self._falhas_recentes:
+            partes.append(
+                "falhas_recentes: " + "; ".join(self._falhas_recentes)
+                + " (nao repita a mesma acao sem mudar algo)"
+            )
         if self._estado_patrulha:
             # A IA precisa saber que existe uma missao e como ela terminou,
             # senao ve um robo parado e escolhe "parar" com razao - e a
