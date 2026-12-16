@@ -9881,3 +9881,9 @@ registro; tocador do karaoke encerrado com espera e kill.
 (caminho ./ no pacote), backup com segundos no nome, banco
 restaurado com orion-motion parado, recuperacao confere raio de
 giro, testes smoke/OTA/e-mail corrigidos, primeiro e-mail sai ja.
+
+**Verificacao completa da master** (2026-12-16): firmware principal
+compila sem avisos (83% da memoria de programa, fora do PlatformIO;
+rodar pio run no Pi antes de gravar). Corrigidos corpo_ws, que nao
+compilava desde 10/11, e corrente.svg malformado. Configuracoes sem
+efeito e painel sem senha seguem decisao do dono.

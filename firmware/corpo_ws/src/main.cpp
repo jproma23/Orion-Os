@@ -359,7 +359,7 @@ void loop() {
   motores.atualizar();
 
   // Watchdog: silencio longo demais para o robo continuar andando.
-  if (!seguranca.avaliar(motores, ultimoComandoMs)) {
+  if (!seguranca.avaliar(motores, ultimoComandoMs, millis() - ultimoComandoMs)) {
     // `avaliar` ja parou os motores; aqui so se registra.
   }
 

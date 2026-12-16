@@ -4,7 +4,7 @@
 
   <g fill="none" stroke="currentColor" stroke-width="1.8">
 
-    <!-- ---------- Notebook: Mission Core ---------- -->
+    <!-- Notebook: Mission Core -->
     <g transform="translate(20,44)">
       <rect x="0" y="0" width="190" height="112" rx="10" opacity=".35"/>
       <g transform="translate(28,18) scale(.62)">
@@ -17,7 +17,7 @@
       </g>
     </g>
 
-    <!-- ---------- Raspberry Pi: Motion Core ---------- -->
+    <!-- Raspberry Pi: Motion Core -->
     <g transform="translate(265,44)">
       <rect x="0" y="0" width="190" height="112" rx="10" opacity=".35"/>
       <g transform="translate(24,22) scale(.63)">
@@ -31,7 +31,7 @@
       </g>
     </g>
 
-    <!-- ---------- Arduino Mega: firmware ---------- -->
+    <!-- Arduino Mega: firmware -->
     <g transform="translate(510,44)">
       <rect x="0" y="0" width="190" height="112" rx="10" opacity=".35"/>
       <g transform="translate(14,28) scale(.63)">
@@ -45,7 +45,7 @@
       </g>
     </g>
 
-    <!-- ---------- setas entre as caixas ---------- -->
+    <!-- setas entre as caixas -->
     <g stroke-width="2" marker-end="url(#pta)">
       <path d="M216 100h40"/>
       <path d="M461 100h40"/>
@@ -59,7 +59,7 @@
     </marker>
   </defs>
 
-  <!-- ---------- rotulos ---------- -->
+  <!-- rotulos -->
   <g fill="currentColor" text-anchor="middle">
     <g font-size="14" font-weight="600">
       <text x="115" y="30">Notebook</text>
