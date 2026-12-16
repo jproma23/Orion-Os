@@ -5,8 +5,9 @@
 # (que manda). Escrever duas vezes e pedir para as duas divergirem; este
 # script le a mesma linha do segredos.h que o main.cpp compila.
 #
-# Sem segredos.h nao passa nada: o upload vai sem senha, como antes, e o
-# firmware compilado tambem fica sem senha (main.cpp avisa no log).
+# Sem segredos.h o upload ABORTA (auditoria externa 2026-12-15, aceita
+# pelo dono): OTA sem senha por esquecimento e porta aberta na rede.
+# Excecao explicita e temporaria: ORION_OTA_SEM_SENHA=1.
 import os
 import re
 
@@ -25,7 +26,14 @@ if _CAMINHO:
         casado = re.search(r'#define\s+OTA_SENHA\s+"([^"]*)"', arquivo.read())
     if casado:
         env.Append(UPLOAD_FLAGS=[f"--auth={casado.group(1)}"])  # noqa: F821
+    elif os.environ.get("ORION_OTA_SEM_SENHA") == "1":
+        print("ota_senha: AVISO upload sem senha por ORION_OTA_SEM_SENHA=1")
     else:
-        print("ota_senha: segredos.h sem OTA_SENHA - upload SEM senha")
+        raise SystemExit("ota_senha: segredos.h sem OTA_SENHA - upload abortado")
+elif os.environ.get("ORION_OTA_SEM_SENHA") == "1":
+    print("ota_senha: AVISO upload sem senha por ORION_OTA_SEM_SENHA=1")
 else:
-    print("ota_senha: include/segredos.h ausente - upload SEM senha")
+    raise SystemExit(
+        "ota_senha: include/segredos.h ausente - upload abortado. "
+        "Copie segredos.exemplo.h para segredos.h e defina OTA_SENHA."
+    )

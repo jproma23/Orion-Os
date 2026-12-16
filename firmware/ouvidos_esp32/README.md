@@ -26,7 +26,7 @@ Os dois mics dividem SCK, WS e SD; o L/R diferente é o que separa os canais.
 |---|---|
 | Áudio | TCP **9100**, int16 little-endian, estéreo intercalado (esq/dir), **16000 Hz** (64 KB/s) |
 | Nome | `ouvidos.local` (mDNS), hostname `ouvidos` |
-| IP | DHCP — **10.20.20.197** em 31/10/2026 |
+| IP | DHCP — **<IP-dos-ouvidos>** em 31/10/2026 |
 | WiFi | credenciais **já gravadas na NVS** (rede KAMALL); `WiFi.begin()` vai sem senha no código. Gravar firmware não apaga a NVS. Sem rede em 30 s no boot, a placa **reinicia e tenta de novo** (desde 10/11; antes ficava surda até alguém tirar da tomada). |
 | OTA | ArduinoOTA, UDP 3232, **com senha** desde 10/11 (ver "Senha do OTA") |
 

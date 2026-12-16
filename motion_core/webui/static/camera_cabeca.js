@@ -14,7 +14,7 @@
 
 // --- Câmera ----------------------------------------------------------------
 // O host vem do location, nunca da config: assim a mesma página funciona pelo
-// IP da LAN, por pi-os.local e por fofao-pi (Tailscale). A porta vem do
+// IP da LAN, por pi-os.local e por <nome-Tailscale-do-Pi> (Tailscale). A porta vem do
 // /estado, porque porta é config e não número no código.
 //
 // AO VIVO É O PADRÃO desde 2026-08-04, por decisão do dono - antes era FOTO.

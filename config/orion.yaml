@@ -147,7 +147,7 @@ communication:
     # conferir o endereco novo no log de boot do ESP32 e atualizar aqui.
     websocket_url:
       - "ws://orion-corpo.local:81"
-      - "ws://10.20.20.102:81"
+      # IP de reserva desta casa vai em config/orion.local.yaml (fora do git)
     # QUANTO VALE UM "passo" DA TELEMETRIA - TODOS OS TRES SAO SUPOSICAO.
     #
     # O firmware nao anda distancia (so velocidade continua), entao quem
@@ -817,7 +817,7 @@ voice:
   # errada.
   #
   # `host` e NOME, nao IP, de proposito: o IP muda. Em 2026-07-29 o
-  # 10.20.20.101 anotado no journal ja era o celular de alguem, e o ESP32
+  # <IP-antigo> anotado no journal ja era o celular de alguem, e o ESP32
   # estava no .104 - quem procura por IP fixo encontra o aparelho errado.
   #
   # `habilitado: false` volta para os microfones locais sem tocar em codigo.
@@ -963,7 +963,7 @@ display:
     #
     # O HOST nao aparece de proposito. O dashboard monta a URL com o
     # location.hostname da propria pagina, entao ela funciona igual pelo
-    # IP da LAN, por pi-os.local ou por fofao-pi (Tailscale) - sem nada
+    # IP da LAN, por pi-os.local ou por <nome-Tailscale-do-Pi> (Tailscale) - sem nada
     # para reconfigurar quando se acessa de fora de casa. Fixar o host
     # aqui quebraria justamente o acesso remoto (vision.camera_indice_
     # principal aponta para pi-os.local, que so resolve na LAN).

@@ -129,8 +129,8 @@ passo.
   - Firmware compilado e gravado no Mega real (`/dev/ttyUSB0`, CH340) via
     PlatformIO; WHO_ARE_YOU, ACK, RETURN_STATUS e HEARTBEAT confirmados
     funcionando ponta a ponta com o `ComunicacaoService` real.
-  - Notebook real (10.20.20.195, Debian 13) conversando pela rede Wi-Fi
-    (10.20.20.0/24) com este Raspberry rodando `sim_raspberry.py`: descoberta,
+  - Notebook real (<IP-do-Notebook>, Debian 13) conversando pela rede Wi-Fi
+    (<IP-da-casa>/24) com este Raspberry rodando `sim_raspberry.py`: descoberta,
     comando com ACK e heartbeat recebidos com sucesso.
 - **Notebook provisionado:** apt atualizado, toolchain de build/áudio
   instalado (ffmpeg, portaudio19-dev, build-essential, etc.), venv do projeto
@@ -498,7 +498,7 @@ passo.
 ## 2026-07-17 (Fase 8, continuação — validado ao vivo no Notebook)
 
 - **Acesso SSH do Raspberry para o Notebook estabelecido e confirmado**
-  (`ssh jproma23@10.20.20.195`, sem senha - chave deste Pi já estava
+  (`ssh jproma23@<IP-do-Notebook>`, sem senha - chave deste Pi já estava
   autorizada lá). Não existe git remote ligando os dois `~/orion-os`
   (cada máquina tem seu próprio histórico local) - sincronização de
   arquivos feita via `scp` direto. Detalhes salvos na memória do Claude
@@ -804,7 +804,7 @@ passo.
   SAFE_MODE de mentirinha em ciclo, pra ver o dashboard funcionando sem
   precisar do robô inteiro.
 - **Validado ao vivo de verdade:** aberto num Firefox separado no
-  Notebook (mesma rede, `http://10.20.20.185:8080` - o Raspberry
+  Notebook (mesma rede, `http://<IP-da-casa>:8080` - o Raspberry
   respondendo por IP, não só localhost, confirmando "acessível de
   qualquer dispositivo da rede local" do Cap 13 s.4) e depois colocado
   em modo kiosk **na tela principal do Notebook, no lugar do Fofão**
@@ -962,7 +962,7 @@ passo.
   desligamento limpo de tudo.
 - **`config/orion.yaml`:** `communication.raspberry.host` trocado de
   `192.168.50.2` (sub-rede Ethernet de produção, EDR-0018, ainda não
-  existe fisicamente) para `10.20.20.185` (IP real do Raspberry na rede
+  existe fisicamente) para `<IP-da-casa>` (IP real do Raspberry na rede
   WiFi atual) - comentário no YAML deixa claro que isso é o link de
   desenvolvimento, não uma mudança de arquitetura.
 - **`src/orion/kernel/boot.py`:** a etapa "Detecção do Raspberry Pi"
@@ -1507,7 +1507,7 @@ servo). Primeira vez testando esses três com hardware real.
   ultrassom frontal vendo obstaculo proximo. imu_conectado=False (MPU
   ainda nao ligado fisicamente - esperado).
 - Motion Core segue rodando em background no Pi (webui em
-  http://10.20.20.185:8080).
+  http://<IP-da-casa>:8080).
 
 ## 2026-07-19 (VAD: escuta do Fofao ficou ~20x mais barata)
 
@@ -1589,7 +1589,7 @@ servo). Primeira vez testando esses três com hardware real.
   (rename "ORION X"->"Fofao" nunca sincronizado + mudancas de hoje) -
   nada exclusivo do Notebook a preservar. Ancestral comum confirmado
   (Notebook = commit raiz 819456c).
-- Setup: remote "notebook" no Pi (jproma23@10.20.20.195:orion-os),
+- Setup: remote "notebook" no Pi (jproma23@<IP-do-Notebook>:orion-os),
   push fast-forward 819456c..f726278, git reset --hard no Notebook e
   receive.denyCurrentBranch=updateInstead - de agora em diante,
   sincronizar = "git push notebook" no Pi (o worktree do Notebook
@@ -2696,8 +2696,8 @@ Testei os DOIS lados (com registro e sem) e o 1b **falhou**:
 - **Sessao rodando na maquina Windows de controle** (nao Notebook nem Pi),
   via SSH com a chave dedicada `orion_pi_ed25519` (autorizada tanto no Pi
   quanto no Notebook). Usuario reportou: tela kiosk do avatar nao abriu
-  hoje, e o IP do Raspberry mudou de novo (agora `10.20.20.196`, era
-  `10.20.20.188`).
+  hoje, e o IP do Raspberry mudou de novo (agora `<IP-do-Pi>`, era
+  `<IP-da-casa>`).
 - **Causa raiz 1 (nova, nao e o hang de ontem):** `orion-avatar.service`
   no Notebook caia com `ErroAudio: Nenhum microfone candidato respondeu`
   segundos apos subir - `microfones_candidatos_indices: [0, 1, 5]` em
@@ -2721,7 +2721,7 @@ Testei os DOIS lados (com registro e sem) e o 1b **falhou**:
   matando a task principal; parecia hang porque o systemd ficava
   reiniciando e o log rolava rapido.
 - **IP do Pi atualizado:** `communication.raspberry.host` em
-  `config/orion.yaml` (Notebook) de `10.20.20.188` para `10.20.20.196`.
+  `config/orion.yaml` (Notebook) de `<IP-da-casa>` para `<IP-do-Pi>`.
 - **Validado de ponta a ponta:** `systemctl --user restart
   orion-avatar.service` no Notebook ficou estavel (sem mais
   auto-restart), log mostrou "Pronto!" e depois "Motion Core conectado".
@@ -2857,7 +2857,7 @@ calma):
   README que ninguem mais tem), Notebook `127701e` (+29) e Pi `d017986`
   (+18). A copia Windows usada na vistoria estava 23 commits atras, e o
   relatorio gerado a partir dela apontava problemas ja resolvidos (o IP
-  `10.20.20.188`, por exemplo, ja era `.196` desde 24/07).
+  `<IP-da-casa>`, por exemplo, ja era `.196` desde 24/07).
 - **Tudo preservado antes de qualquer merge**, como branches no GitHub:
   `linha-notebook-2026-07-25`, `linha-pi-2026-07-25`,
   `backup-windows-2026-07-25`. `master`/`main` do GitHub nao foi tocado.
@@ -2916,7 +2916,7 @@ calma):
 ## 2026-07-27 (as 3 linhas finalmente iguais + bussola identificada + odometria em projeto)
 
 - **Sessao rodando na maquina Windows de controle**, com SSH para o Notebook
-  (`10.20.20.195`) e o Pi (`10.20.20.196`). O IP do Pi voltou a ser o `.196`.
+  (`<IP-do-Notebook>`) e o Pi (`<IP-do-Pi>`). O IP do Pi voltou a ser o `.196`.
 - **O merge do GitHub estava na maquina ERRADA.** Uma sessao anterior o
   resolveu no Windows, que **nao consegue rodar a suite** - o `.venv` da
   pasta e Linux. Ou seja, 12.677 linhas foram fundidas sem um unico teste
@@ -3206,8 +3206,8 @@ calma):
 
 ## 2026-07-27 (vistoria das 3 maquinas + arquitetura em camadas do 1.0)
 
-- **Sessao na maquina Windows de controle**, por SSH no Pi (`10.20.20.196`) e no
-  Notebook (`10.20.20.195`). Nenhuma linha de codigo de producao alterada -
+- **Sessao na maquina Windows de controle**, por SSH no Pi (`<IP-do-Pi>`) e no
+  Notebook (`<IP-do-Notebook>`). Nenhuma linha de codigo de producao alterada -
   sessao de leitura, medicao e decisao de arquitetura.
 
 - **As 3 maquinas continuam iguais.** Pi e Notebook os dois em `c618237`,
@@ -4770,7 +4770,7 @@ escopo. Pi em `72cc6ed`, arvore limpa, servicos ativos.
   bloqueio para provar deslocamento fisico. O rele FUNCIONA - o dono confirmou
   *"o rele nunca deixou de acionar"*.
 - **NOTEBOOK ATRASADO**: esta em `7203f05`, o Pi em `72cc6ed`. O Pi TEM remoto
-  `notebook` configurado (10.20.20.195). Nao foi feito nesta sessao de proposito:
+  `notebook` configurado (<IP-do-Notebook>). Nao foi feito nesta sessao de proposito:
   merge sem o dono acompanhando ja custou caro neste projeto.
 - **ENCODER DE RODA**: sem ele nao existe deslocamento medido. Firmware ja conta
   pulso; telemetria nao manda; sensores nao instalados; falta calibrar.
@@ -5365,21 +5365,21 @@ revelou um defeito que ninguem via enquanto estava tudo desligado.
 
 ### Ver o Fofao de fora de casa
 
-Tailscale instalado no Pi (`fofao-pi`, 100.112.10.2, MagicDNS ligado). Nada
+Tailscale instalado no Pi (`<nome-Tailscale-do-Pi>`, <IP-Tailscale-do-Pi>, MagicDNS ligado). Nada
 de abrir porta no roteador.
 
 | o que | onde |
 |---|---|
-| interface | `http://fofao-pi:8080` |
-| camera, 1 quadro | `http://fofao-pi:8091/snapshot` (~13 KB) |
-| camera ao vivo | `http://fofao-pi:8091/stream` (~16 KB/s, ~58 MB/h) |
+| interface | `http://<nome-Tailscale-do-Pi>:8080` |
+| camera, 1 quadro | `http://<nome-Tailscale-do-Pi>:8091/snapshot` (~13 KB) |
+| camera ao vivo | `http://<nome-Tailscale-do-Pi>:8091/stream` (~16 KB/s, ~58 MB/h) |
 
 **Pegadinha da instalacao**, para nao repetir: `tailscale up` fica BLOQUEADO
 segurando o handshake. Se o processo morrer - sessao SSH que fecha, um
 `pkill` - a URL de autenticacao vira lixo e o node continua em `NeedsLogin`
 mesmo depois do dono clicar. Rodar desacoplado:
 
-    sudo sh -c 'setsid tailscale up --hostname=fofao-pi >/tmp/ts.log 2>&1 </dev/null &'
+    sudo sh -c 'setsid tailscale up --hostname=<nome-Tailscale-do-Pi> >/tmp/ts.log 2>&1 </dev/null &'
 
 `tailscale ping` mostrou caminho DIRETO na LAN, com queda para relay (DERP
 sao) fora de casa.
@@ -8166,7 +8166,7 @@ achado real em cada parada:
 O dono lembrou de um ESP32 antigo separado ("ouvidos do Fofão", projeto de
 03/08 - dois mics I2S reais, streaming por WiFi/TCP) e plugou na USB do Pi
 (apareceu como `/dev/ttyUSB0`, CH340). Firmware já estava rodando: **"OUVIDOS
-DO FOFAO"**, WiFi conectado em `10.20.20.101`, TCP na porta 9100, PCM int16
+DO FOFAO"**, WiFi conectado em `<IP-antigo>`, TCP na porta 9100, PCM int16
 LE estéreo 16kHz. Testado direto (socket TCP) - **sinal real, variando
 positivo/negativo, RMS ~300-360** - nada parecido com os artefatos mortos da
 tela nova. O dono confirmou que "sempre funcionou".
@@ -8383,7 +8383,7 @@ e o que o impedia não tinha nada a ver com sensor, cabo ou alimentação.
 
 ### Antes de tudo: não era o Pi, era o Windows
 
-O SSH não abria e o `fofao-pi` não resolvia. O Pi estava certo o tempo todo
+O SSH não abria e o `<nome-Tailscale-do-Pi>` não resolvia. O Pi estava certo o tempo todo
 (Wi-Fi `ARAKATU-PATIO`, 10.0.80.178, mais ethernet em 192.168.1.199) — a
 máquina de trabalho é que estava noutra rede (`AP SOCIAL ALOJAMENTO`,
 192.168.200.x). Trocar o Windows para a mesma Wi-Fi resolveu na hora.
@@ -8815,7 +8815,7 @@ duplicado, com eco entre elas. `false` volta tudo para o dispositivo do Pi.
 Pedido do dono: *"vamos conectar gemini e fazer o robo responder"*.
 
 **A IA nunca esteve fora do ar.** O que faltava era endereço. O
-`communication.raspberry.host` do `orion.yaml` ainda guardava `10.20.20.196`,
+`communication.raspberry.host` do `orion.yaml` ainda guardava `<IP-do-Pi>`,
 o IP do Pi numa rede WiFi que não existe mais — de quando o Mission Core
 rodava no Notebook. Com o Notebook aposentado, os dois processos passaram a
 rodar na MESMA máquina, mas o campo ficou para trás. O log dizia
@@ -8985,8 +8985,8 @@ telemetria de hardware nula. Parando o `orion-motion` e escutando a serial
 **a 115200** (não a 250000 do projeto):
 
     Conectando ao WiFi
-    WiFi ok! IP: 10.20.20.112
-    Corpo ORION pronto! ws://10.20.20.112:81
+    WiFi ok! IP: <IP-da-casa>
+    Corpo ORION pronto! ws://<IP-da-casa>:81
 
 O ESP32 tinha sido regravado com um firmware WiFi. **O fonte não existia** —
 nem no repo, nem no Pi, nem no Windows. O protocolo foi recuperado com
@@ -9240,10 +9240,10 @@ Manhã de bancada, com o dono na mesma rede e eu pelo Windows (Tailscale até o 
 
 | Sistema | Estado no começo |
 |---|---|
-| Pi 4 (10.20.20.106) | 43 °C, `throttled=0x0`, 3 GB livres; `orion-motion` e câmera de pé, `orion-mission` parado de propósito (a memória roda no Notebook desde 12/10) |
+| Pi 4 (<IP-da-casa>) | 43 °C, `throttled=0x0`, 3 GB livres; `orion-motion` e câmera de pé, `orion-mission` parado de propósito (a memória roda no Notebook desde 12/10) |
 | LiDAR | `ttyUSB0` do Pi, quadros `AA 55` chegando |
 | Corpo (ESP32, CP2102) | **fora do Pi**: o Motion Core tentava a cada 30 s. O dono ligou às 07:04 (`ttyUSB1`); voltou em IDLE com a bússola lendo (32,8 µT) |
-| Notebook (10.20.20.195) | `orion-avatar` de pé, Whisper `small`, câmera apontando para o stream do Pi |
+| Notebook (<IP-do-Notebook>) | `orion-avatar` de pé, Whisper `small`, câmera apontando para o stream do Pi |
 | Ouvidos | com o firmware de **varredura** de 25/10 (sem WiFi): o Voice Core esperando `ouvidos.local:9100` |
 
 ### Ouvidos: OTA primeiro, depois o diagnóstico, e era o WS solto
@@ -9803,3 +9803,14 @@ máquinas, não do repositório. `tools/atualizar.sh` agora captura por
 máquina: patch das mudanças locais, arquivos novos, banco e vault do
 SSD, unidades systemd instaladas, pacotes do venv, serviços de pé e
 commit exato; pacote nomeado com a máquina.
+
+**Limpeza de dados pessoais + fechamentos da auditoria externa**
+(dono aprovou 2026-12-15): IPs da casa, IP/nome do Tailscale, hostname
+do PC e caminho pessoal trocados por marcadores em 22 arquivos; valores
+reais passam a viver em `config/orion.local.yaml`/ambiente, fora do
+git. OTA dos ouvidos aborta sem `segredos.h` (exceção explícita
+`ORION_OTA_SEM_SENHA=1`). `.gitignore` sem duplicatas e com regras
+genéricas de segredo. CI simples no GitHub Actions rodando a suíte.
+Histórico antigo continua contendo os dados - limpar daqui para frente
+foi a opção escolhida; repositório privado/reescrita ficam para decisão
+do dono.

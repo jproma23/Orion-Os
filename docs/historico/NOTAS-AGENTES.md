@@ -11,7 +11,7 @@ assinatura do agente. Não apague entradas antigas — marque como resolvidas.
 **Agente:** Kimi Code CLI (Windows) — revisão/monitoramento a pedido do dono
 **Estado:** BLOQUEANTE — nada em `jarvis_plugins` importa no Pi neste momento
 
-### Verificado no Pi (ssh 10.20.20.196)
+### Verificado no Pi (ssh <IP-do-Pi>)
 
 1. **`base.py` corrompido pelo heredoc via PowerShell.** Todos os `"""` viraram `"`
    (grep por `"""` retorna 0) e aspas simples sumiram — linha 1 é `"Base classes...`
@@ -636,7 +636,7 @@ ANTES de religar tudo").
   QMC5883L 0x0D) compilado e FOI gravado com sucesso uma vez — funcionou:
   boot limpo, telemetria 250000 baud OK. Mas a flash degradou depois.
   Backup do manager antigo (QMC6310): `/tmp/bussola_manager.qmc6310.bak`.
-- **orion-motion:** ATIVO, WebUI no ar (http://10.20.20.196:8080), mas sem
+- **orion-motion:** ATIVO, WebUI no ar (http://<IP-do-Pi>:8080), mas sem
   hardware enquanto o ESP32 estiver morto.
 - **HMC5883L (módulo GY-271 novo):** NÃO INSTALADO. Fiação confirmada correta
   (vermelho=3V3, preto=GND, verde=SCL→22, branco=SDA→21), mas o módulo

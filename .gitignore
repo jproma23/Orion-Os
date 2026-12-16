@@ -2,7 +2,6 @@ __pycache__/
 *.pyc
 .venv/
 data/
-config/secrets.env
 *.db
 *.db-wal
 *.db-shm
@@ -12,14 +11,14 @@ config/secrets.env
 page-*.jpg
 .ruff_cache/
 .pytest_cache/
-.venv/
-__pycache__/
-*.pyc
 yolov8n.pt
+
+# Segredos e valores desta maquina: nunca no repositorio publico.
+*.env
+config/orion.local.yaml
+**/segredos*.h
+!**/segredos.exemplo.h
 
 # Rascunhos gerados da Wikipedia: material intermediario, nao conteudo.
 # So entra no repositorio depois de revisado e publicado em content/aulas.
 content/rascunhos/
-firmware/corpo_ws/include/segredos_wifi.h
-# valores so desta maquina (kernel/config.py: caminho_local)
-config/orion.local.yaml

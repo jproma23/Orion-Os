@@ -24,7 +24,7 @@ class RodarEspiao:
         return (0, "")
 
 
-def _desligador(rodar, host="10.20.20.195"):
+def _desligador(rodar, host="192.168.1.50"):
     return Desligador(host, rodar=rodar, segundos_ate_desligar=0.0)
 
 

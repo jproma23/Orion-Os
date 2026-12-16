@@ -74,7 +74,7 @@ O que **ainda contradiz** esta decisão:
 
 1. **A memória está rodando no Notebook**, contra a regra 1.
 2. **Os códigos divergiram**: o Pi tem 38 commits que o Notebook não tem, e o Notebook tem 9 commits e 61 arquivos que o Pi não tem, incluindo o identificador de voz (SpeechBrain).
-3. **O IP fixo não foi feito**: o Pi está em 10.20.20.106, e o remote `pi` do git no Notebook ainda aponta para o .196.
+3. **O IP fixo não foi feito**: o Pi está em <IP-da-casa>, e o remote `pi` do git no Notebook ainda aponta para o .196.
 4. **O áudio gravado de "sem cérebro" não existe.**
 5. **Os ouvidos estão mudos** (ver acima): sem microfone, a voz não funciona em máquina nenhuma.
 

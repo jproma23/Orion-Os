@@ -18,15 +18,15 @@ a folga de 15 cm na frente).
 
 | Máquina | Papel | Endereço | Conferido 15/11 |
 |---|---|---|---|
-| **Raspberry Pi 4** (Debian 13, 3,7 GB) | Motion Core: corpo, LiDAR, navegação (Nav2/SLAM), webui, banco, IA estratégica | `10.20.20.110` (DHCP, muda) · Tailscale `100.112.10.2` / `fofao-pi` | `orion-motion` ativo, 42,8 °C, 466 MB usados |
-| **Notebook** "Joao" (Debian, 7,6 GB, sem bateria própria) | Visão (YOLO + rostos), voz (Whisper `base` + Piper), conversa com a IA (Gemini) | `10.20.20.195` (alcançado pelo Pi) | `orion-avatar` ativo, roda de `~/orion-jarvis`, 2,3 GB usados |
+| **Raspberry Pi 4** (Debian 13, 3,7 GB) | Motion Core: corpo, LiDAR, navegação (Nav2/SLAM), webui, banco, IA estratégica | `<IP-do-Pi>` (DHCP, muda) · Tailscale `<IP-Tailscale-do-Pi>` / `<nome-Tailscale-do-Pi>` | `orion-motion` ativo, 42,8 °C, 466 MB usados |
+| **Notebook** "Joao" (Debian, 7,6 GB, sem bateria própria) | Visão (YOLO + rostos), voz (Whisper `base` + Piper), conversa com a IA (Gemini) | `<IP-do-Notebook>` (alcançado pelo Pi) | `orion-avatar` ativo, roda de `~/orion-jarvis`, 2,3 GB usados |
 | **ESP32 do corpo** (CP2102, `/dev/ttyUSB1` no Pi) | Rodas, encoder, bússola, servos do pan/tilt, relé dos motores | USB no Pi | telemetria viva |
 | **ESP32 dos ouvidos** (2 mics I2S) | Microfone | Wi-Fi, TCP 9100 (`ouvidos.local`) | conectado |
 | **LiDAR STL-50B2** (CH340, `/dev/ttyUSB0` no Pi) | 360° num plano a 45 cm do chão | USB no Pi | válido, 12/12 setores |
 | **Câmera DV20** (Jieli, pan/tilt) | Visão principal | USB no Notebook | volta após power cycle; ver §5 |
 | Câmera Sunplus | Reserva, sem uso | USB no Notebook, `/dev/video2` | 10/10 quadros |
 
-O Windows (`DESKTOP-GIH7D11`) é **só terminal SSH e backup** (`C:\Users\jproma\ORION_backup`).
+O Windows (`<PC-do-dono>`) é **só terminal SSH e backup** (`<pasta-de-backup>`).
 Serviços no Pi: `systemctl --user` (`orion-motion`; `orion-mission` e `orion-camera-stream` desligados de propósito).
 
 ## 3. O código
@@ -67,7 +67,7 @@ Serviços no Pi: `systemctl --user` (`orion-motion`; `orion-mission` e `orion-ca
 | Frente cega | parede rasante / sem eco não é coberta pela folga de 15 cm |
 | Webui sem senha | desde 01/11; `/desligar` de fora responde 200 (CSRF fechado) |
 | Cota do Gemini | 500/dia; o acervo agora gasta 1 chamada por pergunta que antes saía de graça |
-| Pi em DHCP | o IP muda; usar o Tailscale `100.112.10.2` |
+| Pi em DHCP | o IP muda; usar o Tailscale `<IP-Tailscale-do-Pi>` |
 
 ## 6. Plano combinado com o dono (15/11)
 

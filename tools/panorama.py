@@ -21,7 +21,8 @@ from orion.kernel.event_bus import EventBus
 from _serial_bancada import BAUD, PORTA
 
 
-NOTEBOOK = "jproma23@10.20.20.195"
+import os
+NOTEBOOK = os.environ.get("ORION_NOTEBOOK_SSH", "usuario@orion-notebook.local")
 PASTA_NB = "/tmp/orion_pano"          # onde os frames ficam no Notebook
 PYTHON_NB = "~/orion-os/.venv/bin/python"   # o cv2 esta no venv, nao no python do sistema
 HELPER_NB = "~/orion-os/tools/capturar_frame.py"

@@ -30,7 +30,7 @@ Tempo estimado: ~2 h de software + ~1 h de bancada (rodas no ar) + ~30 min no ch
 
 ## Etapa 1 — Ligar e conferir o estado real (robô em MANUAL, rodas no ar)
 
-1. Ligar Pi e Notebook. Acesso: `ssh -i ~/.ssh/orion_pi_ed25519 jproma23@100.112.10.2`
+1. Ligar Pi e Notebook. Acesso: `ssh -i ~/.ssh/orion_pi_ed25519 jproma23@<IP-Tailscale-do-Pi>`
    (Tailscale) ou o IP da rede local.
 2. **Pôr o robô em MANUAL** pela webui antes de qualquer coisa (ele sobe em AUTÔNOMO).
 3. Conferir, nas DUAS máquinas, de onde o serviço roda e em que commit está:

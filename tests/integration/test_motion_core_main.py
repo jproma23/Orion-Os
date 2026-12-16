@@ -106,7 +106,7 @@ system:
   profile: "HOME"
 communication:
   raspberry:
-    host: "10.20.20.195"
+    host: "192.168.1.50"
     tcp_port: 5757
   hardware_core:
     baud_rate: 115200

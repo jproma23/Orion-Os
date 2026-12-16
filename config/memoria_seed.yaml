@@ -499,8 +499,8 @@ procedimentos:
       Marah sao aceitos (Mara, Marisane).
   - nome: Acessar o robo por SSH
     passos: >-
-      Do Windows: ssh -i ~/.ssh/orion_pi_ed25519 jproma23@10.20.20.196 para o
-      Raspberry, ou jproma23@10.20.20.195 para o Notebook.
+      Do Windows: ssh -i ~/.ssh/orion_pi_ed25519 jproma23@<IP-do-Pi> para o
+      Raspberry, ou jproma23@<IP-do-Notebook> para o Notebook.
 
   - nome: Publicar uma aula
     passos: >-
@@ -510,16 +510,16 @@ procedimentos:
 dispositivos:
   - nome: Raspberry Pi 4
     tipo: motion_core
-    localizacao: enlace WiFi 10.20.20.196
+    localizacao: enlace WiFi <IP-do-Pi>
     acesso: >-
-      SSH jproma23@10.20.20.196; SSD 500 GB em /mnt/ssd/orion; roda movimento,
+      SSH jproma23@<IP-do-Pi>; SSD 500 GB em /mnt/ssd/orion; roda movimento,
       banco e web
 
   - nome: Notebook (Mission Core)
     tipo: mission_core
-    localizacao: enlace WiFi 10.20.20.195
+    localizacao: enlace WiFi <IP-do-Notebook>
     acesso: >-
-      SSH jproma23@10.20.20.195; roda avatar, voz e conversa; i3-10110U, 8 GB
+      SSH jproma23@<IP-do-Notebook>; roda avatar, voz e conversa; i3-10110U, 8 GB
   - nome: Arduino Mega
     tipo: hardware_core
     localizacao: nao existe mais

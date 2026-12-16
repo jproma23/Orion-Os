@@ -397,7 +397,7 @@ def test_acesso_local_permitido_aceita_loopback():
 def test_acesso_local_permitido_rejeita_remoto():
     from types import SimpleNamespace
 
-    assert WebUIServer._acesso_local_permitido(SimpleNamespace(remote="10.20.20.195")) is False
+    assert WebUIServer._acesso_local_permitido(SimpleNamespace(remote="192.168.1.50")) is False
 
 
 @pytest.mark.asyncio

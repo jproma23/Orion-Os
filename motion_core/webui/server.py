@@ -44,7 +44,7 @@ ENDERECOS_LOCAIS = frozenset({"127.0.0.1", "::1"})
 #: desligado. O Pi so REPASSA o snapshot, para a pagina continuar na mesma
 #: origem - inclusive pelo Tailscale, que nao alcanca o Notebook.
 #: Sobrescreva com `display.web.camera_snapshot_url` no orion.yaml.
-CAMERA_SNAPSHOT_URL_PADRAO = "http://10.20.20.195:8081/camera/snapshot.jpg"
+CAMERA_SNAPSHOT_URL_PADRAO = "http://orion-notebook.local:8081/camera/snapshot.jpg"  # IP real: orion.local.yaml
 
 #: Variavel de ambiente com a senha da pagina CONFIGURACAO. Vive em
 #: config/secrets.env (gitignored), NUNCA no codigo: este repositorio e

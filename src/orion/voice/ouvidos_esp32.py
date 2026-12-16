@@ -23,7 +23,7 @@ continuamente; quem pede áudio recebe o que está chegando agora.
 Duas medições que decidiram detalhes daqui:
 - **Não somar os dois canais.** Dois microfones separados no espaço, somados,
   produzem filtro pente e abafam justamente a fala. Usa-se o canal mais forte.
-- **O IP muda.** Em 2026-07-29 o `10.20.20.101` anotado no journal já era o
+- **O IP muda.** Em 2026-07-29 o `<IP-antigo>` anotado no journal já era o
   celular de alguém, e o ESP32 estava em `.104`. Por isso o host é resolvido
   por nome (mDNS, `ouvidos.local`) a cada conexão, e não guardado.
 """

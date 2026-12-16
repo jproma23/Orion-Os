@@ -9,7 +9,7 @@ from orion.kernel.config import ConfigurationManager, ErroConfiguracaoInvalida
 CONFIG_MINIMA_VALIDA = {
     "system": {"robot_name": "Jarvis", "log_level": "INFO", "profile": "HOME"},
     "communication": {
-        "raspberry": {"host": "10.20.20.196", "tcp_port": 5757},
+        "raspberry": {"host": "192.168.1.51", "tcp_port": 5757},
         "hardware_core": {"baud_rate": 115200},
         "ack_timeout_ms": 500,
         "max_retries": 3,
@@ -63,7 +63,7 @@ def test_tipo_incorreto_falha(tmp_path):
     dados = {
         "system": {"robot_name": "Jarvis", "log_level": "INFO", "profile": "HOME"},
         "communication": {
-            "raspberry": {"host": "10.20.20.196", "tcp_port": "5757"},  # deveria ser int
+            "raspberry": {"host": "192.168.1.51", "tcp_port": "5757"},  # deveria ser int
             "hardware_core": {"baud_rate": 115200},
             "ack_timeout_ms": 500,
             "max_retries": 3,
