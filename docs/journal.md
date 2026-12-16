@@ -9854,3 +9854,7 @@ só vale com executor.
 `tools/conversar_jarvis.py`. A montagem agora mora em
 `src/orion/montagem.py`; `python -m orion` roda ela e o script antigo
 é só atalho. Testar um é testar o outro.
+
+**Tempo de resposta medido** (dono viu demora no vídeo): log passa a
+registrar `tempo: transcricao Xs` e `tempo: pensar Xs` por turno,
+para atacar o gargalo com número, não com chute.

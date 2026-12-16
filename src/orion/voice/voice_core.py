@@ -464,8 +464,10 @@ class VoiceCore:
         """Pensa e fala. Extraido de `ciclo_uma_vez` para a sessao poder
         repetir isto sem repetir a deteccao da palavra de ativacao."""
         await self._definir_estado(EstadoVoz.THINKING)
+        _t_pensar = time.monotonic()
         if self._processar_comando_em_frases is not None:
             await self._responder_falando_por_frases(texto_comando)
+            logger.info("tempo: pensar+falar %.2fs", time.monotonic() - _t_pensar)
             return
         try:
             resposta = await self._processar_comando(texto_comando)
@@ -473,6 +475,7 @@ class VoiceCore:
             logger.exception("Falha ao processar comando de voz")
             resposta = "Desculpa, tive um problema para processar isso."
 
+        logger.info("tempo: pensar %.2fs", time.monotonic() - _t_pensar)
         await self._definir_estado(EstadoVoz.SPEAKING)
         await self._event_bus.publish("voice.response_started", {"texto": resposta})
         await self._falar_com_protecao(resposta)
@@ -542,6 +545,7 @@ class VoiceCore:
                 continue
 
             self.ultimo_audio = audio
+            _t0 = time.monotonic()
             texto, _ = await asyncio.gather(
                 self._transcritor.transcrever(audio),
                 self._identificar_falante(audio),
@@ -564,6 +568,10 @@ class VoiceCore:
                 silencios += 1
                 continue
 
+            logger.info(
+                "tempo: transcricao %.2fs (sessao) - %r",
+                time.monotonic() - _t0, texto,
+            )
             logger.info("sessao aberta - comando sem palavra de ativacao: %r", texto)
             await self._event_bus.publish("voice.command_received", {"texto": texto})
             await self._event_bus.publish("voice.transcription_ready", {"texto": texto})
