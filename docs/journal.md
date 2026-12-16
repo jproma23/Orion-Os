@@ -9871,3 +9871,8 @@ obstaculo na traseira dentro do raio de giro; patrulha nao fica
 presa em DESVIAR; raios limpos no lidar.error; firmware com prazo
 duro no giro de calibracao, teto de 70% nela e default de
 velocidade em 30%. Firmware nao compilado aqui.
+
+**Missao/IA e visao da auditoria ECC**: teto minimo entre consultas
+disparadas por reconsiderar (cota); Atender pausa e pede retomada
+da missao ao terminar; vigia do chao e karaoke nao morrem sem
+registro; tocador do karaoke encerrado com espera e kill.

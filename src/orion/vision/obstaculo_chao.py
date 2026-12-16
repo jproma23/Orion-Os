@@ -262,6 +262,8 @@ class VigiaChao:
     async def _decidir_e_liberar(self, frame, achado: Achado) -> None:
         try:
             await self._decidir(frame, achado)
+        except Exception:
+            logger.exception("obstaculo no chao: decisao falhou - registrado")
         finally:
             self._ocupado = False
 

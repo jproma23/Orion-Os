@@ -117,6 +117,10 @@ class Karaoke:
     async def parar(self) -> None:
         if self._processo is not None and self._processo.returncode is None:
             self._processo.terminate()
+            try:
+                await asyncio.wait_for(self._processo.wait(), timeout=2.0)
+            except TimeoutError:
+                self._processo.kill()
         self._processo = None
         if self._tarefa is not None and not self._tarefa.done():
             self._tarefa.cancel()
@@ -169,3 +173,6 @@ class Karaoke:
         except asyncio.CancelledError:
             await self._publicar("parado", titulo, "", "")
             raise
+        except Exception:
+            logger.exception("karaoke: erro cantando - encerrando")
+            await self._publicar("parado", titulo, "", "")

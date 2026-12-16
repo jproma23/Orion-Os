@@ -693,7 +693,7 @@ async def test_ia_reconsidera_na_hora_em_vez_de_esperar_o_ciclo():
     bus = EventBus()
     tarefa_bus = asyncio.create_task(bus.iniciar())
     comm = _ComunicacaoFalsa(acao="virar_esquerda")
-    ia = IaEstrategica(bus, comm, intervalo_s=300.0)
+    ia = IaEstrategica(bus, comm, intervalo_s=300.0, intervalo_minimo_s=0.0)
     tarefa_ia = ia.iniciar()
 
     # deixa a primeira consulta (a do boot) acontecer e conta quantas foram

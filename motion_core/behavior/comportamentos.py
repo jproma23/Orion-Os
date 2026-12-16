@@ -289,10 +289,19 @@ class Atender(Comportamento):
     async def _ao_terminar(self, evento: Evento) -> None:
         if self._atendendo:
             self._atendendo = False
+            await self._retomar()
             self._reavaliar()
 
     def quer_rodar(self) -> bool:
         return self._atendendo
+
+    async def _retomar(self) -> None:
+        # Atender pausa, nao mata (auditoria ECC): ao soltar, pede
+        # reconsideracao para a missao voltar sem esperar o ciclo.
+        await self._event_bus.publish(
+            "behavior.reconsiderar",
+            {"origem": "atender", "motivo": "atendimento terminou - retomar missao"},
+        )
 
     async def executar(self) -> None:
         await self._event_bus.publish("behavior.status", {"estado": "atendendo"})
@@ -427,6 +436,7 @@ class IaEstrategica(Comportamento):
         retrato=None,
         objetivos_validos: tuple[str, ...] = modelo_goap.NOMES_OBJETIVOS,
         espera_inicial_s: float = 0.0,
+        intervalo_minimo_s: float = 60.0,
         impulsos=None,
         ler_retrato=None,
     ) -> None:
@@ -442,6 +452,7 @@ class IaEstrategica(Comportamento):
         self._ler_retrato = ler_retrato if ler_retrato is not None else retrato
         self._comm = comm
         self._intervalo_s = intervalo_s
+        self._intervalo_minimo_s = intervalo_minimo_s
         #: Quanto esperar antes da PRIMEIRA consulta (2026-11-01). Sem isto
         #: ela saia no instante da subida, antes de LiDAR, bussola e corpo
         #: responderem: a IA recebia "nao sei" em tudo e "perdi contato com
@@ -573,10 +584,18 @@ class IaEstrategica(Comportamento):
             # inteiro - ate 600 s parado (auditoria 2026-12-15).
             self._reconsiderar.clear()
             await self._consultar()
+            self._ultima_consulta = asyncio.get_event_loop().time()
             # Espera o intervalo normal OU um pedido de pressa, o que vier
             # primeiro.
             try:
                 await asyncio.wait_for(self._reconsiderar.wait(), timeout=self._intervalo_s)
+                # Teto de cota (auditoria ECC): reconsiderar em rajada nao
+                # vira consulta atras de consulta.
+                restante = self._intervalo_minimo_s - (
+                    asyncio.get_event_loop().time() - getattr(self, "_ultima_consulta", 0.0)
+                )
+                if restante > 0 and self._intervalo_s > self._intervalo_minimo_s:
+                    await asyncio.sleep(restante)
             except TimeoutError:
                 pass
 
