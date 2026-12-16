@@ -490,3 +490,21 @@ async def test_jarvis_sem_comando_nao_deixa_ouvindo_preso():
     assert mundo.retrato().ouvindo is False
     bus.parar()
     await tarefa
+
+
+@pytest.mark.asyncio
+async def test_retrato_sabe_o_que_o_robo_esta_fazendo():
+    """Costura 2026-12-15: patrulha, modo e quem falou no mesmo retrato."""
+    bus = EventBus()
+    tarefa = asyncio.create_task(bus.iniciar())
+    mundo = EstadoDoMundo(bus)
+    await bus.publish("navigation.patrulha_estado", {"estado": "observar"})
+    await bus.publish("navigation.mode_changed", {"modo": "EXPLORE"})
+    await bus.publish("voice.person_recognized", {"nome": "Joao Paulo"})
+    await bus.aguardar_fila_vazia()
+    retrato = mundo.retrato()
+    assert retrato.estado_patrulha == "observar"
+    assert retrato.modo_navegacao == "EXPLORE"
+    assert retrato.quem_falou == "Joao Paulo"
+    bus.parar()
+    await tarefa

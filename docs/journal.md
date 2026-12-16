@@ -9838,3 +9838,8 @@ mudar algo. Quem decide passa a ler quem lembrou.
 falada `cadastrar_voz` ("grava a voz do joao"): grava o voiceprint da
 fala que acabou de acontecer na pessoa cadastrada e recarrega as
 vozes na hora.
+
+**Costura fatia 3: consciência única.** O retrato do mundo não sabia
+o que o próprio robô estava fazendo. Agora carrega estado da
+patrulha, modo de navegação e quem falou por último (voz), no mesmo
+retrato que impulsos, GOAP e IA estratégica leem.

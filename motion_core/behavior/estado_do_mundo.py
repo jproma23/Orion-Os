@@ -281,6 +281,13 @@ class RetratoDoMundo:
     livre_por_direcao: tuple = ()
     #: Ver `desvio_frontal`. None = caminho a frente livre (ou sem LiDAR).
     desvio_frontal: dict | None = None
+    # --- consciencia unica (costura 2026-12-15) ---
+    # O retrato nao sabia o que o proprio robo estava fazendo: patrulha,
+    # modo de navegacao e quem falou por ultimo viviam em outros modulos,
+    # e cada decisor enxergava um pedaco. Agora e um retrato so.
+    estado_patrulha: str | None = None
+    modo_navegacao: str | None = None
+    quem_falou: str | None = None
 
     def resumo(self) -> str:
         """Uma linha legível - útil em log e para explicar decisão."""
@@ -331,6 +338,12 @@ class EstadoDoMundo:
         #: Ultimo pan da cabeca comandado (graus, + = direita).
         self._pan_graus = 0.0
         self._voz_ativa = False
+        self._estado_patrulha = _Campo()
+        self._modo_navegacao = _Campo()
+        self._quem_falou = _Campo()
+        event_bus.subscribe("navigation.patrulha_estado", self._ao_mudar_patrulha)
+        event_bus.subscribe("navigation.mode_changed", self._ao_mudar_modo)
+        event_bus.subscribe("voice.person_recognized", self._ao_ouvir_quem_fala)
 
         # Corpo do robô: telemetria periódica vinda do Mega pela ponte serial.
         event_bus.subscribe("comm.mensagem.telemetry", self._ao_receber_telemetria)
@@ -605,6 +618,17 @@ class EstadoDoMundo:
         )
         self._risco_frente.escrever(True)
 
+    async def _ao_mudar_patrulha(self, evento: Evento) -> None:
+        self._estado_patrulha.escrever(str(evento.dados.get("estado") or "") or None)
+
+    async def _ao_mudar_modo(self, evento: Evento) -> None:
+        self._modo_navegacao.escrever(str(evento.dados.get("modo") or "") or None)
+
+    async def _ao_ouvir_quem_fala(self, evento: Evento) -> None:
+        nome = evento.dados.get("nome")
+        if nome:
+            self._quem_falou.escrever(str(nome))
+
     async def _ao_acordar_voz(self, evento: Evento) -> None:
         self._voz_ativa = True
 
@@ -686,6 +710,9 @@ class EstadoDoMundo:
                 if raios
                 else ()
             ),
+            estado_patrulha=self._estado_patrulha.ler(3600.0, agora),
+            modo_navegacao=self._modo_navegacao.ler(3600.0, agora),
+            quem_falou=self._quem_falou.ler(VALIDADE_VISAO_S, agora),
             objetos_vistos=tuple(
                 self._descrever_objeto(classe, desvio, agora - instante, raios)
                 for classe, (desvio, instante) in sorted(self._objetos.items())
