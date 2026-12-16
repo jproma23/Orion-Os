@@ -9848,3 +9848,9 @@ retrato que impulsos, GOAP e IA estratégica leem.
 ação ("vou te avisar", "prometo lembrar") sai corrigida na hora com
 a honestidade de que ele não garante isso sozinho. Promessa falada
 só vale com executor.
+
+**Costura fatia 5: uma montagem de produção só.** O serviço subia
+`python -m orion` (cerimônia de boot) e o robô de verdade vivia em
+`tools/conversar_jarvis.py`. A montagem agora mora em
+`src/orion/montagem.py`; `python -m orion` roda ela e o script antigo
+é só atalho. Testar um é testar o outro.
