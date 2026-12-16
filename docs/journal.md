@@ -9843,3 +9843,8 @@ vozes na hora.
 o que o próprio robô estava fazendo. Agora carrega estado da
 patrulha, modo de navegação e quem falou por último (voz), no mesmo
 retrato que impulsos, GOAP e IA estratégica leem.
+
+**Costura fatia 4: fala ↔ ação.** Promessa da IA sem marcador de
+ação ("vou te avisar", "prometo lembrar") sai corrigida na hora com
+a honestidade de que ele não garante isso sozinho. Promessa falada
+só vale com executor.

@@ -412,6 +412,18 @@ _NOME_PT_DAS_CLASSES = {
 }
 
 
+_PROMESSAS_SEM_EXECUTOR = (
+    "vou te avisar", "vou avisar", "vou te lembrar", "vou lembrar de",
+    "prometo que", "vou guardar isso", "vou anotar", "depois eu te conto",
+    "mais tarde eu", "amanha eu te",
+)
+
+
+def _promete_sem_executor(texto: str) -> bool:
+    baixo = texto.lower()
+    return any(p in baixo for p in _PROMESSAS_SEM_EXECUTOR)
+
+
 class _SemCaminho(RuntimeError):
     """A acao existe no catalogo, mas nao ha fio ligado ate o hardware.
 
@@ -1095,6 +1107,17 @@ class MissionPlanner:
         """
         acao, argumento, falado = _extrair_acao(texto)
         if acao is None:
+            # PROMESSA SEM EXECUTOR (costura 2026-12-15): a IA promete
+            # "vou te avisar", "vou guardar", "prometo lembrar" sem
+            # marcador de acao - nada foi agendado nem gravado. A frase
+            # sai corrigida na hora, nao descoberta depois.
+            if _promete_sem_executor(falado):
+                logger.warning("promessa sem executor corrigida: %r", falado)
+                return (
+                    falado.rstrip()
+                    + " Mas sendo honesto: eu nao tenho como garantir isso "
+                    "sozinho ainda, entao nao conta comigo para isso."
+                )
             return falado
 
         pedida = _pediu_de_fato(acao.nome, texto_usuario)

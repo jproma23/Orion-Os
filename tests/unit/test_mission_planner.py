@@ -999,3 +999,11 @@ def test_nome_sem_nada_parecido_pergunta_para_quem():
     conhecido, sugestao = destinatario_conhecido("Zebedeu", FAMILIA)
     assert conhecido is False and sugestao is None
     assert destinatario_conhecido("Qualquer", None) == (True, None)
+
+
+def test_promessa_sem_executor_e_corrigida_na_fala():
+    from orion.mission.mission_planner import _promete_sem_executor
+
+    assert _promete_sem_executor("Pode deixar, vou te avisar quando ela chegar.")
+    assert _promete_sem_executor("Prometo que vou lembrar disso.")
+    assert not _promete_sem_executor("A casa esta quieta hoje.")
