@@ -208,7 +208,7 @@ class ModuloVisao:
             # Sem familia carregada, todo mundo e estranho: nao alerta
             # ate a primeira carga dar certo (EDR-0039, fatia 4).
             alertas_liberados=self._familia_carregada,
-            retencao_fotos=self._conf_sentinela.get("retencao_fotos", 0),
+            retencao_fotos=self._conf_sentinela.get("retencao_fotos", 200),
         )
         self._sentinela.registrar()
         # Aviso fora do robo (decisao do dono, 2026-12-15): mesmo alerta,

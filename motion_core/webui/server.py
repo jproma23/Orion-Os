@@ -663,6 +663,8 @@ class WebUIServer:
         return web.FileResponse(DIRETORIO_ESTATICO / "diagnostico.html")
 
     async def _handler_log(self, request: web.Request) -> web.Response:
+        if not self._acesso_permitido(request):
+            return web.json_response({"erro": "sem acesso"}, status=401)
         # Cap 13 s.4: "acesso ao log, somente leitura" - so le e devolve,
         # nunca aceita escrita/comando (regra arquitetural #1: nenhuma
         # logica mora no Display Core).
@@ -740,6 +742,8 @@ class WebUIServer:
         return web.json_response({"ok": True, "resposta": payload.get("resposta", "")})
 
     async def _handler_api_conversas(self, request: web.Request) -> web.Response:
+        if not self._acesso_permitido(request):
+            return web.json_response({"erro": "sem acesso"}, status=401)
         # Cap 13 s.4: "consultas de historico... locais ao SSD" - le direto
         # da memoria (Fase 3), sem passar pelo Event Bus, ja que o
         # historico completo nao vive em memoria RAM deste servidor.

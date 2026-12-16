@@ -9858,3 +9858,8 @@ só vale com executor.
 **Tempo de resposta medido** (dono viu demora no vídeo): log passa a
 registrar `tempo: transcricao Xs` e `tempo: pensar Xs` por turno,
 para atacar o gargalo com número, não com chute.
+
+**Auditoria multiagente estilo ECC** (dono, 2026-12-15): quatro
+frentes com checklist. Corrigidos laços que morriam calados
+(visão/voz/tela), retenção de fotos default 200 e acesso de
+/log e /api/conversas. Relatório em docs/auditoria-ecc-2026-12-15.md.

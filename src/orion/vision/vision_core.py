@@ -735,6 +735,12 @@ class VisionCore:
                 await self._captura.fechar()
                 await asyncio.sleep(intervalo_reconexao_s)
                 continue
+            except Exception:
+                # Laco nao morre calado (auditoria ECC 2026-12-15): YOLO ou
+                # reconhecimento estourando nao pode cegar o robo para sempre.
+                logger.exception("erro no laco da visao - sigo no proximo quadro")
+                await asyncio.sleep(intervalo_reconexao_s)
+                continue
             if self._sem_quadros_reportado:
                 self._sem_quadros_reportado = False
                 logger.info("camera voltou a mandar quadros")

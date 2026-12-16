@@ -265,17 +265,15 @@ class ControleTela:
         self._tarefa = asyncio.create_task(self._laco())
 
     async def _laco(self) -> None:
-        try:
-            while True:
+        while True:
+            try:
                 await asyncio.sleep(_INTERVALO_CONFERENCIA_S)
                 await self.conferir_prazo()
-        except asyncio.CancelledError:
-            raise
-        except Exception:
-            # Um erro aqui matava o laco em silencio e a tela ficaria acesa
-            # para sempre - a falha silenciosa de sempre, so que cara em
-            # energia.
-            logger.exception("laco do descanso de tela morreu")
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                # Nao morre: loga e continua conferindo (auditoria ECC).
+                logger.exception("erro no laco do descanso de tela - sigo")
 
     async def encerrar(self) -> None:
         if self._tarefa is not None:
