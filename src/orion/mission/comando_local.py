@@ -153,6 +153,7 @@ GATILHOS: dict[str, tuple[str, ...]] = {
 GATILHOS_COM_ASSUNTO: dict[str, tuple[str, ...]] = {
     # "karaoke jingle bells" toca a musica; "karaoke lista" mostra a lista.
     "karaoke": ("karaoke",),
+    "cadastrar_voz": ("grava a voz de", "grava a voz do", "grava a voz da", "cadastra a voz de"),
     "buscar": (
         "busca sobre", "buscar sobre", "pesquisa sobre", "pesquisar sobre",
         "procura sobre", "procurar sobre", "busca na internet sobre",

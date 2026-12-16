@@ -174,6 +174,12 @@ class IdentificadorLocutor:
             pessoa_id=melhor_id, nome=melhor_nome, confianca=melhor_cosseno
         )
 
+    async def gerar_embedding_bytes(self, audio) -> bytes:
+        """Voiceprint da fala atual, para cadastrar (costura 2026-12-15:
+        ninguem gravava embedding_voz, entao 0 vozes carregavam)."""
+        vetor = await asyncio.to_thread(self._embedding_de, audio)
+        return vetor.astype("float32").tobytes()
+
     async def identificar(self, audio) -> LocutorIdentificado | None:
         """Quem falou, ou None se ninguem passou no limiar. O ECAPA e
         bloqueante - roda em thread como o Whisper e o YOLO."""

@@ -9832,3 +9832,9 @@ de fios soltos: máquina cruzada e nome dinâmico do firmware.
 (alvo perdido, erro, patrulha em parada segura) entram no contexto
 da IA estratégica com a instrução de não repetir a mesma ação sem
 mudar algo. Quem decide passa a ler quem lembrou.
+
+**Costura fatia 2: quem fala pela voz.** Ninguém gravava
+`embedding_voz`, então a identificação carregava 0 vozes. Nova ação
+falada `cadastrar_voz` ("grava a voz do joao"): grava o voiceprint da
+fala que acabou de acontecer na pessoa cadastrada e recarrega as
+vozes na hora.

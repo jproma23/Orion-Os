@@ -678,6 +678,25 @@ async def principal() -> None:
 
     _karaoke = Karaoke(bus)
     _karaoke.registrar()
+
+    _voz_ref: dict = {}
+
+    async def cadastrar_voz(nome: str) -> str:
+        # Costura 2026-12-15: ninguem gravava embedding_voz, entao a
+        # identificacao por voz carregava 0 vozes. Grava a fala que
+        # acabou de acontecer na pessoa cadastrada com esse nome.
+        voz_atual = _voz_ref.get("voz")
+        if identificador_locutor is None or voz_atual is None or voz_atual.ultimo_audio is None:
+            return "Ainda nao ouvi sua voz nesta conversa. Fala comigo e pede de novo."
+        memoria = MemoryClient(comm)
+        pessoas = await memoria.recall("pessoas", limite=50)
+        alvo = next((p for p in pessoas if nome.lower() in str(p.get("nome", "")).lower()), None)
+        if alvo is None:
+            return f"Nao achei {nome} cadastrado. Cadastra o rosto primeiro."
+        bloco = await identificador_locutor.gerar_embedding_bytes(voz_atual.ultimo_audio)
+        await memoria.update("pessoas", alvo["id"], {"embedding_voz": bloco})
+        identificador_locutor.carregar_vozes_conhecidas(await memoria.recall("pessoas", limite=50))
+        return f"Voz de {alvo['nome']} gravada. Agora reconheco falando."
     planner = MissionPlanner(
         ia,
         professor=professor,
@@ -704,6 +723,7 @@ async def principal() -> None:
         guardar_conhecimento=guardar_conhecimento,
         comandar_navegacao=comandar_navegacao,
         iniciar_karaoke=_karaoke.tocar,
+        cadastrar_voz=cadastrar_voz,
         # JARVIS Plugins: code_executor, file_operations, system_control, etc.
     )
 
@@ -810,6 +830,7 @@ async def principal() -> None:
         continuar_audio=getattr(ouvidos_esp32, "continuar", None),
         identificador_locutor=identificador_locutor,
     )
+    _voz_ref["voz"] = voz
 
     # CHAT POR TEXTO (2026-08-03), pedido do dono: "vai q estou em outro lugar
     # e quero mandar ele ir na cozinha". A caixa de texto da aba Conversa (no

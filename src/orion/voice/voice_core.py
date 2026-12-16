@@ -137,6 +137,7 @@ class VoiceCore:
         #: fala atual - o que o `quem_fala` passa a creditar, igualzinho ao
         #: rosto (`vision.person_recognized`).
         self._identificador_locutor = identificador_locutor
+        self.ultimo_audio = None  # para cadastrar a voz de quem acabou de falar
         #: SEM PALAVRA DE ATIVACAO (2026-10-25, pedido do dono: "prefiro sem
         #: palavra de ativacao" / "eu falava e ele ja respondia"). Com False a
         #: sessao de conversa fica SEMPRE aberta: toda fala que passa pelos
@@ -540,6 +541,7 @@ class VoiceCore:
                 silencios += 1
                 continue
 
+            self.ultimo_audio = audio
             texto, _ = await asyncio.gather(
                 self._transcritor.transcrever(audio),
                 self._identificar_falante(audio),
