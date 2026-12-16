@@ -7,6 +7,8 @@ servico systemd e o atalho tools/conversar_jarvis.py rodam.
 import asyncio
 import sys
 
+VERSAO = "0.1.0"
+
 
 def main() -> int:
     if "--sim" in sys.argv:

@@ -436,8 +436,9 @@ def test_ota_senha_passa_auth_ao_upload_so_quando_ha_segredo(tmp_path):
     projeto = tmp_path / "ouvidos"
     (projeto / "include").mkdir(parents=True)
     env = _EnvFalso(PROJECT_INCLUDE_DIR=str(projeto / "include"), PROJECT_DIR=str(projeto))
-    _rodar_extra_script(OUVIDOS / "ota_senha.py", env)
-    assert "UPLOAD_FLAGS" not in env.anexado
+    # Sem segredos.h o upload ABORTA (limpeza de dados 2026-12-15).
+    with pytest.raises(SystemExit):
+        _rodar_extra_script(OUVIDOS / "ota_senha.py", env)
 
     (projeto / "include/segredos.h").write_text('#define OTA_SENHA "abc123"\n', encoding="utf-8")
     env = _EnvFalso(PROJECT_INCLUDE_DIR=str(projeto / "include"), PROJECT_DIR=str(projeto))

@@ -9876,3 +9876,8 @@ velocidade em 30%. Firmware nao compilado aqui.
 disparadas por reconsiderar (cota); Atender pausa e pede retomada
 da missao ao terminar; vigia do chao e karaoke nao morrem sem
 registro; tocador do karaoke encerrado com espera e kill.
+
+**Revisao antes de atualizar** (2026-12-15): --voltar corrigido
+(caminho ./ no pacote), backup com segundos no nome, banco
+restaurado com orion-motion parado, recuperacao confere raio de
+giro, testes smoke/OTA/e-mail corrigidos, primeiro e-mail sai ja.

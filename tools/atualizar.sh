@@ -24,7 +24,7 @@ fazer_backup() {
     # servicos estavam de pe. E isso que entra no pacote.
     mkdir -p "$PASTA_BACKUPS"
     local carimbo pacote commit palco
-    carimbo="$(date +%Y-%m-%d-%H%M)"
+    carimbo="$(date +%Y-%m-%d-%H%M%S)"
     pacote="$PASTA_BACKUPS/backup-$(hostname)-$carimbo.tar.gz"
     commit="$(git rev-parse HEAD)"
     palco="$(mktemp -d)"
@@ -106,15 +106,21 @@ case "${1:-}" in
         [ -n "$ultimo" ] || morrer "nenhum backup em $PASTA_BACKUPS"
         dizer "guardando o estado atual antes de voltar"
         fazer_backup >/dev/null
-        commit="$(tar -xzOf "$ultimo" .orion-commit-backup.txt)"
+        commit="$(tar -xzOf "$ultimo" ./.orion-commit-backup.txt 2>/dev/null || tar -xzOf "$ultimo" .orion-commit-backup.txt)"
         dizer "voltando codigo para ${commit:0:7} e restaurando dados de $ultimo"
         git checkout --quiet "$commit" || morrer "nao consegui voltar o codigo"
-        tar -xzf "$ultimo" --exclude=.orion-commit-backup.txt \
-            --exclude=estado --exclude=ssd -C "$RAIZ"
+        tar -xzf "$ultimo" --exclude=./.orion-commit-backup.txt \
+            --exclude=.orion-commit-backup.txt \
+            --exclude=./estado --exclude=estado \
+            --exclude=./ssd --exclude=ssd -C "$RAIZ"
         if tar -tzf "$ultimo" | grep -q '^./ssd/orion.db$'; then
+            # Banco com WAL: parar o servico antes de trocar o arquivo,
+            # senao corrompe (revisao 2026-12-15).
+            systemctl --user stop orion-motion.service 2>/dev/null || true
             mkdir -p /mnt/ssd/orion 2>/dev/null || true
             tar -xzf "$ultimo" -C /tmp ./ssd/orion.db 2>/dev/null \
                 && cp /tmp/ssd/orion.db /mnt/ssd/orion/orion.db 2>/dev/null \
+                && rm -f /mnt/ssd/orion/orion.db-wal /mnt/ssd/orion/orion.db-shm \
                 || dizer "banco do backup ficou em /tmp/ssd/orion.db (sem permissao no SSD)"
         fi
         reiniciar_servicos

@@ -401,6 +401,9 @@ def escolher_recuperacao(
                 f"para criar espaco",
             )
 
+    if not _area_de_giro_livre(raios_cm):
+        return Passo(BLOQUEADO, None, tras,
+                     "obstaculo dentro do raio de giro - nao giro raspando")
     melhor: tuple[float, int] | None = None  # (livre, desvio)
     for desvio in range(-180, 181, PASSO_BUSCA_GRAUS):
         if abs(desvio) < 30:

@@ -42,7 +42,7 @@ class AlertaEmail:
         self._conf = conf or {}
         self._enviar_injetado = enviar
         self._senha = senha if senha is not None else os.environ.get(VARIAVEL_SENHA, "")
-        self._ultimo_envio = 0.0
+        self._ultimo_envio = -1e9  # primeiro aviso sai ja (revisao 2026-12-15)
         self._avisou_sem_config = False
 
     def registrar(self) -> None:
