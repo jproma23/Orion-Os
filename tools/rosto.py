@@ -147,6 +147,83 @@ class NavegadorDaAula:
         logger.info("aula: navegador do quadro fechado - volta o rosto")
 
 
+
+class TelaKaraoke:
+    """Karaoke no rosto leve (2026-12-19, pedido do dono): o avatar sai
+    e a letra passa em tela cheia. A tela real e este pygame, nao o
+    Firefox do quadro - por isso o evento display.karaoke e desenhado
+    aqui, e nao so no avatar.js."""
+
+    def __init__(self) -> None:
+        self.dados: dict | None = None
+        self._fontes: dict[int, pygame.font.Font] = {}
+
+    @property
+    def ativo(self) -> bool:
+        return bool(self.dados) and self.dados.get("estado") not in (
+            "parado", "sem_musica", None,
+        )
+
+    def ao_evento(self, topico: str, dados: dict) -> None:
+        if topico == TOPICO_RECONECTOU:
+            self.dados = None
+        elif topico == "display.karaoke" and isinstance(dados, dict):
+            self.dados = dados
+
+    def _fonte(self, tamanho: int) -> pygame.font.Font:
+        if tamanho not in self._fontes:
+            pygame.font.init()
+            self._fontes[tamanho] = pygame.font.SysFont("dejavusans", tamanho, bold=True)
+        return self._fontes[tamanho]
+
+    def _texto(self, tela, texto: str, tamanho: int, cor, centro_y: int) -> None:
+        fonte = self._fonte(tamanho)
+        largura_max = int(tela.get_width() * 0.9)
+        linhas, atual = [], ""
+        for palavra in str(texto).split():
+            teste = f"{atual} {palavra}".strip()
+            if fonte.size(teste)[0] <= largura_max or not atual:
+                atual = teste
+            else:
+                linhas.append(atual); atual = palavra
+        if atual:
+            linhas.append(atual)
+        altura = fonte.get_linesize()
+        y = centro_y - altura * len(linhas) // 2
+        for linha in linhas:
+            imagem = fonte.render(linha, True, cor)
+            tela.blit(imagem, imagem.get_rect(center=(tela.get_width() // 2, y + altura // 2)))
+            y += altura
+
+    def desenhar(self, tela) -> None:
+        dados = self.dados or {}
+        largura, altura = tela.get_size()
+        tela.fill((5, 5, 18))
+        titulo = str(dados.get("titulo") or "Karaokê").replace("-", " ")
+        self._texto(tela, "🎤 " + titulo, max(24, altura // 18), (180, 200, 255), altura // 10)
+        if dados.get("estado") == "lista":
+            musicas = [str(m).replace("-", " ") for m in dados.get("musicas") or []]
+            fonte = self._fonte(max(20, altura // 28))
+            metade = (len(musicas) + 1) // 2
+            for coluna, parte in enumerate((musicas[:metade], musicas[metade:])):
+                x = int(largura * (0.06 + 0.5 * coluna))
+                y = int(altura * 0.18)
+                for i, nome in enumerate(parte):
+                    numero = i + 1 + coluna * metade
+                    imagem = fonte.render(f"{numero}. {nome}", True, (255, 255, 255))
+                    tela.blit(imagem, (x, y)); y += fonte.get_linesize()
+            return
+        self._texto(tela, str(dados.get("linha") or ""), max(36, altura // 9),
+                    (255, 255, 255), altura // 2)
+        self._texto(tela, str(dados.get("proxima") or ""), max(24, altura // 16),
+                    (150, 160, 190), int(altura * 0.78))
+        progresso = max(0.0, min(1.0, float(dados.get("progresso") or 0.0)))
+        barra = pygame.Rect(int(largura * 0.1), int(altura * 0.92), int(largura * 0.8), max(6, altura // 90))
+        pygame.draw.rect(tela, (60, 60, 90), barra, border_radius=barra.height // 2)
+        cheio = barra.copy(); cheio.width = int(barra.width * progresso)
+        pygame.draw.rect(tela, (255, 213, 77), cheio, border_radius=barra.height // 2)
+
+
 def ler_sse(linhas, entregar) -> None:
     """Le um fluxo SSE (`event: x` / `data: {...}` / linha vazia) e entrega
     (topico, dados). Separado da rede para ser testavel com uma lista."""
@@ -249,6 +326,7 @@ def main() -> int:
     # Musica e desenho (2026-11-17): o rosto e dono da tela, entao e ele que
     # abre o video por cima de si - ver orion/display/tocador.py.
     tocador = None if args.demo else TocadorMidia(videos_aprovados=urls_aprovadas_da_config())
+    karaoke = TelaKaraoke()
     ultima_chave = None
     ultima_restauracao = 0.0
     try:
@@ -270,6 +348,7 @@ def main() -> int:
                 estado.ao_evento(topico, dados, agora)
                 if navegador is not None:
                     navegador.ao_evento(topico, dados, agora)
+                karaoke.ao_evento(topico, dados)
                 if tocador is not None:
                     if topico == TOPICO_RECONECTOU:
                         # avatar novo nao sabe o que estava tocando: para tudo
@@ -318,7 +397,13 @@ def main() -> int:
                 rosto.expressao, round(rosto.abertura_olhos, 2), round(rosto.olhar_x, 2),
                 round(rosto.olhar_y, 2), round(rosto.abertura_boca, 2), rosto.simbolo,
             )
-            if chave != ultima_chave:
+            chave_karaoke = json.dumps(karaoke.dados, sort_keys=True) if karaoke.ativo else None
+            if chave_karaoke is not None:
+                if chave_karaoke != ultima_chave:
+                    karaoke.desenhar(tela)
+                    pygame.display.flip()
+                    ultima_chave = chave_karaoke
+            elif chave != ultima_chave:
                 desenhar(tela, rosto)
                 pygame.display.flip()
                 ultima_chave = chave
