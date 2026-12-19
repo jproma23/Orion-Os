@@ -1483,7 +1483,7 @@ class MissionPlanner:
             elif acao.entrega == "karaoke":
                 if self._iniciar_karaoke is None:
                     raise _SemCaminho("sem callback de karaoke")
-                return await self._iniciar_karaoke(argumento)
+                return await self._iniciar_karaoke("lista" if acao.nome == "karaoke_lista" else argumento)
             elif acao.entrega == "internet":
                 # SAI AQUI, e a saida antecipada e o ponto: nas outras acoes
                 # a fala do modelo vence (`falado or acao.resposta`), porque

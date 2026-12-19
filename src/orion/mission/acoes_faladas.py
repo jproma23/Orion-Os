@@ -614,6 +614,13 @@ _CATALOGO: tuple[AcaoFalada, ...] = (
         precisa_argumento=False,
         resposta="Karaokê! A letra está na minha tela.",
     ),
+    AcaoFalada(
+        nome="karaoke_lista",
+        descricao="mostrar na tela a lista de musicas do karaoke, com os nomes",
+        entrega="karaoke",
+        precisa_argumento=False,
+        resposta="A lista de músicas está na minha tela.",
+    ),
 )
 
 ACOES: dict[str, AcaoFalada] = {acao.nome: acao for acao in _CATALOGO}
