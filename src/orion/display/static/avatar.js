@@ -263,6 +263,9 @@ function conectar() {
   // O QUADRO (2026-08-07). Vocabulario FECHADO: o que nao esta em
   // `renderizadores` nao desenha nada. Mesma trava do catalogo de acoes
   // faladas - tipo desconhecido nao vira chute, vira nada.
+  fonte.addEventListener('display.karaoke', (evento) => {
+    try { mostrarKaraoke(JSON.parse(evento.data)); } catch (e) { /* malformado: ignora */ }
+  });
   fonte.addEventListener('display.quadro', (evento) => {
     let dados;
     try {
@@ -673,3 +676,28 @@ function escreverNoQuadro(dados) {
     linha("build", build.commit),
   ].join("");
 })();
+
+// KARAOKE (2026-12-15): letra sincronizada na tela da frente.
+const karaokeEl = document.createElement('div');
+karaokeEl.id = 'karaoke';
+karaokeEl.innerHTML = '<div class="k-titulo"></div><div class="k-linha"></div>' +
+  '<div class="k-proxima"></div><div class="k-barra"><div class="k-progresso"></div></div>';
+document.body.appendChild(karaokeEl);
+function mostrarKaraoke(d) {
+  if (!d || d.estado === 'parado' || d.estado === 'sem_musica') {
+    karaokeEl.classList.remove('show');
+    return;
+  }
+  karaokeEl.classList.add('show');
+  karaokeEl.querySelector('.k-titulo').textContent = '🎤 ' + (d.titulo || '');
+  karaokeEl.querySelector('.k-linha').textContent = d.estado === 'lista'
+    ? (d.musicas || []).map((m, i) => (i + 1) + '. ' + m).join('\n')
+    : (d.linha || '');
+  karaokeEl.querySelector('.k-linha').style.fontSize = d.estado === 'lista' ? '3.2vh' : '';
+  karaokeEl.querySelector('.k-linha').style.whiteSpace = d.estado === 'lista' ? 'pre-line' : '';
+  karaokeEl.querySelector('.k-linha').style.textAlign = d.estado === 'lista' ? 'left' : '';
+  karaokeEl.querySelector('.k-proxima').textContent = d.proxima || '';
+  karaokeEl.querySelector('.k-progresso').style.width =
+    Math.round((d.progresso || 0) * 100) + '%';
+  if (d.estado === 'fim') setTimeout(() => karaokeEl.classList.remove('show'), 6000);
+}

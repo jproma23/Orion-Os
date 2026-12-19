@@ -93,7 +93,7 @@ SEPARADOR_ARGUMENTO = "|"
 #: e a acao nao faria nada, sem erro nenhum - a falha silenciosa de sempre.
 ENTREGAS = frozenset(
     {"hardware", "cabeca", "recado", "conhecimento", "internet", "navegacao", "midia",
-     "expressao", "sistema", "lugar"}
+     "expressao", "sistema", "lugar", "karaoke"}
 )
 
 #: O que se diz -> a cara que o rosto desenha (rosto_estado.EXPRESSOES_PEDIDAS).
@@ -602,6 +602,17 @@ _CATALOGO: tuple[AcaoFalada, ...] = (
         entrega="conhecimento",
         precisa_argumento=True,
         resposta="Guardei.",
+    ),
+    AcaoFalada(
+        nome="karaoke",
+        descricao=(
+            "abrir o karaoke na tela da frente e tocar uma musica para a "
+            "pessoa cantar junto, com a letra sincronizada. Escreva depois "
+            "do nome a musica pedida, se a pessoa disse; sem nome toca a primeira"
+        ),
+        entrega="karaoke",
+        precisa_argumento=False,
+        resposta="Karaokê! A letra está na minha tela.",
     ),
 )
 

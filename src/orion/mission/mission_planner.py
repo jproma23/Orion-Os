@@ -516,6 +516,7 @@ class MissionPlanner:
         controlar_midia=None,
         mostrar_expressao=None,
         pedir_ao_sistema=None,
+        iniciar_karaoke=None,
     ) -> None:
         #: Musica e desenho (2026-11-17): um `ControleMidia` (orion/mission/
         #: midia.py). `executar(acao, argumento)` faz e devolve o que ele FALA;
@@ -527,6 +528,7 @@ class MissionPlanner:
         #: Autocura (2026-11-17): `pedir_ao_sistema(acao)` devolve o que ele
         #: FALA - ver orion/mission/sistema.py (ControleSistema.executar).
         self._pedir_ao_sistema = pedir_ao_sistema
+        self._iniciar_karaoke = iniciar_karaoke
         #: O corpo agora (LiDAR, bussola, ultimo movimento conferido) - entra
         #: no prompt junto do catalogo de acoes. Sem isto o modelo decidia
         #: "anda para frente" sem saber se havia uma parede a 20 cm.
@@ -1478,6 +1480,10 @@ class MissionPlanner:
                 if self._pedir_ao_sistema is None:
                     raise _SemCaminho("sem acesso aos meus sistemas")
                 return await self._pedir_ao_sistema(acao.acao_sistema)
+            elif acao.entrega == "karaoke":
+                if self._iniciar_karaoke is None:
+                    raise _SemCaminho("sem callback de karaoke")
+                return await self._iniciar_karaoke(argumento)
             elif acao.entrega == "internet":
                 # SAI AQUI, e a saida antecipada e o ponto: nas outras acoes
                 # a fala do modelo vence (`falado or acao.resposta`), porque

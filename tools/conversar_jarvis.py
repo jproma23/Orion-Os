@@ -46,6 +46,7 @@ from orion.communication.heartbeat import MonitorHeartbeat  # noqa: E402
 from orion.communication.service import ComunicacaoService, ErroComunicacao  # noqa: E402
 from orion.communication.transport import TcpTransport  # noqa: E402
 from orion.display.avatar_server import AvatarServer  # noqa: E402
+from orion.display.karaoke import Karaoke  # noqa: E402
 from orion.display.quadro import Quadro  # noqa: E402
 from orion.ensino.autoconhecimento import Autoconhecimento  # noqa: E402
 from orion.ensino.banco_aulas import BancoAulas, caminho_padrao  # noqa: E402
@@ -752,6 +753,8 @@ async def principal() -> None:
             banco_ementas, texto, {a.id for a in banco_aulas.listar()}
         )
 
+    _karaoke = Karaoke(bus)
+    _karaoke.registrar()
     planner = MissionPlanner(
         ia,
         professor=professor,
@@ -787,6 +790,7 @@ async def principal() -> None:
         comandar_navegacao=comandar_navegacao_do_planner,
         # JARVIS Plugins: code_executor, file_operations, system_control, etc.
         jarvis_plugins=get_registry(),
+        iniciar_karaoke=_karaoke.tocar,
     )
 
 
@@ -1038,6 +1042,7 @@ async def principal() -> None:
         bus,
         secao_visao,
         conf_sentinela=config.secao("behavior")["sentinela_visao"],
+        conf_alerta_email=config.secao("behavior").get("alerta_email"),
         carregar_conhecidos=lambda: MemoryClient(comm).recall("pessoas"),
         comm=comm,
     )

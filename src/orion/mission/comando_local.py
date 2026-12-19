@@ -55,6 +55,10 @@ logger = logging.getLogger("orion.mission.comando_local")
 #: luz", quem esta explicando fala "voce pode desligar a lanterna". Uma
 #: forma so daria um robo que obedece a quem acerta a senha.
 GATILHOS: dict[str, tuple[str, ...]] = {
+    "karaoke": (
+        "abre o karaoke", "abrir o karaoke", "quero cantar",
+        "vamos cantar", "toca uma musica para eu cantar",
+    ),
     # MUSICA E DESENHO (2026-11-17, dono: "colocar uma musica", "pular o
     # anuncio", "bota um video desenho para o kamal"). Ver orion/mission/midia.py.
     "tocar_musica": (
@@ -184,6 +188,8 @@ GATILHOS: dict[str, tuple[str, ...]] = {
 #: das outras porque a forma e outra - ali a frase inteira e o comando, aqui
 #: o comando e o comeco e o resto e conteudo.
 GATILHOS_COM_ASSUNTO: dict[str, tuple[str, ...]] = {
+    # "karaoke jingle bells" toca a musica; "karaoke lista" mostra a lista.
+    "karaoke": ("karaoke",),
     # MUSICA E DESENHO (2026-11-17). O desenho so por gatilho que diz
     # "desenho": "quero ver voce dancar" nao pode virar pedido de video. "Quero
     # ver o Optimus Prime" vai pela IA, que conhece a acao pelo catalogo.
