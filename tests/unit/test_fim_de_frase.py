@@ -268,3 +268,22 @@ def test_taxa_do_audio_e_a_dos_ouvidos():
     from orion.voice.ouvidos_esp32 import TAXA_ESP32
 
     assert TAXA_AUDIO == TAXA_ESP32
+
+
+@pytest.mark.asyncio
+async def test_o_log_diz_quanto_gravou_e_por_que_parou(caplog):
+    """Medicao da espera real das falas (2026-12-13): cada gravacao termina
+    com uma linha que diz quanto durou e por que parou."""
+    caplog.set_level(logging.INFO, logger="orion.voice.ouvidos_esp32")
+    ouvidos = _ouvidos_com(_bytes(_trecho(0.3, SILENCIO), _trecho(1.0, FALA), _trecho(5.0, SILENCIO)))
+    await ouvidos.gravar_frase(maximo_s=12.0, e_fala=_e_fala, silencio_fim_s=0.7,
+                               esperar_inicio_s=5.0, continuar=True)
+    assert "terminou por fim da frase" in caplog.text
+    caplog.clear()
+    ouvidos = _ouvidos_com(_bytes(_trecho(10.0, FALA)))
+    await ouvidos.gravar_frase(maximo_s=3.0, e_fala=_e_fala, continuar=True)
+    assert "terminou por limite" in caplog.text
+    caplog.clear()
+    ouvidos = _ouvidos_com(_bytes(_trecho(6.0, SILENCIO)))
+    await ouvidos.gravar_frase(maximo_s=12.0, e_fala=_e_fala, esperar_inicio_s=2.0, continuar=True)
+    assert "terminou por ninguem falou" in caplog.text

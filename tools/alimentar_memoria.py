@@ -37,7 +37,6 @@ sys.path.insert(0, str(RAIZ / "motion_core"))
 from motion_core.memory.api import MemoryAPI  # noqa: E402
 from motion_core.memory.database import DatabaseManager  # noqa: E402
 
-ARQUIVO_SEED_PADRAO = RAIZ / "config" / "memoria_seed.yaml"
 PASTA_SABER_PADRAO = RAIZ / "content" / "saber"
 
 

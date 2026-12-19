@@ -997,3 +997,27 @@ def test_nome_sem_nada_parecido_pergunta_para_quem():
     conhecido, sugestao = destinatario_conhecido("Zebedeu", FAMILIA)
     assert conhecido is False and sugestao is None
     assert destinatario_conhecido("Qualquer", None) == (True, None)
+
+
+
+@pytest.mark.asyncio
+async def test_pedido_de_mapear_nao_passa_pela_ia():
+    # DECISAO DO DONO (13/12/2026): mapear a casa vai direto para a acao, sem
+    # depender do modelo. ANTES DA CORRECAO: o modelo respondia "Iniciando o
+    # mapeamento" sem o marcador, e nada era executado (promessa sem execucao).
+    from orion.mission.mission_planner import MARCADOR
+
+    ai = AiManagerFalso("Iniciando o mapeamento, senhor.")
+    planner = MissionPlanner(ai_manager=ai, enviar_comando_hardware=_coletor([]))
+    pedidos = []
+
+    async def executar(texto, *args, **kwargs):
+        pedidos.append(texto)
+        return "Vou mapear a casa."
+
+    planner._cumprir_acao_pedida = executar
+    resposta = await planner.processar("mapeia a casa")
+
+    assert pedidos == [f"{MARCADOR}mapear_casa"]
+    assert ai.chamadas == []
+    assert resposta == "Vou mapear a casa."

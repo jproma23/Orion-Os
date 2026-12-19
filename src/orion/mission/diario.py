@@ -433,7 +433,6 @@ def assunto_lembrado(texto: str) -> list[str] | None:
     return sorted(unicas, key=len, reverse=True)[:3] or None
 
 
-
 #: Dias da semana como se fala, sem acento (segunda = 0, como `date.weekday`).
 DIAS_DA_SEMANA = ("segunda", "terca", "quarta", "quinta", "sexta", "sabado", "domingo")
 _DIA_DA_SEMANA = re.compile(
@@ -556,6 +555,3 @@ def _descrever(registro: dict[str, Any]) -> str:
     return str(tipo)
 
 
-def hoje_ate(agora: datetime, horas: int) -> datetime:
-    """Auxiliar de teste/consulta: instante de N horas atrás."""
-    return agora - timedelta(hours=horas)

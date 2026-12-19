@@ -119,6 +119,7 @@ class ConselheiroComportamento:
         contexto_texto: str,
         opcoes: list[str],
         seguranca_ativa: bool = False,
+        frame_jpeg: bytes | None = None,
     ) -> Conselho | None:
         """Pede um conselho. Devolve None quando não se deve nem perguntar.
 
@@ -137,7 +138,7 @@ class ConselheiroComportamento:
 
         try:
             bruto = await asyncio.wait_for(
-                asyncio.to_thread(self._chamar, contexto_texto, permitidas),
+                asyncio.to_thread(self._chamar, contexto_texto, permitidas, frame_jpeg),
                 timeout=self._timeout_s,
             )
         except TimeoutError:
@@ -149,7 +150,7 @@ class ConselheiroComportamento:
 
         return self._validar(bruto, permitidas)
 
-    def _chamar(self, contexto_texto: str, opcoes: list[str]) -> str:
+    def _chamar(self, contexto_texto: str, opcoes: list[str], frame_jpeg: bytes | None = None) -> str:
         from openai import OpenAI
 
         if self._cliente is None:
@@ -161,14 +162,15 @@ class ConselheiroComportamento:
                 {"role": "system", "content": _PROMPT_SISTEMA},
                 {
                     "role": "user",
-                    "content": (
+                    "content": _conteudo_usuario(
                         f"{contexto_texto}\n\n"
                         f"Escolha o comportamento mais adequado agora e diga o motivo "
                         f"em uma frase curta. Em `valor` ponha o NUMERO da acao: "
                         f"milimetros nas que terminam em _mm (ex.: andar_mm 400, "
                         f"desviar_direita_mm 250 - use as distancias e o desvio em mm "
                         f"que eu te dei), graus nas que terminam em _graus "
-                        f"(ex.: girar_direita_graus 45), e 0 nas demais."
+                        f"(ex.: girar_direita_graus 45), e 0 nas demais.",
+                        frame_jpeg,
                     ),
                 },
             ],
@@ -216,3 +218,19 @@ class ConselheiroComportamento:
         except (TypeError, ValueError):
             valor = 0.0
         return Conselho(comportamento=comportamento, motivo=motivo, aceito=True, valor=valor)
+
+
+def _conteudo_usuario(texto, frame_jpeg):
+    """Texto puro, ou texto + imagem (JPEG em data URL) quando ha frame.
+
+    DECISAO DO DONO (13/12/2026): a IA recebe um frame a cada 6 s enquanto o robo anda.
+    """
+    if not frame_jpeg:
+        return texto
+    import base64
+
+    url = "data:image/jpeg;base64," + base64.b64encode(frame_jpeg).decode("ascii")
+    return [
+        {"type": "text", "text": texto},
+        {"type": "image_url", "image_url": {"url": url}},
+    ]

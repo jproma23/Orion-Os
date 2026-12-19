@@ -58,6 +58,10 @@ from orion.mission.grounding import bloco_lembranca
 from orion.mission.memory_client import MemoryClient
 
 from orion.mission.jarvis_plugins import get_registry, execute_plugin
+from orion.communication.service import ErroComunicacao
+
+_NAO_ENTENDI = re.compile(r"\s*n[ãa]o\s+(entendi|compreendi)", re.IGNORECASE)
+
 logger = logging.getLogger("orion.mission.mission_planner")
 
 #: "mais", "de novo", "outra vez", "repete": continuar a ordem anterior.
@@ -638,6 +642,8 @@ class MissionPlanner:
 
         So o caminho da IA usa o streaming - e e justamente o unico que demora.
         """
+        self._acao_sem_corpo = False
+        self._acao_navegacao_feita = False
         resposta, contexto = await self._resposta_sem_ia(texto_usuario, pessoa_id)
 
         if resposta is not None:
@@ -689,6 +695,20 @@ class MissionPlanner:
                     # e um yield vazio faria o sintetizador carregar o Piper
                     # para produzir silencio.
                     continue
+                if self._acao_sem_corpo or self._acao_navegacao_feita:
+                    # O corpo nao esta na rede: as frases seguintes da IA ainda diziam
+                    # "estou te seguindo" (log de 13/12, 00:26). Fala so o aviso e para.
+                    yield frase
+                    await self._registrar_interacao(pessoa_id, texto_usuario, frase, extrair=False)
+                    return
+                if _NAO_ENTENDI.match(frase):
+                    if getattr(self, "_ultima_nao_entendi", False):
+                        # "Nao entendi" seguido: nao repete (2026-12-13).
+                        self._ultima_nao_entendi = False
+                        return
+                    self._ultima_nao_entendi = True
+                else:
+                    self._ultima_nao_entendi = False
             else:
                 # MARCADOR FORA DA PRIMEIRA FRASE (2026-11-08): so a primeira
                 # executa acao, mas o modelo as vezes escreve `#acao:` depois -
@@ -707,6 +727,17 @@ class MissionPlanner:
             yield frase
         if partes:
             await self._registrar_interacao(pessoa_id, texto_usuario, " ".join(partes))
+
+    async def _mapear_se_pediu(self, texto_usuario: str) -> str | None:
+        """Pedido claro de mapear a casa: executa a acao e devolve a fala dela.
+
+        DECISAO DO DONO (13/12/2026): mapear nao depende do modelo. None = nao e
+        pedido de mapear, segue o caminho normal.
+        """
+        casamento = _casar_comando_local(texto_usuario)
+        if casamento is None or casamento.acao.nome != "mapear_casa":
+            return None
+        return await self._cumprir_acao_pedida(f"{MARCADOR}mapear_casa")
 
     async def _resposta_sem_ia(
         self, texto_usuario: str, pessoa_id: int | None
@@ -752,6 +783,11 @@ class MissionPlanner:
             # Parou (AGIR) - e a frase tinha mais que a ordem: segue para a
             # conversa (FALAR), em vez de virar so "Parado." (C5-04).
             logger.info("parei e sigo a conversa: %r", texto_usuario)
+
+        # MAPEAR A CASA NAO DEPENDE DO MODELO (decisao do dono, 13/12/2026): o modelo
+        # respondia "Iniciando o mapeamento" sem o marcador, e nada era executado.
+        if (resposta_mapa := await self._mapear_se_pediu(texto_usuario)) is not None:
+            return resposta_mapa, None
 
         # O CONTEXTO SO QUANDO FOR USADO (auditoria C5-05, 12/11). Ele faz ate
         # 4 idas a memoria do Pi e era montado ANTES da cascata - para depois
@@ -1378,6 +1414,11 @@ class MissionPlanner:
         try:
             if acao.entrega == "hardware":
                 await self._despachar_comando(acao, argumento)
+                if acao.comando.startswith(("TURN", "MOVE")):
+                    # Movimento entregue ao corpo: a fala e a intencao do catalogo, e a IA nao
+                    # continua depois dela (2026-12-13: "Virando..." antes do corpo virar).
+                    self._acao_navegacao_feita = True
+                    return acao.resposta
             elif acao.entrega == "cabeca":
                 await self._despachar_cabeca(acao)
             elif acao.entrega == "recado":
@@ -1396,7 +1437,17 @@ class MissionPlanner:
                 if acao.precisa_ver and (cego := self._perguntar_motivo_cego()):
                     logger.warning("acao %r recusada: camera cega (%s)", acao.nome, cego)
                     return f"Não consigo fazer isso agora: {cego}."
-                await self._comandar_navegacao({"acao": acao.acao_navegacao})
+                try:
+                    await self._comandar_navegacao({"acao": acao.acao_navegacao})
+                except ErroComunicacao:
+                    # Sem o corpo na rede, "estou te seguindo" seria mentira (2026-12-13).
+                    logger.warning("acao %r nao chegou ao corpo: sem rota", acao.nome)
+                    self._acao_sem_corpo = True
+                    return "Não consigo fazer isso agora: o corpo está desligado."
+                # Acao de navegacao entregue: a fala e a frase do catalogo (a intencao),
+                # e a IA nao continua a fala depois dela (2026-12-13).
+                self._acao_navegacao_feita = True
+                return acao.resposta
             elif acao.entrega == "midia":
                 # Como a busca, SAI AQUI: o que aconteceu (tocou, nao esta na
                 # lista, nada tocando) e a resposta, e nao a frase que o modelo

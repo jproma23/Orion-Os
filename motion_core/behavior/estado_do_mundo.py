@@ -65,7 +65,6 @@ PERTO_OBJETO_CM = 150.0
 PRESSA_POR_CLASSE_S = 60.0
 PRESSA_MINIMA_S = 20.0
 TOPICO_RECONSIDERAR = "behavior.reconsiderar"
-VALIDADE_VOZ_S = 30.0
 #: Por quanto tempo "andei sem medida confiavel" continua sendo noticia para
 #: quem decide. 30s cobre alguns segmentos de movimento; passado isso, o fato
 #: envelheceu e o silencio volta a ser a resposta honesta.

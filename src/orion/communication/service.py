@@ -206,6 +206,11 @@ class ComunicacaoService:
             raise ErroComunicacao(f"Sem rota conhecida para o destino '{destino}'")
         return self._links[nome_peer]
 
+    def tem_rota(self, destino: str) -> bool:
+        """True se o destino tem um link ativo agora. Nao envia nada."""
+        nome_peer = self._rotas.get(destino)
+        return nome_peer is not None and nome_peer in self._links
+
     async def send(
         self, destino: str, payload: dict, tipo: TipoMensagem = TipoMensagem.COMMAND
     ) -> Mensagem:

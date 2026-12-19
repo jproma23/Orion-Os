@@ -218,7 +218,7 @@ _CATALOGO: tuple[AcaoFalada, ...] = (
         entrega="navegacao",
         acao_navegacao="FOLLOW",
         precisa_ver=True,
-        resposta="Estou te seguindo. Quando quiser que eu pare, diga: Atom, para.",
+        resposta="Vou te seguir. Quando quiser que eu pare, diga: Atom, para.",
     ),
     # Pedido do dono (2026-11-14): "pedi para ele mapear a casa inteira e
     # disse q os sensores ainda nao consegui" - e nao havia acao para isso.
@@ -513,7 +513,7 @@ _CATALOGO: tuple[AcaoFalada, ...] = (
         parametros={"graus": 90.0, "velocidade_percent": 50.0},
         parametro_numerico="graus",
         maximo=360.0,
-        resposta="Virando à esquerda.",
+        resposta="Vou virar à esquerda.",
     ),
     AcaoFalada(
         nome="virar_direita",
@@ -526,7 +526,7 @@ _CATALOGO: tuple[AcaoFalada, ...] = (
         parametros={"graus": 90.0, "velocidade_percent": 50.0},
         parametro_numerico="graus",
         maximo=360.0,
-        resposta="Virando à direita.",
+        resposta="Vou virar à direita.",
     ),
     AcaoFalada(
         nome="calibrar_bussola",

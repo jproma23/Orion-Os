@@ -51,8 +51,6 @@ PONTOS_POR_QUADRO = 8
 
 #: Comandos seriais do COIN-D6 (ver manual oficial).
 COMANDO_INICIAR = bytes((0xAA, 0x55, 0xF0, 0x0F))
-COMANDO_PARAR = bytes((0xAA, 0x55, 0xF5, 0x0A))
-COMANDO_VERSAO = bytes((0xAA, 0x55, 0xFC, 0x03))
 
 #: Base e faixa do codigo de angulo (defines do SDK oficial).
 FRAME_ANGLE_BASE = 0xA000

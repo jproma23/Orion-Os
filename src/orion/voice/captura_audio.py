@@ -24,16 +24,6 @@ class ErroAudio(Exception):
     """Falha ao capturar audio (Cap 9 s.5: voice.audio_error)."""
 
 
-def listar_dispositivos_entrada() -> list[dict]:
-    """Lista os dispositivos de captura de audio disponiveis."""
-    dispositivos = sd.query_devices()
-    return [
-        {"indice": i, "nome": d["name"], "canais_entrada": d["max_input_channels"]}
-        for i, d in enumerate(dispositivos)
-        if d["max_input_channels"] > 0
-    ]
-
-
 async def gravar_trecho(
     indice_dispositivo: int,
     duracao_s: float,

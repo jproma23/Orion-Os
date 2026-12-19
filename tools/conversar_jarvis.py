@@ -43,7 +43,7 @@ sys.path.insert(0, str(_RAIZ_PROJETO))  # expoe motion_core/ (replica do backup)
 
 from motion_core.memory.replica import ReceptorReplica  # noqa: E402
 from orion.communication.heartbeat import MonitorHeartbeat  # noqa: E402
-from orion.communication.service import ComunicacaoService  # noqa: E402
+from orion.communication.service import ComunicacaoService, ErroComunicacao  # noqa: E402
 from orion.communication.transport import TcpTransport  # noqa: E402
 from orion.display.avatar_server import AvatarServer  # noqa: E402
 from orion.display.quadro import Quadro  # noqa: E402
@@ -570,18 +570,16 @@ async def principal() -> None:
         corpo falso que aceitava qualquer coisa.
         """
         assert comm is not None
-
-        async def enviar() -> None:
-            await comm.send("hardware_core", {"comando": comando, **(parametros or {})})
+        from orion.mission.comando_corpo import enviar_ao_corpo
 
         # CONFERIDO (19/11): o ACK so diz que o ESP32 recebeu, nao que a roda
         # andou. Ate aqui a conferencia (CorpoAgora) so estava ligada no
         # ModuloMissao, que nao e o processo que roda - em producao nenhum
         # movimento falado era medido. O desfecho vira experiencia no Pi.
-        if corpo_agora.e_movimento(comando):
-            await corpo_agora.conferir(comando, parametros or {}, enviar)
-        else:
-            await enviar()
+        await enviar_ao_corpo(
+            comm, comando, parametros, corpo_agora,
+            comandar_navegacao=comandar_navegacao,
+        )
         logger.info("Comando '%s' entregue ao Hardware Core (ACK recebido)", comando)
 
     async def comandar_navegacao(dados: dict) -> None:
@@ -592,6 +590,16 @@ async def principal() -> None:
         assert comm is not None
         await comm.publish("navigation.comando", dict(dados), local=False)
         logger.info("navegacao pedida ao Pi: %s", dados)
+
+    async def comandar_navegacao_do_planner(dados: dict) -> None:
+        """Como comandar_navegacao, mas AVISA quando o corpo nao esta na rede.
+
+        Sem isso o publish saia em silencio e o robo dizia "Estou te seguindo"
+        com o corpo desligado (2026-12-13).
+        """
+        if comm is None or not comm.tem_rota("motion_core"):
+            raise ErroComunicacao("corpo desligado: sem rota para motion_core")
+        await comandar_navegacao(dados)
 
     async def mover_cabeca(pan: float, tilt: float) -> None:
         """PEDE ao dono da cabeca (o Pi) que olhe para (pan, tilt).
@@ -776,7 +784,7 @@ async def principal() -> None:
         # "vamos inserir conhecimento pra ele" (2026-08-04): o fio que faltava
         # entre a conversa e o vault de longo prazo.
         guardar_conhecimento=guardar_conhecimento,
-        comandar_navegacao=comandar_navegacao,
+        comandar_navegacao=comandar_navegacao_do_planner,
         # JARVIS Plugins: code_executor, file_operations, system_control, etc.
         jarvis_plugins=get_registry(),
     )
