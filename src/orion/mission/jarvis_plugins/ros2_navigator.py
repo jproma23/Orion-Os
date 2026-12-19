@@ -2,11 +2,9 @@
 
 from __future__ import annotations
 
-import asyncio
 import logging
-from typing import Any
 
-from .base import BasePlugin, PluginParameter, PluginResult, register_plugin, run_subprocess
+from .base import BasePlugin, PluginParameter, PluginResult, register_plugin
 
 logger = logging.getLogger("orion.mission.jarvis_plugins.ros2_navigator")
 

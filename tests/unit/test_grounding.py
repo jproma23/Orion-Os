@@ -300,3 +300,21 @@ def test_linha_de_desvio_em_mm():
     )
     assert "OBSTÁCULO no meu caminho a 450 mm" in texto
     assert "400 mm para a ESQUERDA ou 250 mm para a DIREITA" in texto
+
+
+def test_recusa_recente_entra_no_contexto_da_ia():
+    # DECISAO DO DONO (13/12/2026): a IA precisa saber que o andar foi recusado,
+    # para escolher outra manobra. ANTES DA CORRECAO: o contexto nao dizia nada sobre recusa.
+    from orion.mission.grounding import bloco_corpo
+
+    retrato = {"ultima_recusa": {"motivo": "obstaculo_frontal",
+                                 "distancia_frente_cm": 22.0, "ha_s": 3.0}}
+    texto = bloco_corpo(retrato)
+    assert "recus" in texto.lower()
+    assert "22 cm" in texto
+
+
+def test_sem_recusa_o_contexto_nao_fala_de_recusa():
+    from orion.mission.grounding import bloco_corpo
+
+    assert "recus" not in bloco_corpo({})

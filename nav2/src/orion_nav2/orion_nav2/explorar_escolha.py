@@ -140,3 +140,32 @@ def escolher(
     melhor = max(candidatos, key=lambda c: c["nota"])
     melhor["grupos"] = len(candidatos)
     return melhor
+
+
+#: Por que nao ha mais alvo (so quando escolher() devolveu None):
+#:  "sem_dado"  - sem mapa ou sem pose: nao da para concluir nada;
+#:  "bloqueada" - ainda ha fronteira, mas os alvos que falharam a bloqueiam;
+#:  "completa"  - nao ha fronteira que valha a viagem, mesmo sem a lista negra.
+def motivo_de_parada(grade, resolucao: float, ox: float, oy: float, pose, lista_negra) -> str:
+    if grade is None or pose is None:
+        return "sem_dado"
+    if lista_negra and escolher(grade, resolucao, ox, oy, pose, []) is not None:
+        return "bloqueada"
+    return "completa"
+
+
+#: Quantas vezes um ponto pode falhar antes de virar lista negra (DECISAO DO DONO
+#: 13/12/2026: cobrir a casa toda; tentar de novo antes de desistir).
+MAXIMO_TENTATIVAS = 2
+
+
+def registrar_falha(falhas: list, x: float, y: float,
+                    maximo: int = MAXIMO_TENTATIVAS, raio: float = RAIO_LISTA_NEGRA_M) -> bool:
+    """Conta uma falha no alvo (x, y). `falhas` guarda [x, y, n] de cada ponto.
+    Devolve True quando o ponto esgotou as tentativas e deve virar lista negra."""
+    for falha in falhas:
+        if math.hypot(x - falha[0], y - falha[1]) < raio:
+            falha[2] += 1
+            return falha[2] >= maximo
+    falhas.append([x, y, 1])
+    return 1 >= maximo

@@ -210,15 +210,6 @@ def sincronizar_fts(
     )
 
 
-def remover_fts(conexao: sqlite3.Connection, categoria: str, ref_id: int) -> None:
-    if categoria not in CAMPOS_FTS:
-        return
-    conexao.execute(
-        "DELETE FROM saber_fts WHERE tipo_fonte = ? AND ref_id = ?",
-        (FTS_POR_CATEGORIA[categoria], ref_id),
-    )
-
-
 def buscar(
     conexao: sqlite3.Connection, consulta: str, limite: int = 3
 ) -> list[dict[str, Any]]:

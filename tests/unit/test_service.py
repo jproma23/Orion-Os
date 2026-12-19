@@ -338,3 +338,37 @@ async def test_request_converte_erro_transporte_em_erro_comunicacao():
     await servico.encerrar()
     bus.parar()
     await tarefa_bus
+
+
+class TransporteQueNaoEnvia(FakeTransporte):
+    """Link que cai na hora de mandar a resposta (NACK)."""
+
+    async def enviar(self, *args, **kwargs):
+        from orion.communication.transport import ErroTransporte
+
+        raise ErroTransporte("link caiu")
+
+
+@pytest.mark.asyncio
+async def test_nack_que_nao_sai_deixa_rastro_no_log(caplog):
+    # ANTES DA CORRECAO: se o NACK nao conseguia sair, o `except ErroTransporte:
+    # pass` engolia o erro. So aparecia o aviso de checksum, sem dizer que a
+    # resposta nao foi enviada.
+    caplog.set_level(30)
+    bus = EventBus()
+    tarefa_bus = await _rodar_bus(bus)
+    servico = ComunicacaoService("motion_core", bus)
+    transporte = TransporteQueNaoEnvia()
+    servico.adicionar_link("mission_core", transporte)
+
+    original = Mensagem.nova(TipoMensagem.COMMAND, "mission_core", "motion_core", {"acao": "STOP"})
+    dados = original.to_dict()
+    dados["payload"] = {"acao": "algo_diferente"}  # corrompe sem atualizar o checksum
+    await transporte.injetar(Mensagem.from_dict(dados).to_bytes())
+    await asyncio.sleep(0.05)
+
+    assert any("nao foi enviado" in r.getMessage() for r in caplog.records)
+
+    await servico.encerrar()
+    bus.parar()
+    await tarefa_bus

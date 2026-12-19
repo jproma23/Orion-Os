@@ -659,14 +659,35 @@ class IaEstrategica(Comportamento):
         em_goap = self._retrato is not None
         opcoes = list(self._objetivos_validos if em_goap else self._acoes_validas)
         try:
+            pedido = {
+                "comando": "behavior.aconselhar",
+                "contexto": estado,
+                "opcoes": opcoes,
+                "seguranca_ativa": seguranca_ativa,
+            }
+            # DECISAO DO DONO (13/12/2026): o frame vai junto com esta decisao, so
+            # quando o robo anda e passou 6 s desde o ultimo frame (sem chamada extra).
+            from motion_core.behavior.cadencia_frames import (
+                buscar_frame,
+                deve_pedir_frame,
+                esta_andando,
+                pedido_com_frame_se_andando,
+            )
+
+            agora = time.monotonic()
+            ultimo = getattr(self, "_ultimo_frame_s", -1e9)
+            andando = esta_andando(getattr(retrato_agora, "estado_hardware", None))
+            frame = None
+            if andando and deve_pedir_frame(True, ultimo, agora):
+                frame = await asyncio.to_thread(buscar_frame)
+            pedido, self._ultimo_frame_s = pedido_com_frame_se_andando(
+                pedido, andando, ultimo, agora, frame
+            )
+            if frame is not None:
+                logger.info("IA: frame anexado a decisao (%d bytes, robo andando)", len(frame))
             resposta = await self._comm.request(
                 "mission_core",
-                {
-                    "comando": "behavior.aconselhar",
-                    "contexto": estado,
-                    "opcoes": opcoes,
-                    "seguranca_ativa": seguranca_ativa,
-                },
+                pedido,
                 timeout_s=25.0,
             )
             ok = resposta.payload.get("ok")
@@ -1184,9 +1205,17 @@ class VigilanciaObstaculo(Comportamento):
 
     async def _ao_receber_lidar(self, evento: Evento) -> None:
         try:
-            frente = self._ler_retrato().obstaculo_frente_cm
+            retrato = self._ler_retrato()
+            frente = retrato.obstaculo_frente_cm
         except Exception:
             logger.debug("vigilancia: falha ao ler o retrato", exc_info=True)
+            return
+        # DECISAO DO DONO (13/12/2026): parado (IDLE) nao ha aviso de obstaculo.
+        # A distancia de desvio so vale com o robo andando.
+        from motion_core.behavior.cadencia_frames import esta_andando
+
+        if not esta_andando(getattr(retrato, "estado_hardware", None)):
+            self._obstaculo = False
             return
         if frente is None:
             # Sem medida nao e obstaculo nem caminho livre: quem cuida de

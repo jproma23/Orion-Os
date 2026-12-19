@@ -12,11 +12,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import os
 import sys
-import tempfile
 import textwrap
-import uuid
 from pathlib import Path
 from typing import Any
 
@@ -234,7 +231,7 @@ class CodeExecutorPlugin(BasePlugin):
             else:
                 return PluginResult.fail(f"Falha ao instalar '{package}': {output}")
         except asyncio.TimeoutError:
-            return PluginResult.fail(f"Timeout instalando pacote")
+            return PluginResult.fail("Timeout instalando pacote")
         except Exception as e:
             return PluginResult.fail(f"Erro instalando pacote: {e}")
 

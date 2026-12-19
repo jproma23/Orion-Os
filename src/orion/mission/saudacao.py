@@ -33,7 +33,6 @@ from orion.mission.acoes_faladas import sem_marcador as _sem_marcador
 logger = logging.getLogger("orion.mission.saudacao")
 
 TOPICO_RECONHECIDA = "vision.person_recognized"
-TOPICO_PERDIDA = "vision.person_lost"
 TOPICO_ACORDOU = "voice.wake_detected"
 TOPICO_RESPOSTA_INICIO = "voice.response_started"
 TOPICO_RESPOSTA_FIM = "voice.response_finished"

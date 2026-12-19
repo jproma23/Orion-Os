@@ -68,30 +68,6 @@ from orion.kernel.event_bus import EventBus, Evento
 
 logger = logging.getLogger("motion_core.navigation.fusao_sensores")
 
-#: DE ONDE SAIU A POSE - e se ela pode ser chamada de MEDIDA (2026-07-30).
-#:
-#: Pedido do dono, ao ver a interface afirmar 85 cm de deslocamento e 80 graus
-#: de giro com os motores FISICAMENTE DESCONECTADOS dos drivers:
-#:
-#:   *"nao pode haver deslocamento de medidas e nem de bussola nem de mpu nem
-#:   de webui"*, e *"se a confirmando esta sendo pelo envio de pulsos vai haver
-#:   essa mentira na webui, devemos usar dados reais captados pelo sensor para
-#:   altera a webui"*.
-#:
-#: A origem continua sendo o comando - `passos_esquerda`/`passos_direita`
-#: contam cada pulso que o firmware ENVIA ao TB6600 (`motor_manager.h`). E
-#: comando, nao medicao: com as rodas suspensas, com o rele aberto ou sem
-#: motor nenhum ligado, os passos correm e a pose "anda". Integrar isso e
-#: dead reckoning sem realimentacao - nao existe nada no laco que possa
-#: desmentir o comando.
-#:
-#: DECISAO DO DONO EM 2026-08-17: o encoder fisico (sensor indutivo NPN + 6
-#: chapas) foi CANCELADO. A odometria basica e: passos por software (o que o
-#: firmware comanda) + rumo ABSOLUTO da bussola (que cancela a deriva de
-#: rotacao do dead reckoning) + LiDAR LD06 para a navegacao (que nao depende
-#: mais de a odometria ser exata). Por isso este modulo declara a origem como
-#: comando e usa a bussola para a orientacao sempre que o rumo for valido.
-ORIGEM_PASSOS_COMANDADOS = "passos_comandados"
 #: Desde 2026-10-31: os "passos" sao pulsos contados pelo encoder da roda.
 ORIGEM_ENCODER = "encoder"
 

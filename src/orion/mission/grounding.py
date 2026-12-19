@@ -204,6 +204,16 @@ def bloco_corpo(
             "- ATENÇÃO: perdi contato com meu corpo - os dados acima podem "
             "estar desatualizados"
         )
+    recusa = r.get("ultima_recusa")
+    if recusa:
+        # DECISAO DO DONO (13/12/2026): a IA precisa saber que o andar foi recusado
+        # pela trava de 25 cm, para escolher outra manobra.
+        linhas.append(
+            f"- há {float(recusa.get('ha_s') or 0):.0f} s o movimento para frente foi "
+            f"RECUSADO: obstáculo a {float(recusa.get('distancia_frente_cm') or 0):.0f} cm "
+            "na frente. Para avançar de novo, primeiro preciso achar outro caminho "
+            "(girar, olhar em volta) e medir a frente"
+        )
     if r.get("risco_frontal_assumido"):
         # A navegação não recusa mais avançar na dúvida (decisão do dono,
         # 2026-07-30: *"temos os sensores para realizar estudos de risco e

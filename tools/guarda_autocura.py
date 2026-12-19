@@ -23,10 +23,13 @@ Instalar no Pi: ver deploy/systemd/ e a EDR-0039.
 from __future__ import annotations
 
 import json
+import logging
 import subprocess
 import sys
 import time
 from pathlib import Path
+
+logger = logging.getLogger("guarda_autocura")
 
 MAX_TENTATIVAS = 3
 #: Observacao sem confirmar ha mais que isto = algo travou: volta (s).
@@ -123,9 +126,16 @@ def vigiar(raiz: Path = RAIZ, dados: Path = DADOS, git=_git, reiniciar=None, ago
 
 def _reiniciar(servico: str) -> None:
     try:
-        subprocess.run(["systemctl", "--user", "--no-block", "restart", servico], timeout=10)
-    except Exception:  # noqa: BLE001 - sem systemd, quem reinicia e a pessoa
-        pass
+        resultado = subprocess.run(
+            ["systemctl", "--user", "--no-block", "restart", servico], timeout=10
+        )
+    except Exception as exc:  # noqa: BLE001 - sem systemd, quem reinicia e a pessoa
+        logger.warning("guarda: nao consegui pedir o restart de %s (%s) - reinicie a mao",
+                       servico, exc)
+        return
+    if resultado.returncode != 0:
+        logger.warning("guarda: systemctl saiu com codigo %s ao pedir o restart de %s",
+                       resultado.returncode, servico)
 
 
 #: As unidades do systemd do usuario (deploy/systemd/ e copiado para ca).

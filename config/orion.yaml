@@ -247,19 +247,13 @@ motion:
   # TRAVA DO LIDAR (EDR-0037): porteiro de todo comando de roda + STOP no meio
   # do movimento + watchdog. Numeros do dono, 01/11.
   trava_lidar:
-    # false desde 2026-11-14, DECISAO DO DONO ("tudo que for trava serve para
-    # impedir"; ver project_orion_sem_travas_risco): a trava so AVISA no log
-    # ("LiDAR avisa (sem bloquear)") - nao recusa comando, nao para no meio,
-    # watchdog desligado. Contexto: preso num vao de ~1 m, ela recusava todo
-    # giro (canto a 37,5 cm) e ele ficava parado. RISCO ACEITO: foi esta trava
-    # que parou as batidas de 01/11 (EDR-0037). Ficam: velocidade 30%, o freio
-    # proprio do FOLLOW e o homem-morto do firmware. Voltar = true.
-    bloquear: false
+    # TRAVA SAIU (passo 4, contrato v2, 12/12/2026): o LiDAR nao recusa nem para
+    # mais nada. Mede e informa; quem decide o movimento e a IA, com a camera.
+    # Ficam: velocidade 30%, o freio proprio do FOLLOW e o homem-morto do firmware.
+    # Historico: a trava parou as batidas de 01/11 (EDR-0037); 14/11 virou so aviso;
+    # 12/12 saiu. As chaves abaixo sao lidas pelo desvio de obstaculo.
     distancia_cm: 23        # do centro do LiDAR: ponta do corpo (8 + 15: dono 22/11 18:46, +10 cm de afastamento)
-    piso_manual_cm: 23      # modo manual: o mesmo limite (8 + 15: dono 22/11 18:46, +10 cm de afastamento)
     meia_largura_cm: 24.5   # corredor: meia-largura do corpo (19,5) + margem 5 - passa em ~49 cm (dono 22/11)
-    raio_giro_cm: 37.5      # varredura do canto traseiro em volta do eixo dianteiro (dono, 10/11)
-    idade_max_s: 0.6        # LiDAR publica a cada 0,2 s: 3 varreduras perdidas = STOP
   acceleration_percent: 40
   # PULSOS DE ENCODER POR METRO desde 2026-10-31 (o nome ficou de quando eram
   # passos de motor de passo). Derivado, nao digitado:
@@ -281,7 +275,7 @@ motion:
     amostras: 12
     inversoes: 2                 # idas e voltas na janela para deixar de confiar
   autocalibrate_on_first_boot: true
-  min_front_distance_cm: 23      # parada reativa (Camada 1): ponta do corpo (8 + 15: dono 22/11 18:46, +10 cm de afastamento)
+  min_front_distance_cm: 23      # parada reativa (Camada 1); dono 13/12: voltou para 23 cm (funcionou ontem): ponta do corpo (8 + 15: dono 22/11 18:46, +10 cm de afastamento)
   min_rear_distance_cm: 27       # traseira do corpo (22) + margem 5 - dono 22/11
   mission_timeout_s: 30
   wheel_base_m: 0.27             # bitola EFETIVA, medida girando com a bussola

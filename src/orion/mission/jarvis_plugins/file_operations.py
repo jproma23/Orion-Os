@@ -14,17 +14,13 @@ Capacidades:
 """
 from __future__ import annotations
 
-import asyncio
-import fnmatch
 import logging
 import os
 import re
 import shutil
-import stat
 from pathlib import Path
-from typing import Any
 
-from .base import BasePlugin, PluginParameter, PluginResult, register_plugin, sanitize_path, truncate_output, run_subprocess
+from .base import BasePlugin, PluginParameter, PluginResult, register_plugin, sanitize_path, truncate_output
 
 logger = logging.getLogger("orion.mission.jarvis_plugins.file_operations")
 

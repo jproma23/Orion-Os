@@ -11,6 +11,7 @@ timeout nesse caso e uma tela parada sem explicacao nenhuma.
 import asyncio
 
 import pytest
+from orion.communication.service import ErroComunicacao
 
 from conftest import FakeTransporte
 from orion.communication.service import ComunicacaoService
@@ -173,7 +174,7 @@ async def test_outro_comando_nao_e_respondido_por_esta_ponte():
 
     PonteConversa(AtendenteFalso(), servico_notebook).registrar(bus_notebook)
 
-    with pytest.raises(Exception):
+    with pytest.raises(ErroComunicacao):
         await servico_pi.request(
             "mission_core", {"comando": "mission.decidir", "estado": {}}, timeout_s=0.3
         )

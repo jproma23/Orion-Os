@@ -17,7 +17,6 @@ que aconteceu.
 import asyncio
 import sys
 
-import pytest
 import serial
 
 sys.path.insert(0, "/home/jproma23/orion-os")
@@ -372,3 +371,24 @@ def test_sem_nenhum_setor_medido_nao_publica():
 
     assert manager._montar_scan() is None
     assert [d for t, d in bus.eventos if t == "lidar.scan"] == []
+
+
+class PortaQueNaoFecha:
+    """Porta que levanta erro no close(), como uma serial que ja caiu."""
+
+    def close(self):
+        raise OSError("porta ja caiu")
+
+
+def test_fechar_porta_que_falha_deixa_rastro_no_log(caplog):
+    # ANTES DA CORRECAO: `except Exception: pass` engolia o erro do close(),
+    # e nada ia para o log.
+    caplog.set_level(30)
+    bus = EventBusFake()
+    manager = gerenciador.LidarManager(bus, config_lidar())
+    manager._porta = PortaQueNaoFecha()
+
+    manager._fechar_porta()
+
+    assert manager._porta is None
+    assert any("erro ao fechar a porta" in r.getMessage() for r in caplog.records)

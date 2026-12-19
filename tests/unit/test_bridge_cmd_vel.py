@@ -3,6 +3,9 @@
 O achado de 09/11: a ponte pegava o volante UMA vez na vida; depois de um
 AUTONOMO todo cmd_vel era recusado (409) em silencio e o Nav2 achava que
 dirigia. Consertado em 10/11 (episodios), mas a ponte nao tinha teste nenhum.
+
+N2-1 (13/12/2026): quando a webui fica fora do ar, a ponte gravava um aviso
+a cada ciclo (10 por segundo). Agora avisa a queda uma vez e a volta uma vez.
 """
 import sys
 import types
@@ -10,11 +13,23 @@ import types
 import pytest
 
 
+class _Log:
+    def __init__(self) -> None:
+        self.avisos: list[str] = []
+
+    def info(self, *_):
+        pass
+
+    def warning(self, m):
+        self.avisos.append(m)
+
+    def error(self, *_):
+        pass
+
+
 class _Node:
     def __init__(self, nome):
-        self._log = types.SimpleNamespace(
-            info=lambda *_: None, warning=lambda *_: None, error=lambda *_: None
-        )
+        self._log = _Log()
 
     def create_subscription(self, *a, **k):
         return None
@@ -54,6 +69,7 @@ def ponte(monkeypatch):
         chamadas.append(caminho)
         return respostas.get(caminho, (200, {"ok": True}))
 
+    post_real = modulo._post
     monkeypatch.setattr(modulo, "_post", post)
     relogio = {"t": 100.0}
     monkeypatch.setattr(modulo.time, "monotonic", lambda: relogio["t"])
@@ -73,7 +89,14 @@ def ponte(monkeypatch):
         no._ciclo()
 
     return types.SimpleNamespace(
-        no=no, chamadas=chamadas, respostas=respostas, chega=chega, pausa=pausa
+        no=no,
+        chamadas=chamadas,
+        respostas=respostas,
+        chega=chega,
+        pausa=pausa,
+        avisos=no.get_logger().avisos,
+        modulo=modulo,
+        post_real=post_real,
     )
 
 
@@ -104,3 +127,24 @@ def test_goal_novo_depois_do_409_pede_o_volante_de_novo(ponte):
     ponte.chega(0.1)  # goal novo
     assert ponte.chamadas.count("/controle") == 2
     assert ponte.chamadas[-1] == "/velocidade"
+
+
+def test_webui_fora_avisa_uma_vez_so(ponte):
+    # ANTES DA CORRECAO (N2-1): cada ciclo gravava "nao consegui entregar".
+    ponte.respostas["/controle"] = (None, None)
+    ponte.respostas["/velocidade"] = (None, None)
+    for _ in range(50):
+        ponte.chega(0.1)
+    assert len(ponte.avisos) == 1
+
+
+def test_post_sem_rede_imprime_uma_vez_so(ponte, monkeypatch, capsys):
+    # ANTES DA CORRECAO (N2-1): cada tentativa imprimia uma linha de erro.
+    def fora(*args, **kwargs):
+        raise OSError("Connection refused")
+
+    monkeypatch.setattr(ponte.modulo.urllib.request, "urlopen", fora)
+    for _ in range(50):
+        ponte.post_real("/velocidade", {"v_m_s": 0.0, "w_rad_s": 0.0})
+    linhas = capsys.readouterr().out.splitlines()
+    assert len(linhas) == 1

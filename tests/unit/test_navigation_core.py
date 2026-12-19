@@ -1383,3 +1383,36 @@ async def test_follow_levanta_a_cabeca_sem_tirar_o_pan_da_pessoa(cenario):
     assert da_navegacao, "o follow tem que levantar a cabeca"
     assert da_navegacao[-1]["pan"] == pytest.approx(30.0)
     assert da_navegacao[-1]["tilt"] == pytest.approx(nc_.FOLLOW_TILT_GRAUS)
+
+
+@pytest.mark.asyncio
+async def test_follow_desistido_nao_vira_funcionou(cenario):
+    """Desistir do "me siga" e FALHA, mesmo que a pessoa tenha sido vista uma vez.
+
+    Caso real (2026-12-12): o Pi registrou "perdi a pessoa ha 10 s - parando"
+    as 21:29:40 e o Notebook gravou "experiencia gravada: seguir_pessoa -
+    funcionou" as 21:29:41. O resumo marcava `funcionou` porque a pessoa
+    tinha sido achada antes e as perdas nao passaram das decisoes boas. Mas
+    o evento de perda e o fim do pedido: o desfecho dele e falha. A regra de
+    `funcionou` continua valendo para a escolha da IA (ver o teste acima).
+    """
+    await cenario.nav.iniciar_follow()
+    r = cenario.nav._resumo_follow
+    r["achou_em"] = 2.0
+    r["perdas"] = 1
+    r["decisoes"] = [("procurar_esquerda", "foi para a esquerda", True)]
+    await cenario.nav._perdi_o_alvo_follow()
+    await cenario.bus.aguardar_fila_vazia()
+    evento = next(e for e in cenario.eventos if e.topico == "navigation.target_lost")
+    assert evento.dados["funcionou"] is False
+
+
+@pytest.mark.asyncio
+async def test_follow_falha_ao_mandar_o_giro_deixa_rastro_no_log(cenario, caplog):
+    # ANTES DA CORRECAO: o `except ErroComunicacao: pass` do follow engolia a
+    # falha do comando de giro. O robo seguia com o ultimo comando e ninguem
+    # ficava sabendo, nem no log.
+    caplog.set_level(30)
+    await cenario.parar_auto_ack()  # link com o Arduino caido
+    await _follow_com_pessoa(cenario, (280, 100, 360, 400), distancia_cm=60.0)
+    assert any("nao chegou" in r.getMessage().lower() for r in caplog.records)

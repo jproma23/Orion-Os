@@ -24,6 +24,10 @@ SEM_LEITOR_CONHECIDAS = {
     "communication.raspberry.maintenance_usb",
     # medidas do corpo guardadas como registro (test_medidas_corpo prende
     # roda_diametro_m ao firmware)
+    # medidas que so a trava lia; sem leitor desde 12/12 (passo 4). Ficam como
+    # registro: test_medidas_corpo prende lidar_ate_eixo_motriz_m
+    "chassi.lidar_ate_eixo_motriz_m",
+    "chassi.raio_seguranca_m",
     "chassi.altura_m",
     "chassi.roda_diametro_m",
     "chassi.roda_apoio_distancia_m",

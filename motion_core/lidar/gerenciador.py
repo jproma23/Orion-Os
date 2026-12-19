@@ -239,8 +239,8 @@ class LidarManager:
         if self._porta is not None:
             try:
                 self._porta.close()
-            except Exception:
-                pass
+            except Exception as exc:  # noqa: BLE001 - fechar nao pode derrubar o loop
+                logger.warning("LiDAR: erro ao fechar a porta (%s) - seguindo mesmo assim", exc)
             self._porta = None
             if self._conectado_reportado:
                 logger.warning("LiDAR %s desconectado", self._nome_driver)

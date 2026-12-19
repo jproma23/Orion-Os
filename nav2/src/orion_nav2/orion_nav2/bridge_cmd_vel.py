@@ -56,6 +56,11 @@ ZONA_MORTA_LINEAR_M_S = 0.005
 ZONA_MORTA_ANGULAR_RAD_S = 0.02
 
 
+#: Estado da webui: avisa a QUEDA e a VOLTA, nao cada tentativa (N2-1: a
+#: ponte tentava a 10 Hz e imprimia uma linha de erro a cada tentativa).
+_REDE = {"caida": False}
+
+
 def _post(
     caminho: str, payload: dict, base: str = URL
 ) -> tuple[int | None, dict | None]:
@@ -72,6 +77,9 @@ def _post(
     )
     try:
         with urllib.request.urlopen(req, timeout=0.5) as resp:
+            if _REDE["caida"]:
+                _REDE["caida"] = False
+                print("[orion_cmd_vel] webui voltou a responder")
             return resp.status, json.loads(resp.read())
     except urllib.error.HTTPError as exc:
         try:
@@ -81,7 +89,9 @@ def _post(
         print(f"[orion_cmd_vel] POST {caminho} -> HTTP {exc.code}: {corpo}")
         return exc.code, corpo
     except Exception as exc:  # rede/JSON: não derruba o nó
-        print(f"[orion_cmd_vel] POST {caminho} falhou: {exc}")
+        if not _REDE["caida"]:
+            _REDE["caida"] = True
+            print(f"[orion_cmd_vel] webui fora do ar: POST {caminho}: {exc} (repete so ao voltar)")
         return None, None
 
 
@@ -94,6 +104,8 @@ class PonteCmdVel(Node):
         self._ultima_chegada = 0.0
         self._andando = False
         self._volante_entregue = False
+        #: True depois de uma falha avisada: so avisa de novo ao voltar a dar certo.
+        self._avisou_falha = False
         #: True depois de um 409/423: o episodio acabou por escolha de gente;
         #: nada de POST ate o cmd_vel parar (pausa > TIMEOUT_S).
         self._esperar_novo_episodio = False
@@ -108,8 +120,10 @@ class PonteCmdVel(Node):
             _, resposta = _post("/controle", {"modo": "manual"})
             self._volante_entregue = bool(resposta and resposta.get("ok"))
             if self._volante_entregue:
+                self._avisou_falha = False
                 self.get_logger().info("volante entregue ao modo MANUAL para o Nav2")
-            else:
+            elif not self._avisou_falha:
+                self._avisou_falha = True
                 self.get_logger().warning(f"não consegui entregar o volante: {resposta}")
         return self._volante_entregue
 
@@ -154,9 +168,11 @@ class PonteCmdVel(Node):
         status, resposta = _post("/velocidade", {"v_m_s": v, "w_rad_s": w})
         if resposta and resposta.get("ok"):
             self._andando = True
+            self._avisou_falha = False
         elif status in (409, 423):
             self._encerrar_episodio(status)
-        else:
+        elif not self._avisou_falha:  # uma vez por falha, nao a cada ciclo (10 Hz)
+            self._avisou_falha = True
             self.get_logger().warning(f"velocidade recusada: {resposta}")
 
 

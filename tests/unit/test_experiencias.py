@@ -20,8 +20,6 @@ import pytest
 
 from motion_core.memory.experiencias import (
     CATEGORIA,
-    FAMILIA_FOLLOW,
-    FAMILIA_OBSTACULO,
     JANELA_SILENCIO_S,
     RESULTADO_FALHOU,
     RESULTADO_FUNCIONOU,

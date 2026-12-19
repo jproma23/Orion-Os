@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import math
 import signal
 import time
 from pathlib import Path
@@ -483,57 +482,20 @@ async def principal() -> None:
     config_motion = config.secao("motion")
     config_navigation = config.secao("navigation")
     navigation = NavigationCore(event_bus, comm, config_motion, config_navigation)
-    # TRAVA DO LIDAR (2026-11-01): porteiro do enlace com as rodas. Todo
-    # comando que anda - do Notebook, da webui, do maestro ou do Nav2 - so
-    # chega ao ESP32 se o corredor a frente (ou atras) estiver livre. Ver
-    # motion_core/navigation/trava_lidar.py.
-    conf_trava = config_motion.get("trava_lidar", {})
-    chassi = config.secao("chassi") or {}
-    raio_seguranca_m = float(chassi.get("raio_seguranca_m", 0.25))
-    piso_manual_cm = float(conf_trava.get("piso_manual_cm", raio_seguranca_m * 100.0))
-    eixo_lidar_cm = 100.0 * float(chassi.get("lidar_ate_eixo_motriz_m", 0.10))
-    corpo_frente_cm = 100.0 * float(chassi.get("lidar_recuo_m", 0.08))
-    corpo_tras_cm = 100.0 * max(0.0, float(chassi.get("profundidade_m", 0.30)) - float(chassi.get("lidar_recuo_m", 0.08)))
-    meia_largura_corpo_cm = 100.0 * float(chassi.get("largura_m", 0.39)) / 2.0
-    canto_traseiro_eixo_cm = math.hypot(eixo_lidar_cm + corpo_tras_cm, meia_largura_corpo_cm)
-    raio_giro_cm = float(conf_trava.get("raio_giro_cm", canto_traseiro_eixo_cm))
-
-    # EDR-0037 (01/11 tarde) + Auditoria 10/11: BLOQUEIA por padrao.
-    # 50 cm frente/tras no autonomo, piso de 25 cm no manual (raio_seguranca_m),
-    # protecao de giro no lugar com raio em volta do eixo dianteiro (37.5 cm).
-    trava_lidar = TravaLidar(
-        event_bus,
-        distancia_cm=float(conf_trava.get("distancia_cm", 50.0)),
-        meia_largura_cm=float(conf_trava.get("meia_largura_cm", 25.0)),
-        idade_max_s=float(conf_trava.get("idade_max_s", 0.6)),
-        bloquear=bool(conf_trava.get("bloquear", True)),
-        piso_manual_cm=piso_manual_cm,
-        corpo_frente_cm=corpo_frente_cm,
-        corpo_tras_cm=corpo_tras_cm,
-        meia_largura_corpo_cm=meia_largura_corpo_cm,
-        eixo_dist_cm=eixo_lidar_cm,
-        raio_giro_cm=raio_giro_cm,
-        cegas_para_parar=int(conf_trava.get("cegas_para_parar", 2)),
-    )
-
-    async def _parar_rodas() -> None:
-        try:
-            await comm.send("hardware_core", {"comando": "STOP"})
-        except ErroComunicacao:
-            logger.warning("trava do LiDAR: STOP nao chegou ao Hardware Core")
-
-    trava_lidar.ligar_parada(_parar_rodas)
-    # Watchdog: andando e o LiDAR calado alem de idade_max_s -> STOP.
-    tarefa_watchdog_trava = asyncio.create_task(trava_lidar.vigiar())
+    # TRAVA DO LIDAR (passo 4, contrato v2): saiu do caminho do movimento. O LiDAR
+    # so MEDE e informa; quem decide e a IA, com a camera. A classe fica como medidor
+    # do movimento em curso, que a varredura ao andar le.
+    trava_lidar = TravaLidar(event_bus)
     # MODO VARREDURA AO ANDAR (2026-11-14, pedido do dono): andando para a
     # frente, a cabeca olha o CHAO e varre - o LiDAR, a 45 cm, nao ve nada
     # baixo. Quem ve e decide e o Notebook (vision/obstaculo_chao.py).
     varredura = VarreduraAoAndar(event_bus, trava_lidar, navigation, comm)
     tarefa_varredura = asyncio.create_task(varredura.iniciar())
     def _portaria_do_corpo(payload: dict) -> str | None:
-        # Duas portarias, em ordem: a da cabeca (so o dono move) e a trava do
-        # LiDAR (andar sem medida da frente).
-        return dono_cabeca_mod.motivo_recusa(payload) or trava_lidar.motivo_recusa(payload)
+        # So a cabeca tem portaria (so o dono move). A trava saiu (passo 4): o
+        # LiDAR so registra o movimento em curso, para a varredura ao andar.
+        trava_lidar.observar_comando(payload)
+        return dono_cabeca_mod.motivo_recusa(payload)
 
     comm.definir_porteiro("hardware_core", _portaria_do_corpo)
     # STOP REPASSADO PARA A NAVEGACAO TAMBEM (2026-11-10, auditoria C1-02):
@@ -661,8 +623,13 @@ async def principal() -> None:
     # cria um sozinho para nao gravar em /mnt/ssd durante os testes.
     memoria_decisoes = MemoriaDeDecisoes()
 
-    # Distancias do retrato contadas da LATARIA, com as mesmas medidas da
-    # trava (auditoria C2-07).
+    # Distancias do retrato contadas da LATARIA, com as medidas do chassi
+    # (auditoria C2-07).
+    chassi = config.secao("chassi") or {}
+    corpo_frente_cm = 100.0 * float(chassi.get("lidar_recuo_m", 0.08))
+    corpo_tras_cm = 100.0 * max(0.0, float(chassi.get("profundidade_m", 0.30))
+                                - float(chassi.get("lidar_recuo_m", 0.08)))
+    meia_largura_corpo_cm = 100.0 * float(chassi.get("largura_m", 0.39)) / 2.0
     mundo = EstadoDoMundo(
         event_bus,
         corpo_frente_cm=corpo_frente_cm,
@@ -746,6 +713,7 @@ async def principal() -> None:
                 "objetos_vistos": r.objetos_vistos,
                 "livre_por_direcao": r.livre_por_direcao,
                 "desvio_frontal": r.desvio_frontal,
+                "ultima_recusa": r.ultima_recusa,
                 "bateria_nivel": r.bateria_nivel,
                 "estado_hardware": r.estado_hardware,
                 "telemetria_viva": r.telemetria_viva,
@@ -1398,7 +1366,6 @@ async def principal() -> None:
     logger.info("Motion Core: iniciando desligamento seguro")
     heartbeat.parar()
     tarefa_heartbeat.cancel()
-    tarefa_watchdog_trava.cancel()
     tarefa_varredura.cancel()
     tarefa_recentragem.cancel()
     if tarefa_ronda is not None:

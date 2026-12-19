@@ -22,7 +22,6 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import time
 
 from orion.kernel.config import ConfigurationManager
 from orion.kernel.event_bus import EventBus

@@ -10083,3 +10083,198 @@ Lição: depois de mexer no git do Pi, `sync` antes de deixar desligar. Ao ligar
 **Para voltar:** `rollback-antes-2026-12-12` nas duas máquinas. `orion-mission.service` no Pi deve continuar DESABILITADO (ver acima).
 
 **Depois do teste, com a IA explorando sozinha:** às 15:00:44 o firmware registrou "RODA TRAVADA (ESQUERDA) - encoder sem pulso por 1,5s mesmo com arranque" — o dono confirmou "ele bateu na parede". A proteção de roda travada cortou o movimento corretamente; o robô ficou seguro, `IDLE`, sem safe_mode. Achado bom no meio dos testes: um "ande 50cm" (depois de ver o dono na porta) mediu **48cm** (4% de erro) — o encoder funciona bem quando a segurança do LiDAR não trava o movimento antes. Reforça que o problema do teste de 60cm foi a trava de segurança, não o encoder/rodas em si.
+
+## 2026-12-13 — Explorar bateu no móvel; corpo parado até a correção
+
+**O que aconteceu (00:44 a 00:47):** corpo ligado às 00:44:08 com o pode do dono. O modo explorar (Motion Core, não o Nav2) andou sozinho: 21 passos, 451 cm, 4 trechos. Bateu num móvel. O dono viu que foi a primeira vez que ele entrou no quarto passando pela porta.
+
+**Causa (lida no código e no log; ainda não verificada no robô):**
+- `desvio_local.escolher_passo` gira quando a frente está sem medida (`frente curta (sem medida)` → GIRAR).
+- O giro não checa os lados: o comentário diz "Giro e ré seguem livres".
+- A roda esquerda travou 8 vezes (RODA TRAVADA, 00:44:59 a 00:46:07), quase todas logo depois de giro de −30 a −70 graus.
+- O laço do explorar (`navigation_core.py`, perto das linhas 2255 a 2310) não para depois de roda travada: manda o próximo passo. Já tinha aparecido em 12/12 às 15:00:44, com a IA explorando sozinha.
+
+**Sensores:** o LiDAR fica no alto (z = 0,45 m) e não vê o que é baixo. A checagem de chão é da câmera (VigiaChao, que roda no Notebook). Durante o explorar a cabeça olhou o chão (varredura ao andar ligada às 00:44:35, desligada às 00:47:44). O log do VigiaChao não foi lido: o Pi registrou que o Notebook ficou fora às 00:53:03 (ping sem resposta). O dono acha que a bateria acabou; em 12/12 a bateria também caiu no meio do deploy.
+
+**Nav2/ROS (conferido das 00:47 às 00:52, só leitura):**
+- Container `nav2-nav2-1` no ar, com rede do host e 7 nós lifecycle ativos.
+- Cadeia de TF map → odom → base_link → laser presente.
+- /odom 9,99 Hz; /scan 4,97 Hz; /map a cada 5 s.
+- /cmd_vel sem velocidade; nenhuma meta ativa (2 metas de 22:00, status 4).
+- Odometria com `origem=encoder` e `medida=True`.
+- Política de reinício `no`: não sobe sozinho depois de reboot.
+- O bridge de scan/odom avisa "sem /estado" a cada poll: 10 por segundo com o corpo desligado (109 mil linhas em 14 min).
+- O bridge trata "sem eco" como livre (inf). É o mesmo buraco do LiDAR; não tem efeito enquanto não houver meta.
+
+**Feito hoje com pode:** corpo ligado às 00:44:08; corpo parado às 00:59:26 (inactive, reinícios 0, encerramento limpo). Nenhum código foi alterado e nada foi commitado.
+
+**Pacote 1 (aprovado às 00:50, NÃO aplicado):** Nav2 sobe sozinho (`docker update --restart unless-stopped nav2-nav2-1` e `restart: "no"` → `unless-stopped` em `nav2/docker-compose.yml`, linha 18) e o aviso do bridge sai só na queda e na volta. Vai junto com o próximo restart do Nav2.
+
+**Pacote 2 (correção do explorar; aprovado só para parar o corpo até testar a correção; código e testes NÃO escritos):**
+1. `escolher_passo`: frente sem medida vira BLOQUEADO, não gira.
+2. Giro só com lados e traseira medidos a 40 cm ou mais e sem sem-eco (`espaco_para_girar`); o ajuste de rumo segue a mesma regra.
+3. Roda travada no passo: para o trecho e devolve a decisão à IA (contador de travadas, não o flag).
+
+**Ideia do dono (1 frame a cada 4 s andando):** o detector de chão é local e roda em todo quadro, sem IA. A IA só é chamada quando acha obstáculo perto e confirmado, com intervalo de 8 s (`obstaculo_chao.py`, INTERVALO_ENTRE_PERGUNTAS_S, cópia local do Notebook). Chamar a IA a cada 4 s estouraria a cota de 500 por dia em cerca de 33 min. Por isso a checagem continua local.
+
+**Pendências para amanhã:**
+1. Ligar o Notebook na tomada: cérebro, IA, voz e checagem de chão estão fora.
+2. Escrever os testes que falham (`tests/unit/test_explorar_nao_bate.py`) e depois a correção.
+3. Testar no robô com móvel de frente e de lado, com o dono presente. Só então religar o corpo, com pode.
+4. Pacote 1 junto com o deploy da correção (um restart do Nav2 só).
+5. Decidir se o "sem eco = livre" do bridge do Nav2 entra antes de qualquer meta.
+
+**Validação:** NÃO VERIFICADO. Nenhum teste novo escrito; nada aprovado pelo dono.
+
+**Para voltar:** o corpo está parado; religar só com `systemctl --user start orion-motion` e pode.
+
+**Requisito novo do dono (13/12, depois do registro acima):** quando o obstáculo aparece tarde (perto demais para parar só freando), o robô não deve parar parado nem girar parado. Deve procurar uma saída enquanto anda devagar, com LiDAR e câmera ativos, e parar só se o caminho fechar. Entra na correção de amanhã (pacote 2). Velocidade e raio da curva: a definir com o dono, no robô. Nenhum código foi escrito por causa dele ainda.
+
+**Princípio do dono (13/12, em seguida):** andar como gente. Movimento contínuo, com curva suave, olhando à frente e aos lados enquanto anda. O explorar atual faz o contrário: para, gira no lugar, anda 10 a 30 cm e para de novo. Isso muda o pacote 2: deixa de ser só não girar às cegas e vira andar em curva contínua com varredura. O corpo já aceita velocidade contínua (CMD_VEL, via /velocidade, usada pela ponte do Nav2); isso ainda precisa ser checado. Velocidade e raio: a definir no robô. Nada implementado ainda.
+
+**Olhar antes do primeiro passo (13/12, às 01:05, só leitura):** o firmware aceita velocidade contínua (v e w, CMD_VEL) e para sozinho em 500 ms sem comando (`motor_manager.h`, CMD_VEL_TIMEOUT_MS). É o mesmo caminho que o Nav2 usa (POST /velocidade). O explorar não usa isso: anda com MOVE_DISTANCE e TURN. Já existe checagem de LiDAR velho (IDADE_MAX_LIDAR_PARA_VARREDURA_S): não anda às cegas quando a leitura está atrasada. Notebook sem resposta às 01:04.
+
+**Primeiro passo proposto (aguarda aceite do dono):** (1) testes que falham para as três regras (frente sem leitura não gira; giro só com lados livres a 40 cm; roda travada para o trecho); (2) correção do explorar com essas regras; (3) só depois, desenhar a curva contínua com /velocidade, para aprovação. Nada implementado ainda.
+
+**Achados do agente da fase 2 (relatório até 00:18 de 13/12):**
+1. Me siga: a pessoa ficou a 17 a 38 cm, perto demais para a câmera enquadrar; o robô ficou preso por obstáculo a 13 cm, sem recuo nem desvio. Corrigido o registro: a desistência do follow era gravada como "funcionou" e agora sai como falha (`_perdi_o_alvo_follow`, navigation_core.py; teste `test_follow_desistido_nao_vira_funcionou` falhou antes e passa depois; módulo com 77 passed). Não validado no robô. A perseguição com recuo e desvio não foi feita: decisão de projeto.
+2. Respostas lentas: 191 janelas de áudio processadas, 163 vazias (85%). Em 123 delas o detector de fala do Whisper descartou a janela (64%). Não achei defeito de software comprovado; falta gravar os dois microfones crus.
+3. Avatar: 3.574 linhas de "Falha ao propagar" entre 23:51 e 00:03, com o Pi desligado (reenvio sem pausa). Não corrigido.
+4. Patrulha e companhia não andam: a ronda só move a cabeça (automática desligada desde 01/11); a companhia só segura a cabeça; PATROL existe, mas nada a chama.
+5. O robô ficou encostado por 66 min; a IA não tem ação para desbloquear.
+
+**Correção de autoria:** o corpo parou às 23:49 por mim (andou sem ordem). O avatar parou e reiniciou às 00:03 e 00:08 pela suíte do Notebook, rodada por mim, não por terceiro.
+
+**Pendência:** 9 arquivos do Pi aparecem alterados sem commit (provavelmente da limpeza de lint da fase 1, a confirmar com git diff antes de qualquer commit).
+
+## Pendências para a próxima sessão (13/12, 01:10)
+
+**Estado ao encerrar:** corpo parado desde 00:59:26 (religar só com pode). Nav2 no ar, com reinício `no`. Notebook fora da rede desde ~00:53 (bateria, a confirmar). Nada commitado. Nenhum código de correção escrito.
+
+**Robô (precisa de pode):**
+1. Pacote 1 (Nav2): aprovado às 00:50, NÃO aplicado. Reinício automático (`nav2/docker-compose.yml`, linha 18: `"no"` → `unless-stopped`, e `docker update`) e aviso do bridge só na queda (`bridge_scan_odom.py`). Testes antes.
+2. Pacote 2 (explorar): não girar com a frente sem medida; giro só com lados e traseira livres a 40 cm; roda travada para o trecho; andar em curva contínua com varredura (princípio do dono). Testes que falham antes; depois teste no robô com móvel de frente e de lado, com o dono presente. A trava do LiDAR foi removida por decisão do dono; sem ela, a proteção depende da câmera e do explorar corrigido.
+3. Tédio: dono decidiu 3 minutos (hoje 1200 s em `impulsos.py`, SEGUNDOS_ATE_TEDIO_MAXIMO). Só depois do pacote 2.
+4. Robô ativo (pedido do dono, 13/12): iniciativa e companhia (chegar perto de quem está por perto; hoje o AcompanharPessoa só segura a cabeça). Aprovado junto com consciência (EDR-0040), não começado.
+5. Me siga: correção do registro de desistência está no working tree do Pi (agente, 00:10 a 00:18), não implantada. Perseguição com recuo e desvio não feita. Teste com o dono a 1 m à frente.
+6. Desligar o explorar até a correção: proposto, não decidido.
+7. Ronda automática (`ronda_automatica_intervalo_s: 0`) e patrulha por voz (PATROL órfã): decisão do dono.
+8. Ideia de um frame a cada 4 s andando: custo analisado (IA só com obstáculo confirmado; cota 500 por dia). Decisão de design pendente.
+9. Nav2: "sem eco = livre" no bridge. Corrigir antes de qualquer meta.
+
+**Notebook (quando ligar na tomada):**
+10. Pacote da fala honesta: código e testes prontos; avatar reiniciado às 00:41. Falta a suíte completa (última: 2260 passed às 00:08, antes da mudança) e o aceite ao vivo (dono ainda não reportou a resposta).
+11. Respostas vazias (85% das janelas de áudio): gravar os dois microfones crus (precisa parar o avatar ~15 s, com autorização) e testar "Atom, que horas são?".
+12. Reenvio sem pausa no avatar (3.574 linhas entre 23:51 e 00:03, com o Pi desligado): não corrigido.
+
+**Pi (código sem commit):**
+13. 36 arquivos alterados e 4 novos. Conferir por etapa com git diff antes de qualquer commit. Suíte completa do Pi: última 2194 passed às 23:59 (antes das mudanças de hoje); rodar de novo com o corpo parado.
+14. Lint restante (F841 em mission_planner; plugins plugin_method e get_code_executor): decisão do dono.
+15. Textos da IA ("Mantendo a distância", "câmera fingindo", "relógio interno", "Se for pela hora", "Estou logo atrás", "Estou a postos"): só a regra de não afirmar ação entrou no prompt.
+
+**Segurança:**
+16. Webui sem senha: POST /desligar de outra máquina derruba o corpo (relato do agente e memória). Decidir como fechar.
+
+**Não verificado:**
+- Pedido antigo (antes da compactação): comparar com o código de quando a tela falava. Não confirmei se ficou resolvido.
+- Causa física das janelas vazias e causa do silêncio entre 23:51 e 00:03, além do reenvio.
+- Tédio disparar no boot: hipótese, não verificada.
+
+**Alerta de boot (verificado às 01:11 de 13/12):** `orion-motion` está inativo agora, mas habilitado no boot (`enabled`), com linger=yes. Se o Pi reiniciar, o corpo sobe sozinho com o explorar antigo, o que bate. Decisão pendente: desabilitar o auto-início do corpo até o pacote 2 (com pode do dono). Nav2 no ar com reinício `no`: se o Pi reiniciar, ele também não volta sozinho.
+
+**Encerramento da sessão (13/12, 01:11):** corpo parado desde 00:59:26; Notebook fora da rede; nada commitado; journal e memória atualizados.
+
+**Auto-início do corpo desabilitado (13/12, ~01:12), a pedido do dono ("não deixa subir"):** `systemctl --user disable orion-motion`, sem stop e sem start. O corpo continua parado. Para voltar a subir no boot: `systemctl --user enable orion-motion`, com pode do dono.
+
+**Auto-início do corpo reativado (13/12, ~01:14), a pedido do dono ("pode deixar como estava"):** `systemctl --user enable orion-motion`, sem start. O corpo continua parado agora, mas sobe no próximo boot do Pi, com o explorar antigo (a correção ainda não existe).
+
+## Resumo para retomar (13/12, encerramento)
+
+**Decisões e pedidos do dono hoje:**
+- Corpo: ligado às 00:44 com pode e parado às 00:59 com pode, até a correção ser testada.
+- Auto-início do corpo: desabilitado às 01:12 ("não deixa subir") e reabilitado às 01:14 ("pode deixar como estava, quero que suba no boot"). Estado atual: habilitado e parado. Atenção: ao subir, roda o explorar antigo.
+- Tédio: 3 minutos (hoje 1200 s em `impulsos.py`). Só depois da correção do explorar.
+- Robô ativo (iniciativa e companhia): depois da correção do explorar.
+- Princípio: andar como gente (contínuo, curva suave, procura saída enquanto anda). "Olhar antes do primeiro passo": feito. Primeiro passo proposto: testes que falham para as três regras do explorar. Aguarda aceite.
+- Regra de resposta do dono: solução, não lista de problemas.
+- Ideia do frame a cada 4 s andando: analisada (detector local; IA só com obstáculo confirmado; cota 500 por dia). Decisão de design pendente.
+
+**Demora da resposta (NÃO resolvida):**
+- Medições antigas: fim da fala até o primeiro som com mediana de 3,8 s (mais 0,7 s de silêncio); p90 de 7,7 s. Em 12/12: 2,5 a 3,6 s, com um caso de 5,7 s. Transcrição sozinha: 1,2 a 1,8 s.
+- 85% das janelas de áudio saíram vazias (191 processadas, 163 vazias; em 123 delas o detector de fala do Whisper descartou a janela).
+- Limiar de volume 0,012, abaixo do ruído da sala (mediana 0,019): o fim da fala demora a ser detectado.
+- Meta do placar: primeira palavra em menos de 4 s com IA. Não cumprida.
+- Nada mudou na velocidade hoje. Medição nova impossível: Notebook fora.
+- Próximo passo: ligar o Notebook, medir 20 falas reais, atacar a transcrição e o limiar de volume.
+
+**Fala honesta (Notebook, pacote de hoje):**
+- Código: `acoes_faladas.py` (frases de intenção: "Vou te seguir", "Vou virar à esquerda"); `mission_planner.py` (movimento confirmado pelo corpo faz a IA parar de falar; sem corpo, diz que não consegue; "não entendi" não repete; comando de motor sai como intenção); `service.py` (`tem_rota`); `config/prompt_sistema.txt` (não afirmar ação em andamento); `ouvidos_esp32.py` (log do motivo do fim da gravação).
+- Testes: 217 passed no conjunto (planner, streaming, siga-me, contradição, coragem, parar). Os testes novos (`test_siga_sem_corpo`, `test_pacote_fala_honesta`) falhavam antes.
+- Avatar reiniciado às 00:41, com o pacote no ar.
+- NÃO verificado: suíte completa do Notebook depois dessa mudança; aceite ao vivo (o dono ainda não reportou a resposta do robô).
+
+**Limpeza de código (fase 1, aprovada):**
+- Lint: 41 correções automáticas. Suíte do Pi: 2194 passed, 2 skipped (23:59, antes das mudanças de hoje). Suíte do Notebook: 2260 passed (00:08).
+- 13 itens mortos removidos no Pi e 11 no Notebook.
+- Trava do LiDAR removida por decisão do dono (agora só observa). A batida mostrou o efeito: sem a trava, a proteção depende da câmera e do explorar corrigido.
+
+**Repo do Pi:** 36 arquivos alterados e 4 novos, sem commit. Conferir por etapa antes de qualquer commit.
+
+**Nav2/ROS (conferido das 00:47 às 00:52):** no ar, nós ativos, TF completa, odom a 9,99 Hz com origem encoder, scan a 4,97 Hz, /map a cada 5 s, sem velocidade, sem meta. Não testado andando. Pacote 1 (reinício e aviso) aprovado, não aplicado.
+
+A lista completa de pendências está na seção "Pendências para a próxima sessão (13/12, 01:10)".
+
+## 13/12 (manhã) — N2-1: ponte de meta do Nav2 e avisos repetidos — aceite técnico no robô (parcial)
+
+**Pedido do dono:** "pode começar o pacote N2-1 direto no robô" (antes da auditoria); "pode" para o aceite no robô (08:05).
+
+**Código (working tree do Pi, SEM commit):**
+- `nav2/src/orion_nav2/orion_nav2/bridge_goal.py`: número do goal pego na mesma trava que o invalida. Goal antigo que termina não apaga mais o identificador do goal novo. /cancelar durante o aceite cancela o goal ao ser aceito. Goal sem aceite no prazo (504) é invalidado e cancelado se for aceito depois.
+- `bridge_scan_odom.py`: aviso "sem /estado do Motion Core" uma vez na queda e uma na volta (antes: a cada 0,1 s).
+- `bridge_cmd_vel.py`: aviso de falha uma vez (antes: a cada ciclo) e erro de rede impresso uma vez na queda e uma na volta (antes: a cada tentativa).
+- Testes: `tests/unit/test_bridge_goal.py` (novo, 4 testes), `test_bridge_scan_odom.py` (+1), `test_bridge_cmd_vel.py` (+2).
+- Backup do WIP antes de tudo: Pi `wip-backup-2026-12-13` (fe5fbb0); Notebook `wip-backup-2026-12-13` (1a242c5).
+
+**Evidência:**
+- 07:44:41 suíte base (com os testes novos, sem correção): 5 falhas, 2196 passed, 2 skipped.
+- 07:56:41 pontes com o código original: 6 falhas, 18 passed.
+- 07:57:15 pontes com a correção: 24 passed; ruff sem erros nos 6 arquivos.
+- 07:57:23 a 08:04:08 suíte completa com a correção: 2202 passed, 2 skipped, 0 falhas (400 s).
+
+**Robô (08:07 a 08:12), volante em manual, corpo ligado pelo orion-motion (08:06:16):**
+- 08:07:12 meta de 25 cm: o Nav2 subiu ("pronto em 10 s", 08:07:23) e a meta voltou 503 às 08:07:24. Corpo não andou. **Problema aberto:** o gerente confere só a porta HTTP da ponte, não o bt_navigator.
+- 08:09:36 meta de 20 cm: corpo andou; cancelado pela ponte às 08:09:44; parou em cerca de 2 s.
+- 08:10:23 meta A (20 cm); 08:10:31 meta B (40 cm) substituiu A (A terminou "falhou"); 08:10:34 B cancelada pela ponte; corpo parou em cerca de 1 s.
+- 08:12:23 corpo parado (desligamento limpo). Nav2 segue no ar; desliga sozinho após 10 min sem uso.
+
+**NÃO VERIFICADO:**
+- O log do bridge não pôde ser lido: `docker logs nav2-nav2-1` falha ("invalid character '\x00'"). Por isso o status exato da meta cancelada não foi confirmado; a evidência é a parada do corpo e o resultado "falhou".
+- Corrida entre dois POST /goal simultâneos: corrigida, sem teste no robô.
+- Efeito do aviso único "sem /estado" com o corpo parado: não medido (log do container ilegível).
+
+**Observações fora do N2-1:**
+- Orientação estimada mudou 73° (255° para 328°) em cerca de 16 cm andados (08:10). Suspeita: odometria ou bússola. Software primeiro.
+- Notebook: "Falha ao propagar evento" com o corpo parado: 46 em 2 min (08:12). Problema F-3, aberto.
+
+**Aceite do dono:** PENDENTE. Os testes acima foram feitos com a autorização dele. "Aprovado" só com a palavra dele.
+
+**Volta:** `git checkout --` em `bridge_goal.py`, `bridge_scan_odom.py` e `bridge_cmd_vel.py` (volta ao commit d71d5c8); `test_bridge_scan_odom.py` e `test_bridge_cmd_vel.py` pelo git; `test_bridge_goal.py` (novo) só com autorização. Backup: branch `wip-backup-2026-12-13`.
+
+**Próximos:**
+1. Prontidão do Nav2 (503): novo pacote N2-2.
+2. Restart `"no"` x `"unless-stopped"`: decisão do dono (recomendação: manter `"no"`).
+3. "Sem eco = livre" no costmap: decisão do dono.
+4. Commit do N2-1 só depois do aceite do dono.
+5. Mapa para a IA (M1) e ir a um lugar pelo nome (M3).
+
+**Estado ao registrar (08:12):** corpo parado (inactive, enabled no boot); Notebook com avatar, voz e IA ativos; Nav2 no ar.
+
+## 13/12 (manha) — Nav2 fechado: N2-1, N2-2 e N2-3
+
+- **Aceite do dono:** "vamos fechar nav2". Li como aceite do N2-1 e do N2-3.
+- **N2-1** (ponte de goal, avisos repetidos): commit `62d5277` no branch `n2-1-ponte-goal`, a partir de `d71d5c8`. Sao os 6 arquivos testados. No diretorio principal o WIP continua sem commit.
+- **N2-2** (motivo do 503 no log e no resultado): commit `7cb81cb` no branch `n2-2-diagnostico`. **Nao implantado** no diretorio principal.
+- **N2-3** (prontidao: pronto so com o bt_navigator ativo): commit `378fdb8` no branch `n2-3-prontidao`. Implantado no diretorio principal, com os arquivos iguais ao commit.
+- **Robo, arranque a frio (08:30-08:31):** 3 de 3 primeiras metas completadas. Antes, 2 de 2 falharam com 503 (07:07 e 08:21).
+- **Abertos no Nav2 (decisao do dono):** "sem eco = livre" no costmap. Restart do container: mantido "no", que e o desenho do GerenteNav2.
+- **Estado ao fechar (08:33):** corpo parado (habilitado no boot), Nav2 no ar.

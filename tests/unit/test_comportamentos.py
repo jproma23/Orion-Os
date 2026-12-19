@@ -28,7 +28,12 @@ def _vigilancia(bus, **kwargs):
     """VigilanciaObstaculo lendo uma frente falsa, que `_obstaculo` muda."""
     frente = _FRENTE_POR_BUS[id(bus)] = {"cm": None}
     return VigilanciaObstaculo(
-        bus, ler_retrato=lambda: SimpleNamespace(obstaculo_frente_cm=frente["cm"]), **kwargs
+        bus,
+        # Aviso de obstaculo so com o robo andando (decisao do dono, 13/12/2026).
+        ler_retrato=lambda: SimpleNamespace(
+            obstaculo_frente_cm=frente["cm"], estado_hardware="EXECUTING_MISSION"
+        ),
+        **kwargs
     )
 
 
@@ -1549,6 +1554,10 @@ async def test_vigilancia_com_o_estado_do_mundo_de_verdade():
     mundo_ref = {}
     vigilancia = VigilanciaObstaculo(bus, ler_retrato=lambda: mundo_ref["m"].retrato())
     mundo_ref["m"] = EstadoDoMundo(bus)
+    # Aviso de obstaculo so com o robo andando (decisao do dono, 13/12/2026):
+    # o corpo informa o estado pelo mesmo caminho real (motion.status).
+    await bus.publish("motion.status", {"estado": "EXECUTING_MISSION"})
+    await bus.aguardar_fila_vazia()
 
     def _frente(cm):
         return {

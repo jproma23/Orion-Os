@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import asyncio
 import logging
-from typing import Any
 
 from .base import BasePlugin, PluginParameter, PluginResult, register_plugin, run_subprocess
 
@@ -50,7 +48,7 @@ class ScreenAwarenessPlugin(BasePlugin):
 
     async def _action_screenshot(self, region: dict = None, display: str = ":0", **_) -> PluginResult:
         try:
-            import subprocess, tempfile
+            import tempfile
             with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tmp:
                 out_path = tmp.name
             cmd = ["import", "-window", "root", out_path] if not region else ["import", "-crop", f"{region.get('width')}x{region.get('height')}+{region.get('x')}+{region.get('y')}", out_path]
@@ -65,7 +63,6 @@ class ScreenAwarenessPlugin(BasePlugin):
         try:
             if not image_path:
                 return PluginResult.fail("image_path obrigatorio")
-            import subprocess
             cmd = ["tesseract", image_path, "stdout", "-l", "por+eng"]
             code, stdout, stderr = await run_subprocess(cmd, timeout=30)
             if code == 0:

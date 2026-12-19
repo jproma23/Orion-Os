@@ -60,11 +60,9 @@ def test_limites_saem_do_corpo_e_nao_de_numero_solto():
     assert mo["min_front_distance_cm"] == pytest.approx(frente)
     assert CONF["navigation"]["lidar_min_obstaculo_cm"] == pytest.approx(frente)
     assert mo["trava_lidar"]["distancia_cm"] == pytest.approx(frente)
-    assert mo["trava_lidar"]["piso_manual_cm"] == pytest.approx(frente)
     assert mo["min_rear_distance_cm"] == pytest.approx(tras)
     assert mo["trava_lidar"]["meia_largura_cm"] == pytest.approx(lado)
     assert CONF["chassi"]["lidar_ate_eixo_motriz_m"] == 0.10
-    assert CONF["motion"]["trava_lidar"]["raio_giro_cm"] == 37.5
 
 
 def test_limites_do_codigo_batem_com_o_corpo():

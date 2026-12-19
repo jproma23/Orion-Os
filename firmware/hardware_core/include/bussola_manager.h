@@ -37,6 +37,7 @@
 // caminho so, sem depender do regulador da plaquinha.
 #pragma once
 
+#include "calibracao_tempo.h"
 #include <Arduino.h>
 #include <EEPROM.h>
 #include <Wire.h>
@@ -177,6 +178,13 @@ class BussolaManager {
     if (!_conectado) return;
 
     unsigned long agora = millis();
+    // DECISAO (13/12/2026): o fim da calibracao vale pelo TEMPO, mesmo sem leitura nova.
+    // Antes, o tempo so era checado depois de uma leitura boa: se a leitura falhava,
+    // a calibracao nao fechava e o robo girava sem parar (46 s em 13/12).
+    if (_calibrando && calibracaoExpirou(agora, _inicioCalibracaoMs, DURACAO_CALIBRACAO_BUSSOLA_MS)) {
+      _fecharCalibracao();
+      return;
+    }
     if (agora - _ultimaLeituraMs < INTERVALO_LEITURA_BUSSOLA_MS) return;
     _ultimaLeituraMs = agora;
 

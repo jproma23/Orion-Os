@@ -289,6 +289,12 @@ def escolher_passo(
         andar = min(passo_max_cm, frente - limite_cm)
         return Passo(AVANCAR, round(andar, 1), frente, "frente com espaco")
 
+    if frente is None:
+        # Frente SEM MEDIDA: nao gira no escuro. Os lados podem estar livres e
+        # ainda assim haver um movel sem eco na frente (13/12, 00:44: bateu num
+        # movel depois de girar sem olhar). So gira com a frente medida.
+        return Passo(BLOQUEADO, None, None, "frente sem medida: parado, nao gira no escuro")
+
     passo_inteiro = limite_cm + passo_max_cm
 
     # PARA O MEIO DA PASSAGEM (2026-11-08, dono: "auto alinhamento"). Antes

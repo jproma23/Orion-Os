@@ -54,6 +54,12 @@ def _preparar(monkeypatch, gerente, *, rodando, pronto_apos):
     monkeypatch.setattr(gerente, "_docker", docker_falso)
     monkeypatch.setattr(modulo, "_sondar", sondar_falso)
     monkeypatch.setattr(modulo, "INTERVALO_SONDA_S", 0.001)
+
+    async def navegador_falso():
+        # bt_navigator ativo assim que o container roda (o teste antigo so via a porta)
+        return estado["rodando"]
+
+    monkeypatch.setattr(gerente, "_navegador_ativo", navegador_falso)
     return comandos, estado
 
 

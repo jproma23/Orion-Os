@@ -57,7 +57,7 @@ from orion.mission.extrator_fatos import ExtratorFatos
 from orion.mission.grounding import bloco_lembranca
 from orion.mission.memory_client import MemoryClient
 
-from orion.mission.jarvis_plugins import get_registry, execute_plugin
+from orion.mission.jarvis_plugins import get_registry
 logger = logging.getLogger("orion.mission.mission_planner")
 
 #: "mais", "de novo", "outra vez", "repete": continuar a ordem anterior.

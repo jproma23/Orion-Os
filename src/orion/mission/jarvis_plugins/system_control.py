@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import Any
 
 from .base import BasePlugin, PluginParameter, PluginResult, register_plugin, run_subprocess
 
@@ -70,13 +69,13 @@ class SystemControlPlugin(BasePlugin):
     async def _action_kill(self, pid: int = 0, name: str = "", signal: int = 15, **_) -> PluginResult:
         try:
             if pid:
-                cmd = ["kill", f"-{{signal}}", str(pid)]
+                cmd = ["kill", "-{signal}", str(pid)]
             elif name:
-                cmd = ["pkill", f"-{{signal}}", name]
+                cmd = ["pkill", "-{signal}", name]
             else:
                 return PluginResult.fail("Forneca pid ou name")
             code, stdout, stderr = await run_subprocess(cmd, timeout=5)
-            return PluginResult.ok(f"Sinal {{signal}} enviado", metadata={"code": code})
+            return PluginResult.ok("Sinal {signal} enviado", metadata={"code": code})
         except Exception as e:
             return PluginResult.fail(f"Erro no kill: {e}")
 
@@ -107,10 +106,10 @@ class SystemControlPlugin(BasePlugin):
 
     async def _action_apps(self, **_) -> PluginResult:
         try:
-            import glob, os
+            import glob
             desktop_files = []
-            for base in ["/usr/share/applications", "/var/lib/flatpak/exports/share/applications", f"{{os.path.expanduser('~')}}/.local/share/applications"]:
-                for f in glob.glob(f"{{base}}/*.desktop"):
+            for base in ["/usr/share/applications", "/var/lib/flatpak/exports/share/applications", "{os.path.expanduser('~')}/.local/share/applications"]:
+                for f in glob.glob("{base}/*.desktop"):
                     try:
                         with open(f) as fp:
                             content = fp.read()
@@ -138,7 +137,7 @@ class SystemControlPlugin(BasePlugin):
             else:
                 return PluginResult.fail("Forneca app (nome .desktop) ou command")
             proc = await asyncio.create_subprocess_exec(*cmd, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
-            return PluginResult.ok(f"Lancado: {{app or command}}")
+            return PluginResult.ok(f"Lancado: {app or command}")
         except Exception as e:
             return PluginResult.fail(f"Erro no launch: {e}")
 

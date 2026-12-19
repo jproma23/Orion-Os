@@ -59,13 +59,10 @@ brinquedo) ele nao ve, e esta trava tambem nao.
 """
 from __future__ import annotations
 
-import asyncio
 import logging
-import math
 import time
 from typing import Any
 
-from motion_core.navigation.desvio_local import FRACAO_CEGA_MAXIMA, fracao_sem_eco
 from orion.kernel.event_bus import EventBus, Evento
 
 logger = logging.getLogger("motion_core.navigation.trava_lidar")
@@ -74,9 +71,6 @@ FRENTE = "frente"
 TRAS = "tras"
 GIRO = "giro"
 
-#: Angulo (convencao do projeto: 0 esquerda, 90 frente, 180 direita, 270 tras) para
-#: onde aponta cada sentido de movimento.
-ANGULO_DO_SENTIDO = {FRENTE: 90.0, TRAS: 270.0}
 
 #: Abaixo disto a velocidade linear do CMD_VEL conta como parado (giro puro).
 VELOCIDADE_PARADO_M_S = 0.01
@@ -86,8 +80,6 @@ COMANDOS_DE_GIRO = frozenset({"TURN_LEFT", "TURN_RIGHT"})
 #: Telemetria "parado" so encerra o movimento depois deste tempo do comando -
 #: logo apos o envio o corpo ainda nao comecou a andar.
 TELEMETRIA_PARADO_APOS_S = 1.0
-#: Intervalo do laco do watchdog.
-INTERVALO_WATCHDOG_S = 0.1
 
 #: FOLGA DE FRENTE: onde a MANOBRA começa (dono, 22/11: "frente e traseira 30
 #: cm", "tira tudo que for trava referente a andar", "o objetivo é medir e
@@ -138,7 +130,6 @@ class TravaLidar:
         meia_largura_cm: float = 25.0,
         idade_max_s: float = 0.6,
         relogio=time.monotonic,
-        bloquear: bool = True,
         piso_manual_cm: float = 25.0,
         corpo_frente_cm: float = 8.0,
         corpo_tras_cm: float = 22.0,
@@ -147,7 +138,6 @@ class TravaLidar:
         raio_giro_cm: float = 37.5,
         cegas_para_parar: int = 2,
     ) -> None:
-        self._bloquear = bloquear
         #: Do LiDAR ate a ponta do corpo em cada sentido: ponto com avanco
         #: menor que isto e o proprio robo (ou esta ao lado dele).
         self._corpo_cm = {FRENTE: corpo_frente_cm, TRAS: corpo_tras_cm}
@@ -170,52 +160,25 @@ class TravaLidar:
         #: Sentido do ultimo comando que anda/gira e passou. Serve para parar um
         #: movimento continuo quando o obstaculo aparece no meio dele.
         self._sentido_em_curso: str | None = None
-        #: Quem manda o STOP (injetado depois, porque o comm nasce antes).
-        self._parar = None
         event_bus.subscribe("lidar.scan", self._ao_receber_scan)
         event_bus.subscribe("lidar.error", self._ao_falhar)
         event_bus.subscribe("behavior.modo_controle", self._ao_mudar_modo)
         event_bus.subscribe("comm.mensagem.telemetry", self._ao_receber_telemetria)
 
-    def ligar_parada(self, parar) -> None:
-        """`parar`: coroutine sem argumentos que manda STOP ao Hardware Core."""
-        self._parar = parar
+    def observar_comando(self, payload: dict[str, Any]) -> None:
+        """Registra o movimento em curso. Nao recusa nada (passo 4, contrato v2).
 
-    # --- o porteiro -------------------------------------------------------
-
-    def motivo_recusa(self, payload: dict[str, Any]) -> str | None:
-        """None se o comando pode seguir; senao, o motivo da recusa.
-
-        Com `bloquear: false` (o padrão do robô desde 01/11) nunca recusa: só
-        avisa no log. Desde 22/11 também não encurta mais o passo (folga).
+        Antes a trava recusava ou parava o movimento; agora so guarda o que o robo
+        esta fazendo, para a varredura ao andar saber quando olhar o chao.
         """
-        comando = payload.get("comando")
         sentido = sentido_do_comando(payload)
         if sentido is None:
-            if comando in ("STOP", "CMD_VEL"):
+            if payload.get("comando") in ("STOP", "CMD_VEL"):
                 # STOP ou CMD_VEL parado (v=0, w=0): o movimento acabou.
                 self._sentido_em_curso = None
             return None
-        if sentido == FRENTE and not self._bloquear:
-            # MEDE, NÃO RECUSA (dono, 22/11: "tira tudo que for trava
-            # referente a andar"; "o objetivo é medir e usar as manobras").
-            # Até aqui a folga recusava ou encurtava o passo antes de sair - o
-            # "medo" do robô. Agora só fica no log; quem reage ao obstáculo é
-            # a parada a FOLGA_FRENTE_CM em movimento (abaixo), que entrega a
-            # vez à manobra.
-            folga = self._folga_de_frente_cm()
-            if folga is not None and folga <= FOLGA_FRENTE_CM:
-                logger.info("folga de frente: obstaculo a %.0f cm, %s segue (sem recusa)", folga, comando)
-        motivo = self._bloqueio(sentido)
-        if motivo is None:
-            self._marcar_em_curso(sentido)
-            return None
-        if not self._bloquear:
-            logger.warning("LiDAR avisa (sem bloquear) em %s: %s", comando, motivo)
-            self._marcar_em_curso(sentido)
-            return None
-        logger.warning("trava do LiDAR recusou %s: %s", comando, motivo)
-        return motivo
+        self._marcar_em_curso(sentido)
+        return None
 
     @property
     def sentido_em_curso(self) -> str | None:
@@ -232,189 +195,13 @@ class TravaLidar:
         self._comando_em_curso_em = self._relogio()
         self._cegas_seguidas = 0
 
-    def _folga_de_frente_cm(self) -> float | None:
-        """Espaco livre (cm) entre a PONTA do corpo e o obstaculo mais perto
-        no corredor da frente. None = leitura velha/ausente ou corredor livre."""
-        if self._raios_cm is None or self._recebido_em is None:
-            return None
-        if self._relogio() - self._recebido_em > self._idade_max_s:
-            return None
-        perto = self._mais_perto_no_corredor(FRENTE)
-        if perto is None:
-            return None
-        return max(0.0, perto - self._corpo_cm[FRENTE])
-
-    @property
-    def limite_cm(self) -> float:
-        """O limite que vale agora: o piso no manual, o cheio no autonomo."""
-        return self._piso_manual_cm if self._modo_controle == "manual" else self._distancia_cm
-
-    @property
-    def raio_giro_cm(self) -> float:
-        return self._raio_giro_cm
-
-    def _bloqueio(self, sentido: str) -> str | None:
-        if self._raios_cm is None or self._recebido_em is None:
-            return "LiDAR sem leitura - nao ando as cegas"
-        idade = self._relogio() - self._recebido_em
-        if idade > self._idade_max_s:
-            return f"leitura do LiDAR velha ({idade:.1f}s) - nao ando as cegas"
-        if sentido == FRENTE:
-            # Frente cega e obstaculo: o sensor perde a parede perto e de
-            # frente (ver desvio_local.FRACAO_CEGA_MAXIMA). So o AVANCO; re e
-            # giro seguem livres.
-            fracao = fracao_sem_eco(self._raios_cm, ANGULO_DO_SENTIDO[FRENTE])
-            if fracao > FRACAO_CEGA_MAXIMA:
-                return f"frente cega ({fracao:.0%} dos raios sem eco) - pode ser parede perto"
-            perto = self._mais_perto_no_corredor(sentido)
-            limite = self.limite_cm
-            if perto is not None and perto < limite:
-                return f"obstaculo a {perto:.0f} cm para {sentido} (limite {limite:.0f} cm)"
-        elif sentido == TRAS:
-            # TRASEIRA CEGA TAMBEM E OBSTACULO (auditoria C1-08, 12/11). A
-            # medicao de 01/11 (parede perto e de frente some do STL-50B2 em 3
-            # de 4 varreduras) e fisica do sensor, vale para qualquer lado - e
-            # a re e o movimento menos protegido do robo. Antes, so a frente
-            # cega travava; atras, "sem eco" liberava a re.
-            fracao = fracao_sem_eco(self._raios_cm, ANGULO_DO_SENTIDO[TRAS])
-            if fracao > FRACAO_CEGA_MAXIMA:
-                return f"traseira cega ({fracao:.0%} dos raios sem eco) - pode ser parede perto"
-            perto = self._mais_perto_no_corredor(sentido)
-            limite = self.limite_cm
-            if perto is not None and perto < limite:
-                return f"obstaculo a {perto:.0f} cm para {sentido} (limite {limite:.0f} cm)"
-        elif sentido == GIRO:
-            perto = self._mais_perto_no_giro()
-            limite = self._raio_giro_cm
-            if perto is not None and perto < limite:
-                return f"obstaculo no raio de giro a {perto:.0f} cm do eixo (limite {limite:.0f} cm)"
-        return None
-
-    async def checar_watchdog(self) -> None:
-        """Andando e o LiDAR calado alem de `idade_max_s`: STOP."""
-        if self._sentido_em_curso is None or not self._bloquear or self._parar is None:
-            return
-        if self._recebido_em is None:
-            idade = None
-        else:
-            idade = self._relogio() - self._recebido_em
-        if idade is not None and idade <= self._idade_max_s:
-            return
-        logger.warning(
-            "trava do LiDAR PAROU o movimento em curso: sem varredura ha %s",
-            "tempo indeterminado" if idade is None else f"{idade:.1f}s",
-        )
-        self._sentido_em_curso = None
-        await self._parar()
-
-    async def vigiar(self) -> None:
-        """Laco do watchdog - rodar como task durante a vida do Motion Core."""
-        while True:
-            try:
-                await self.checar_watchdog()
-            except Exception:
-                logger.exception("trava do LiDAR: watchdog falhou - seguindo")
-            await asyncio.sleep(INTERVALO_WATCHDOG_S)
-
-    def _mais_perto_no_corredor(self, sentido: str) -> float | None:
-        """Menor avanco (cm, ao longo do movimento) ate um ponto dentro do
-        corredor do robo. None se o corredor esta livre ate onde ele mede."""
-        eixo = ANGULO_DO_SENTIDO[sentido]
-        corpo = self._corpo_cm[sentido]
-        menor: float | None = None
-        for angulo, distancia in enumerate(self._raios_cm or ()):
-            if distancia is None:
-                continue
-            desvio = math.radians(angulo - eixo)
-            avanco = distancia * math.cos(desvio)
-            lateral = abs(distancia * math.sin(desvio))
-            if avanco > corpo and lateral < self._meia_largura_cm:
-                if menor is None or avanco < menor:
-                    menor = avanco
-        return menor
-
-    def _mais_perto_no_giro(self) -> float | None:
-        """Menor distancia ao eixo dianteiro (cm) de obstaculo fora da carcaca
-        que cai dentro do raio de giro. None se a area de giro esta livre."""
-        if not self._raios_cm:
-            return None
-        menor: float | None = None
-        corpo_frente = self._corpo_cm[FRENTE]
-        corpo_tras = self._corpo_cm[TRAS]
-        meia_largura = self._meia_largura_corpo_cm
-
-        for angulo, distancia in enumerate(self._raios_cm):
-            if distancia is None:
-                continue
-            rad = math.radians(angulo)
-            # Convencao do projeto: 0 esquerda (+y), 90 frente (+x), 180 direita (-y), 270 tras (-x)
-            x_lidar = distancia * math.sin(rad)
-            y_lidar = distancia * math.cos(rad)
-
-            # Ponto dentro da carcaca do proprio robo e descartado
-            if corpo_frente > 0 or corpo_tras > 0:
-                if (-corpo_tras <= x_lidar <= corpo_frente) and (abs(y_lidar) <= meia_largura):
-                    continue
-
-            # Distancia em relacao ao eixo de rotacao (eixo dianteiro, eixo_dist_cm a frente do LiDAR)
-            x_eixo = x_lidar - self._eixo_dist_cm
-            y_eixo = y_lidar
-            dist_eixo = math.hypot(x_eixo, y_eixo)
-
-            if dist_eixo < self._raio_giro_cm:
-                if menor is None or dist_eixo < menor:
-                    menor = dist_eixo
-        return menor
-
-    # --- o que ela escuta -------------------------------------------------
-
     async def _ao_receber_scan(self, evento: Evento) -> None:
+        """Guarda a leitura do LiDAR. Nao para nada: quem decide e a IA, com a camera."""
         raios = evento.dados.get("raios_cm")
         if not raios or len(raios) != 360:
             return
         self._raios_cm = list(raios)
         self._recebido_em = self._relogio()
-        sentido = self._sentido_em_curso
-        if sentido is None:
-            return
-        if sentido == FRENTE and self._parar is not None and not self._bloquear:
-            folga = self._folga_de_frente_cm()
-            if folga is not None and folga <= FOLGA_FRENTE_CM:
-                # Vale com `bloquear: false` tambem - ver FOLGA_FRENTE_CM.
-                logger.warning(
-                    "folga de frente PAROU o avanco: obstaculo a %.0f cm da ponta", folga
-                )
-                self._sentido_em_curso = None
-                await self._parar()
-                return
-        motivo = self._bloqueio(sentido)
-        if motivo is not None and motivo.startswith(("frente cega", "traseira cega")):
-            self._cegas_seguidas += 1
-            if self._cegas_seguidas < self._cegas_para_parar:
-                return
-        else:
-            self._cegas_seguidas = 0
-        # FRENTE CEGA ANDANDO = A FOLGA DE 5 CM (2026-11-22, batida das 18:28).
-        # A folga acima so conta raio COM eco; parede colada some do STL-50B2,
-        # a folga vira "nao sei" e o robo seguia ate bater ("LiDAR avisa (sem
-        # bloquear) ... frente cega 73%"). Nao recusa nada antes de sair (dono,
-        # 22/11): so o AVANCO em curso para, e a manobra assume. Giro e re
-        # seguem como estao.
-        if (
-            motivo is not None
-            and motivo.startswith("frente cega")
-            and self._parar is not None
-            and not self._bloquear
-        ):
-            logger.warning("frente cega PAROU o avanco (sem eco = colado): %s", motivo)
-            self._sentido_em_curso = None
-            self._cegas_seguidas = 0
-            await self._parar()
-            return
-        if motivo is not None and self._parar is not None and self._bloquear:
-            logger.warning("trava do LiDAR PAROU o movimento em curso: %s", motivo)
-            self._sentido_em_curso = None
-            await self._parar()
 
     async def _ao_mudar_modo(self, evento: Evento) -> None:
         modo = evento.dados.get("modo")
@@ -435,7 +222,6 @@ class TravaLidar:
     async def _ao_falhar(self, evento: Evento) -> None:
         self._raios_cm = None
         self._recebido_em = None
-        if self._sentido_em_curso is not None and self._parar is not None and self._bloquear:
-            logger.warning("trava do LiDAR PAROU o movimento em curso: o LiDAR falhou")
+        if self._sentido_em_curso is not None:
+            logger.warning("LiDAR falhou: o movimento em curso segue sem medida (a IA decide)")
             self._sentido_em_curso = None
-            await self._parar()

@@ -60,7 +60,7 @@ class Cadeia:
         self.comm.adicionar_link("mission_core", self.note)
         self.nav = NavigationCore(self.bus, self.comm, CONF_M, CONF_N)
         self.trava = TravaLidar(self.bus, corpo_frente_cm=8, corpo_tras_cm=22, cegas_para_parar=2)
-        self.comm.definir_porteiro("hardware_core", self.trava.motivo_recusa)
+        self.comm.definir_porteiro("hardware_core", self.trava.observar_comando)
         # O MESMO fio do motion_core/__main__.py.
         self.comm.definir_gancho_stop(
             "hardware_core", lambda _m: self.nav.parar_ja("notebook")

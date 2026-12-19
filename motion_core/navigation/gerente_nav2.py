@@ -86,6 +86,9 @@ class GerenteNav2:
         #: ocioso pediriam `docker start` em duplicata - o segundo falha com
         #: "container already started" e o goal seria descartado por engano.
         self._subindo: asyncio.Task | None = None
+        #: O bt_navigator ja foi visto ATIVO desde a ultima subida. Confirmar
+        #: custa ~4 s (docker exec), entao so se confere uma vez por subida.
+        self._navegador_visto_ativo = False
 
     async def _docker(self, *args: str, timeout_s: float) -> tuple[int, str]:
         proc = await asyncio.create_subprocess_exec(
@@ -101,6 +104,24 @@ class GerenteNav2:
             await proc.wait()
             return 1, f"timeout de {timeout_s:.0f}s no docker {' '.join(args)}"
         return proc.returncode or 0, (saida or b"").decode(errors="replace").strip()
+
+    async def _navegador_ativo(self) -> bool:
+        """True se o bt_navigator (dono do NavigateToPose) esta ACTIVE.
+
+        O bridge_goal responde HTTP antes de o ROS subir o bt_navigator. Uma
+        meta enviada nessa janela e recusada com 503 (ensaio de 13/12, 08:07).
+        `ros2 lifecycle get` le o estado de verdade. Custa ~4 s: so na subida.
+        """
+        codigo, saida = await self._docker(
+            "exec",
+            NOME_CONTAINER,
+            "bash",
+            "-c",
+            "source /opt/ros/humble/setup.bash && timeout 10 ros2 lifecycle get /bt_navigator",
+            timeout_s=15.0,
+        )
+        linhas = saida.strip().splitlines()
+        return codigo == 0 and bool(linhas) and linhas[-1].split()[:1] == ["active"]
 
     async def esta_rodando(self) -> bool:
         codigo, saida = await self._docker(
@@ -119,7 +140,10 @@ class GerenteNav2:
             return True
 
         self.marcar_uso()
-        if await self._bridge_pronto():
+        if self._navegador_visto_ativo and await self._bridge_pronto():
+            return True
+        if await self._bridge_pronto() and await self._navegador_ativo():
+            self._navegador_visto_ativo = True
             return True
 
         # Uma subida por vez: quem chegar no meio espera a MESMA tarefa.
@@ -135,6 +159,7 @@ class GerenteNav2:
         await self._event_bus.publish(
             "navigation.nav2_subindo", {"espera_estimada_s": 15}, prioridade=Prioridade.ALTA
         )
+        self._navegador_visto_ativo = False
         codigo, saida = await self._docker("start", NOME_CONTAINER, timeout_s=30.0)
         if codigo != 0:
             logger.error("falha ao subir o Nav2: %s", saida)
@@ -143,9 +168,10 @@ class GerenteNav2:
         loop = asyncio.get_running_loop()
         limite = loop.time() + TIMEOUT_SUBIDA_S
         while loop.time() < limite:
-            if await self._bridge_pronto():
+            if await self._bridge_pronto() and await self._navegador_ativo():
+                self._navegador_visto_ativo = True
                 decorrido = TIMEOUT_SUBIDA_S - (limite - loop.time())
-                logger.info("Nav2 pronto em %.0f s", decorrido)
+                logger.info("Nav2 pronto em %.0f s (bt_navigator ativo)", decorrido)
                 self.marcar_uso()
                 await self._event_bus.publish(
                     "navigation.nav2_pronto", {"segundos": round(decorrido)}
@@ -154,7 +180,7 @@ class GerenteNav2:
             await asyncio.sleep(INTERVALO_SONDA_S)
 
         logger.error(
-            "Nav2 subiu o container mas o bridge nao respondeu em %.0f s", TIMEOUT_SUBIDA_S
+            "Nav2 subiu o container mas o bt_navigator nao ficou ativo em %.0f s", TIMEOUT_SUBIDA_S
         )
         return False
 
@@ -190,6 +216,7 @@ class GerenteNav2:
                 logger.warning("falha ao desligar o Nav2: %s", saida)
                 continue
             self._ultimo_uso_s = None
+            self._navegador_visto_ativo = False
             await self._event_bus.publish("navigation.nav2_desligado", {"ocioso_s": round(ocioso)})
 
     def parar(self) -> None:

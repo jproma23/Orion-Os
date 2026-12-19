@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import asyncio
 import logging
-from typing import Any
 
 from .base import BasePlugin, PluginParameter, PluginResult, register_plugin, run_subprocess
 
@@ -96,7 +94,6 @@ class DesktopControlPlugin(BasePlugin):
 
     async def _action_window_list(self, **_) -> PluginResult:
         try:
-            import subprocess
             # X11: wmctrl -l
             code, stdout, stderr = await run_subprocess(["wmctrl", "-l"], timeout=5)
             if code == 0:
@@ -112,7 +109,6 @@ class DesktopControlPlugin(BasePlugin):
 
     async def _action_window_focus(self, window_id: str = "", title: str = "", **_) -> PluginResult:
         try:
-            import subprocess
             if window_id:
                 cmd = ["wmctrl", "-i", "-a", window_id]
             elif title:
@@ -126,7 +122,6 @@ class DesktopControlPlugin(BasePlugin):
 
     async def _action_window_move(self, window_id: str, x: int, y: int, **_) -> PluginResult:
         try:
-            import subprocess
             cmd = ["wmctrl", "-i", "-r", window_id, "-e", f"0,{x},{y},-1,-1"]
             code, stdout, stderr = await run_subprocess(cmd, timeout=5)
             return PluginResult.ok("Janela movida" if code == 0 else stderr)
@@ -135,7 +130,6 @@ class DesktopControlPlugin(BasePlugin):
 
     async def _action_window_resize(self, window_id: str, width: int, height: int, **_) -> PluginResult:
         try:
-            import subprocess
             cmd = ["wmctrl", "-i", "-r", window_id, "-e", f"0,-1,-1,{width},{height}"]
             code, stdout, stderr = await run_subprocess(cmd, timeout=5)
             return PluginResult.ok("Janela redimensionada" if code == 0 else stderr)
@@ -144,7 +138,6 @@ class DesktopControlPlugin(BasePlugin):
 
     async def _action_window_close(self, window_id: str, **_) -> PluginResult:
         try:
-            import subprocess
             cmd = ["wmctrl", "-i", "-c", window_id]
             code, stdout, stderr = await run_subprocess(cmd, timeout=5)
             return PluginResult.ok("Janela fechada" if code == 0 else stderr)

@@ -93,16 +93,27 @@ class PonteScanOdom(Node):
         self._ultimo_ts_scan: float | None = None
         self._ts_visto_em = 0.0
         self._avisou_velho = False
+        #: True enquanto o Motion Core nao responde. O aviso sai na queda e na
+        #: volta, nao a cada ciclo (N2-1: eram 10 linhas por segundo).
+        self._sem_estado = False
         self._timer = self.create_timer(INTERVALO_S, self._ciclo)
         self.get_logger().info(f"Ponte /scan e /odom ativa (Motion Core em {URL_ESTADO})")
 
     def _estado(self) -> dict | None:
         try:
             with urllib.request.urlopen(URL_ESTADO, timeout=1.0) as resp:
-                return json.loads(resp.read()).get("estado")
+                estado = json.loads(resp.read()).get("estado")
         except Exception as exc:  # rede/JSON: nao derruba o no
-            self.get_logger().warning(f"sem /estado do Motion Core: {exc}")
+            if not self._sem_estado:
+                self._sem_estado = True
+                self.get_logger().warning(
+                    f"sem /estado do Motion Core: {exc} (aviso unico; repete so ao voltar)"
+                )
             return None
+        if self._sem_estado:
+            self._sem_estado = False
+            self.get_logger().info("/estado do Motion Core voltou")
+        return estado
 
     def _scan_e_novo(self, lidar: dict) -> bool:
         """True se este payload ainda nao foi publicado (C2-02).
