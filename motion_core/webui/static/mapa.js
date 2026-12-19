@@ -1,4 +1,4 @@
-// Jarvis — Mapa do LiDAR (refeito em 2026-11-01). Consumidor puro via SSE: só
+// Sol — Mapa do LiDAR (refeito em 2026-11-01). Consumidor puro via SSE: só
 // desenha o que o servidor manda.
 //
 // POR QUE FOI REFEITO. O dono: "o mapa é complicado, não mostra os pontos nem

@@ -1,4 +1,4 @@
-// Fofão — Conversa (Cap 13 s.4: "transcrição da interação por voz").
+// Sol — Conversa (Cap 13 s.4: "transcrição da interação por voz").
 //
 // Histórico vem do banco (Fase 3, /api/conversas) - eventos novos só avisam que
 // precisa recarregar (memory.updated), o dado de verdade sempre vem da API,
@@ -82,7 +82,7 @@ async function enviarMensagem(texto) {
   campo.disabled = true;
   botao.disabled = true;
   chatStatus.className = 'chat-status';
-  chatStatus.textContent = 'o Jarvis está pensando...';
+  chatStatus.textContent = 'a Sol está pensando...';
   balaoProvisorio(texto);
   try {
     const resposta = await fetch('/api/conversa/mensagem', {

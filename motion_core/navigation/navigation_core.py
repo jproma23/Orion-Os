@@ -1124,6 +1124,7 @@ class NavigationCore:
                     dados["comando"],
                     dados.get("velocidade_percent"),
                     dados.get("distancia_cm"),
+                    dados.get("graus"),
                 )
             elif acao == "VELOCIDADE":
                 await self.definir_velocidade(dados["v_m_s"], dados["w_rad_s"])
@@ -1319,6 +1320,7 @@ class NavigationCore:
         comando: str,
         velocidade_percent: float | None = None,
         distancia_cm: float | None = None,
+        graus: float | None = None,
     ) -> None:
         """Repassa um comando direto do usuario ao Hardware Core (Cap 12 s.3).
 
@@ -1368,6 +1370,8 @@ class NavigationCore:
             await self._aguardar_ocioso()  # nao empilha comando de movimento sobre outro em andamento
         if comando == "MOVE_DISTANCE" and distancia_cm is not None:
             payload["distancia_cm"] = distancia_cm
+        if comando in ("TURN_LEFT", "TURN_RIGHT") and graus is not None:
+            payload["graus"] = max(0.0, min(float(graus), 360.0))
         await self._comm.send(DESTINO_HARDWARE, payload)
 
     # ---------- GIRAR (primitiva de manobra) ----------
