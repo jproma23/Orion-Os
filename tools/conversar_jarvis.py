@@ -85,6 +85,7 @@ from orion.mission.ponte_conversa import PonteConversa  # noqa: E402
 from orion.mission.quem_fala import QuemEstaFalando  # noqa: E402
 from orion.mission.recados import Recados, definir_apelidos  # noqa: E402
 from orion.mission.saudacao import SaudacaoEspontanea  # noqa: E402
+from orion.voice.fala_segura import falar_sem_derrubar  # noqa: E402
 from orion.vision.modulo import ModuloVisao  # noqa: E402
 from orion.vision.obstaculo_chao import VigiaChao  # noqa: E402
 from orion.voice.ouvidos_esp32 import OuvidosESP32  # noqa: E402
@@ -1268,7 +1269,8 @@ async def principal() -> None:
         ", ".join(p.get("nome", "?") for p in (familia_conf or [])) or "(ninguem)",
     )
 
-    await sintetizador.falar("Oi! Eu sou o Atom. Pode falar comigo.")
+    # Saudacao protegida: falha de audio nao derruba o servico (19/12).
+    await falar_sem_derrubar(sintetizador, "Oi! Eu sou o Atom. Pode falar comigo.")
     if secao_voz["exigir_palavra_ativacao"]:
         logger.info(
             'Pronto! Diga "%s" e depois o seu comando. Ctrl+C para sair.',
