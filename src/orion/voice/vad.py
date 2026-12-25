@@ -31,6 +31,14 @@ import numpy as np
 
 logger = logging.getLogger("orion.voice.vad")
 
+#: Pedaco em que a janela e olhada (100 ms a 16 kHz, a taxa dos ouvidos).
+PEDACO_AMOSTRAS = 1600
+#: Pedacos SEGUIDOS acima do corte para contar como fala. Uma batida dura um
+#: ou dois; a palavra mais curta que interessa ("Atom", "para") dura mais.
+PEDACOS_SEGUIDOS_DE_FALA = 3
+#: Descarte com o som acima desta fracao do corte vai para o log em INFO.
+FRACAO_QUASE_FALA = 0.6
+
 
 class DetectorAtividadeSonora:
     """Decide se uma janela de audio tem som relevante ou so ruido de fundo."""
@@ -76,7 +84,13 @@ class DetectorAtividadeSonora:
 
     def tem_som(self, audio: np.ndarray) -> bool:
         """True se a janela tem som acima do ruido de fundo (vale a pena
-        transcrever); False se e silencio/ruido (pular o Whisper)."""
+        transcrever); False se e silencio/ruido (pular o Whisper).
+
+        Vale a media da janela OU um trecho seguido de pedacos acima do corte
+        (N2, 2026-12-25): so com a media, um "Atom" de 0,5 s se diluia nos
+        outros 2,5 s de silencio e era descartado. O piso continua medido por
+        janela inteira, como em `e_fala`.
+        """
         rms = float(np.sqrt(np.mean(np.square(np.asarray(audio, dtype="float64")))))
         piso = self.piso_de_ruido()
         limiar = self.limiar()
@@ -85,14 +99,35 @@ class DetectorAtividadeSonora:
         # exista ja na primeira janela.
         self._historico_rms.append(rms)
 
-        com_som = rms > limiar
+        trecho = self._trecho_mais_forte(audio)
+        com_som = rms > limiar or trecho > limiar
         if not com_som:
             self._janelas_puladas += 1
-            logger.debug(
-                "janela silenciosa pulada (rms=%.4f, piso=%.4f, limiar=%.4f, total puladas=%d)",
+            quase = max(rms, trecho) > FRACAO_QUASE_FALA * limiar
+            logger.log(
+                logging.INFO if quase else logging.DEBUG,
+                "%s (rms=%.4f, trecho=%.4f, piso=%.4f, limiar=%.4f, total puladas=%d)",
+                "som descartado por pouco" if quase else "janela silenciosa pulada",
                 rms,
+                trecho,
                 piso,
                 limiar,
                 self._janelas_puladas,
             )
         return com_som
+
+    @staticmethod
+    def _trecho_mais_forte(audio: np.ndarray) -> float:
+        """O maior som SUSTENTADO por PEDACOS_SEGUIDOS_DE_FALA pedacos.
+
+        E o menor RMS dentro da melhor sequencia: todos os pedacos dela
+        chegaram la. 0.0 quando a janela e curta demais para uma sequencia.
+        """
+        amostras = np.asarray(audio, dtype="float64").reshape(-1)
+        n = len(amostras) // PEDACO_AMOSTRAS
+        if n < PEDACOS_SEGUIDOS_DE_FALA:
+            return 0.0
+        pedacos = amostras[: n * PEDACO_AMOSTRAS].reshape(n, PEDACO_AMOSTRAS)
+        rms = np.sqrt(np.mean(np.square(pedacos), axis=1))
+        seguidos = np.lib.stride_tricks.sliding_window_view(rms, PEDACOS_SEGUIDOS_DE_FALA)
+        return float(seguidos.min(axis=1).max())
