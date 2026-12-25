@@ -31,7 +31,7 @@ import numpy as np
 import rclpy
 
 # Mesmo diretorio: `python3 .../explorar.py` poe a pasta no sys.path.
-from explorar_escolha import escolher  # noqa: E402
+from explorar_escolha import escolher, motivo_de_parada, registrar_falha  # noqa: E402
 from geometry_msgs.msg import PoseStamped
 from nav2_msgs.action import NavigateToPose
 from nav_msgs.msg import OccupancyGrid
@@ -47,6 +47,12 @@ NOME_MAPA = "casa"
 TEMPO_MAXIMO_ALVO_S = 120.0
 MAXIMO_ALVOS = 40
 
+MENSAGENS_DE_PARADA = {
+    "completa": "exploracao COMPLETA: nao ha fronteira que valha a viagem",
+    "bloqueada": "exploracao INCOMPLETA: restam fronteiras, mas os alvos que falharam as bloqueiam",
+    "sem_dado": "exploracao INCOMPLETA: sem mapa ou pose, nada foi decidido",
+}
+
 
 class Explorador(Node):
     def __init__(self) -> None:
@@ -59,6 +65,7 @@ class Explorador(Node):
         self._tf_listener = TransformListener(self._tf, self)
         self._nav = ActionClient(self, NavigateToPose, "navigate_to_pose")
         self._lista_negra: list[tuple[float, float]] = []
+        self._falhas: list[list] = []  # [x, y, n] de cada alvo que falhou
 
     def _ao_mapa(self, msg: OccupancyGrid) -> None:
         self._mapa = msg
@@ -83,6 +90,16 @@ class Explorador(Node):
         m = self._mapa
         g = np.array(m.data, dtype=np.int16).reshape(m.info.height, m.info.width)
         return escolher(
+            g, m.info.resolution, m.info.origin.position.x, m.info.origin.position.y,
+            pose, self._lista_negra,
+        )
+
+    def _motivo_de_parada(self, pose) -> str:
+        if self._mapa is None or pose is None:
+            return "sem_dado"
+        m = self._mapa
+        g = np.array(m.data, dtype=np.int16).reshape(m.info.height, m.info.width)
+        return motivo_de_parada(
             g, m.info.resolution, m.info.origin.position.x, m.info.origin.position.y,
             pose, self._lista_negra,
         )
@@ -136,7 +153,8 @@ class Explorador(Node):
             pose = self._pose()
             escolha = self._escolher(pose) if pose else None
             if escolha is None:
-                self.get_logger().info("sem fronteira que valha a viagem: exploracao COMPLETA")
+                motivo = self._motivo_de_parada(pose)
+                self.get_logger().info(MENSAGENS_DE_PARADA[motivo])
                 break
             x, y = escolha["x"], escolha["y"]
             self.get_logger().info(
@@ -148,7 +166,8 @@ class Explorador(Node):
             if resultado == "parado pelo dono":
                 break
             if resultado != "chegou":
-                self._lista_negra.append((x, y))
+                if registrar_falha(self._falhas, x, y):
+                    self._lista_negra.append((x, y))
             self._salvar_mapa()
         self._salvar_mapa()
         self.get_logger().info("mapa salvo em %s/%s.pgm" % (PASTA_MAPAS, NOME_MAPA))

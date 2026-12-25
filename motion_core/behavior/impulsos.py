@@ -105,6 +105,10 @@ SEGUNDOS_ATE_CURIOSIDADE_MAXIMA = 300.0
 #: robo passaria o expediente inteiro procurando gente que esta no trabalho -
 #: gastaria bateria e desgastaria os servos por nada.
 SEGUNDOS_ATE_SOLIDAO_MAXIMA = 900.0
+#: Gente a vista e ninguem conversando com ele: em quanto tempo a vontade de
+#: chegar perto fica forte (2026-11-17). Cinco minutos: nao e para ir atras de
+#: quem acabou de entrar na sala - a saudacao ja cuida da chegada.
+SEGUNDOS_ATE_COMPANHIA = 300.0
 
 #: Quanto tempo parado na frente de um obstaculo ate a urgencia chegar ao topo.
 #: Curto: estar encostado numa parede e uma situacao para resolver agora, nao
@@ -136,6 +140,8 @@ ACAO_POR_IMPULSO: dict[str, str | None] = {
     "nao_sei_o_que_ha_na_frente": "olhar_em_volta",
     "tedio": "explorar",
     "solidao": "explorar",
+    # gente a vista e ninguem falando com ele: vai ate a pessoa (17/11)
+    "vontade_de_companhia": "chegar_perto",
     "recado_na_fila": "explorar",
 }
 
@@ -247,6 +253,12 @@ IMPULSOS: tuple[Impulso, ...] = (
         descricao="faz tempo que nao vejo ninguem",
     ),
     Impulso(
+        nome="vontade_de_companhia",
+        familia=SOCIAL,
+        objetivo="encontrar_alguem",
+        descricao="tem gente aqui, mas longe de mim e ninguem fala comigo",
+    ),
+    Impulso(
         nome="recado_na_fila",
         familia=SOCIAL,
         objetivo="encontrar_alguem",
@@ -346,6 +358,8 @@ class Impulsos:
         self._agora = agora if agora is not None else time.monotonic
         self._sem_frente = _Relogio()
         self._sem_pessoa = _Relogio()
+        #: Gente a vista e ninguem conversando com ele - ver `_social`.
+        self._perto_e_calado = _Relogio()
         self._bloqueado = _Relogio()
         self._parado = _Relogio()
         self._horario_silencio = horario_silencio
@@ -488,6 +502,24 @@ class Impulsos:
             except Exception:
                 logger.warning("nao consegui contar os recados pendentes", exc_info=True)
 
+        # VONTADE DE COMPANHIA (2026-11-17, dono: "buscar estar proximo das
+        # pessoas e conversar"). A solidao zera com gente a vista ("tem gente
+        # aqui") - e o robo ficava parado do outro lado da sala, olhando. Com
+        # alguem a vista e ninguem falando com ele, a vontade sobe ate o forte
+        # em SEGUNDOS_ATE_COMPANHIA; a acao e chegar perto. Conversar zera.
+        calado = not sozinho and not bool(getattr(retrato, "ouvindo", False))
+        perto_e_calado = self._perto_e_calado.marcar(calado, agora)
+        if self.em_silencio():
+            companhia, porque_companhia = 0.0, "e horario de silencio: a casa dorme"
+        elif calado:
+            companhia = _rampa(perto_e_calado, SEGUNDOS_ATE_COMPANHIA)
+            porque_companhia = (
+                f"tem gente aqui e ninguem fala comigo ha {perto_e_calado / 60:.0f} min"
+            )
+        else:
+            companhia = 0.0
+            porque_companhia = "estou conversando" if not sozinho else "nao tem ninguem a vista"
+
         if self.em_silencio():
             solidao, porque = 0.0, "e horario de silencio: a casa dorme"
         elif sozinho:
@@ -497,6 +529,7 @@ class Impulsos:
             solidao, porque = 0.0, "tem gente aqui"
         return [
             ImpulsoMedido(IMPULSOS_POR_NOME["solidao"], solidao, porque),
+            ImpulsoMedido(IMPULSOS_POR_NOME["vontade_de_companhia"], companhia, porque_companhia),
             ImpulsoMedido(
                 IMPULSOS_POR_NOME["recado_na_fila"],
                 0.75 if pendentes else 0.0,

@@ -68,30 +68,6 @@ from orion.kernel.event_bus import EventBus, Evento
 
 logger = logging.getLogger("motion_core.navigation.fusao_sensores")
 
-#: DE ONDE SAIU A POSE - e se ela pode ser chamada de MEDIDA (2026-07-30).
-#:
-#: Pedido do dono, ao ver a interface afirmar 85 cm de deslocamento e 80 graus
-#: de giro com os motores FISICAMENTE DESCONECTADOS dos drivers:
-#:
-#:   *"nao pode haver deslocamento de medidas e nem de bussola nem de mpu nem
-#:   de webui"*, e *"se a confirmando esta sendo pelo envio de pulsos vai haver
-#:   essa mentira na webui, devemos usar dados reais captados pelo sensor para
-#:   altera a webui"*.
-#:
-#: A origem continua sendo o comando - `passos_esquerda`/`passos_direita`
-#: contam cada pulso que o firmware ENVIA ao TB6600 (`motor_manager.h`). E
-#: comando, nao medicao: com as rodas suspensas, com o rele aberto ou sem
-#: motor nenhum ligado, os passos correm e a pose "anda". Integrar isso e
-#: dead reckoning sem realimentacao - nao existe nada no laco que possa
-#: desmentir o comando.
-#:
-#: DECISAO DO DONO EM 2026-08-17: o encoder fisico (sensor indutivo NPN + 6
-#: chapas) foi CANCELADO. A odometria basica e: passos por software (o que o
-#: firmware comanda) + rumo ABSOLUTO da bussola (que cancela a deriva de
-#: rotacao do dead reckoning) + LiDAR LD06 para a navegacao (que nao depende
-#: mais de a odometria ser exata). Por isso este modulo declara a origem como
-#: comando e usa a bussola para a orientacao sempre que o rumo for valido.
-ORIGEM_PASSOS_COMANDADOS = "passos_comandados"
 #: Desde 2026-10-31: os "passos" sao pulsos contados pelo encoder da roda.
 ORIGEM_ENCODER = "encoder"
 
@@ -110,6 +86,70 @@ PADRAO_ODOMETRIA_VISUAL = {
     "giro_minimo_graus": 15.0,
     "giro_parado_graus": 3.0,
 }
+
+
+#: BUSSOLA INSTAVEL (2026-11-29). Medido no robo parado (LiDAR variando 0,8 cm):
+#: rumo indo e voltando 73 graus com `rumo_valido: true`, e a orientacao que o
+#: Nav2 usa balancando 47 junto. O InstintoBussola ja avisava, mas ninguem
+#: deixava de USAR a leitura. Padrao de `motion.bussola_instavel`:
+PADRAO_BUSSOLA_INSTAVEL = {
+    "limiar_graus": 6.0,  # o mesmo do InstintoBussola
+    "amostras": 12,
+    "inversoes": 2,
+}
+
+
+def _diferenca_graus(a: float, b: float) -> float:
+    """De `b` para `a` pelo lado mais curto (-180 a 180)."""
+    return (a - b + 180.0) % 360.0 - 180.0
+
+
+class FiltroBussola:
+    """Diz se da para usar a bussola, julgando SO com o robo parado.
+
+    Instavel = o rumo VAI E VOLTA (inversoes de sentido acima do limiar). Um
+    giro a mao muda o rumo num sentido so e nao conta. Volta a confiar com a
+    janela cheia e todas as leituras perto uma da outra. Andando, vale o
+    ultimo veredito: ali o rumo muda de verdade e nao da para julgar.
+    """
+
+    def __init__(self, conf: dict[str, Any]) -> None:
+        self._limiar = float(conf["limiar_graus"])
+        self._inversoes = int(conf["inversoes"])
+        self._rumos: deque[float] = deque(maxlen=int(conf["amostras"]))
+        self.confiavel = True
+
+    def _contar_inversoes(self) -> int:
+        inversoes, sentido = 0, 0
+        pivo = self._rumos[0]
+        for rumo in self._rumos:
+            passo = _diferenca_graus(rumo, pivo)
+            if abs(passo) <= self._limiar:
+                continue  # ruido pequeno: o pivo fica, e a deriva lenta soma
+            novo = 1 if passo > 0 else -1
+            if sentido and novo != sentido:
+                inversoes += 1
+            sentido, pivo = novo, rumo
+        return inversoes
+
+    def observar(self, rumo: float, parado: bool) -> bool:
+        """Recebe uma leitura valida; devolve True se o veredito MUDOU."""
+        if not parado:
+            self._rumos.clear()
+            return False
+        self._rumos.append(rumo)
+        if self.confiavel:
+            if self._contar_inversoes() < self._inversoes:
+                return False
+            self.confiavel = False
+            return True
+        if len(self._rumos) < (self._rumos.maxlen or 0):
+            return False
+        desvios = [_diferenca_graus(r, self._rumos[0]) for r in self._rumos]
+        if max(desvios) - min(desvios) > self._limiar:
+            return False
+        self.confiavel = True
+        return True
 
 
 def yaw_da_bussola_rad(rumo_graus: float) -> float:
@@ -149,6 +189,10 @@ class FusaoSensores:
         #: O robo ja se mexeu desde que a pose nasceu? Depois disso, alinhar
         #: de uma vez com a bussola giraria o mapa inteiro.
         self._ja_andou = False
+
+        self._filtro_bussola = FiltroBussola(
+            {**PADRAO_BUSSOLA_INSTAVEL, **(config_motion.get("bussola_instavel") or {})}
+        )
 
         # A CAMERA NA ODOMETRIA (2026-11-12). O Notebook mede o giro pela
         # imagem (src/orion/vision/odometria_visual.py) e manda o ACUMULADO.
@@ -373,6 +417,21 @@ class FusaoSensores:
         orientacao_anterior_rad = self._orientacao_rad
         orientacao_rad = orientacao_anterior_rad + delta_orientacao_rad
         rumo_graus = self._rumo_valido(payload)
+        if rumo_graus is not None:
+            parado = not (delta_esquerda or delta_direita or payload.get("em_movimento"))
+            if self._filtro_bussola.observar(rumo_graus, parado):
+                if self._filtro_bussola.confiavel:
+                    # Volta RELATIVA, como a bussola tardia (C2-04): alinhar de
+                    # uma vez giraria o mapa do Nav2.
+                    self._desvio_bussola_rad = yaw_da_bussola_rad(rumo_graus) - orientacao_rad
+                    self._ancorada = True
+                    logger.info("bussola estavel de novo - volta a corrigir a orientacao")
+                else:
+                    logger.warning(
+                        "bussola INSTAVEL com o robo parado - orientacao so pelo encoder"
+                    )
+            if not self._filtro_bussola.confiavel:
+                rumo_graus = None
         if rumo_graus is not None:
             if not self._ancorada and self._ja_andou:
                 # BUSSOLA TARDIA (auditoria C2-04): o robo andou sem bussola e

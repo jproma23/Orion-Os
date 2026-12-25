@@ -242,6 +242,20 @@ _CATALOGO: tuple[Acao, ...] = (
         move_rodas=True,
     ),
     Acao(
+        # 2026-11-17, dono: "buscar estar proximo das pessoas e conversar".
+        # Vai ate a pessoa que a camera esta vendo e PARA a ~1 m (o FOLLOW com
+        # fim - ver NavigationCore.iniciar_chegar_perto). Sem ninguem a vista
+        # ele desiste sozinho em 6 s.
+        nome="chegar_perto",
+        descricao=(
+            "ir ate a pessoa que voce esta vendo e parar a mais ou menos 1 metro, "
+            "para ficar perto e conversar"
+        ),
+        topico="navigation.comando",
+        dados={"acao": "CHEGAR_PERTO", "origem": "ia"},
+        move_rodas=True,
+    ),
+    Acao(
         nome="parar",
         descricao="ficar imovel, com os sensores ligados",
         topico="navigation.comando",

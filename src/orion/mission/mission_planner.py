@@ -21,12 +21,13 @@ FECHADO (`acoes_faladas.py`); o que cada nome faz continua em codigo. O
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 import unicodedata
 import time
 from collections.abc import Awaitable, Callable
-from datetime import datetime
+from datetime import date, datetime
 
 from orion.ensino.banco_aulas import normalizar_nivel as _normalizar_nivel
 from orion.mission.acoes_faladas import MARCADOR, AcaoFalada
@@ -38,14 +39,39 @@ from orion.mission.acoes_faladas import partir_argumento as _partir_argumento
 from orion.kernel.tarefas import disparar
 from orion.mission.ai_manager import SEM_IA, AiManager
 from orion.mission.recados import destinatario_conhecido
+from orion.mission.acoes_faladas import expressao_pedida as _expressao_pedida
 from orion.mission.comando_local import casar as _casar_comando_local
 from orion.mission.comando_local import combina_com_acao as _combina_com_acao
 from orion.mission.comando_local import pediu_de_fato as _pediu_de_fato
 from orion.mission.comando_local import pediu_para_guardar as _pediu_para_guardar
+from orion.mission.corpo_agora import contradiz as _contradiz
+from orion.mission.diario import assunto_lembrado, dia_lembrado
+from orion.mission.grounding import (
+    DIARIO_ILEGIVEL,
+    bloco_assunto,
+    bloco_tempo,
+    data_por_extenso,
+    quando_local,
+)
 from orion.mission.extrator_fatos import ExtratorFatos
+from orion.mission.grounding import bloco_lembranca
 from orion.mission.memory_client import MemoryClient
 
 logger = logging.getLogger("orion.mission.mission_planner")
+
+#: "mais", "de novo", "outra vez", "repete": continuar a ordem anterior.
+_PADRAO_CONTINUACAO = re.compile(r"\b(mais|de novo|outra vez|novamente|repete|repita|continua)")
+#: Quanto tempo depois de uma ordem um "mais ..." ainda e continuacao dela.
+_CONTINUACAO_S = 120.0
+
+
+def _normalizar_fala(texto: str) -> str:
+    sem_acento = "".join(
+        c for c in unicodedata.normalize("NFD", (texto or "").lower())
+        if unicodedata.category(c) != "Mn"
+    )
+    return " ".join(re.sub(r"[^\w\s]", " ", sem_acento).split())
+
 
 #: Manda um COMMAND ao firmware: `(comando)` ou `(comando, parametros)`. Os
 #: parametros (2026-10-31) carregam a MEDIDA do movimento - distancia_cm,
@@ -243,6 +269,16 @@ _PADRAO_RETOMAR = re.compile(
 #: Exige uma palavra que so aparece em pedido de ensino. "me explica" ficou de
 #: FORA de proposito: e frase de conversa normal, e sequestra-la faria o robo
 #: responder com uma aula de sete minutos a quem so fez uma pergunta.
+#: "Chega de aula por hoje" (2026-11-21, D10): virava PEDIDO de aula, porque
+#: tem a palavra "aula" e nao tem "para" - e a resposta era "dessa eu ainda
+#: nao tenho aula" + a lista de materias. So vale junto com `_PADRAO_AULA` e
+#: fora de pergunta ("quando acaba a aula?" continua sendo pergunta).
+_PADRAO_ENCERRAR_AULA = re.compile(
+    r"\bchega\b|\bbasta\b|\bencerr[ae]r?\b|\btermin[ae]r?\b|\bacab[ae]r?\b"
+    r"|\bcancel[ae]r?\b|\bsem mais\b|\bn[aã]o quero mais\b"
+)
+_PERGUNTA = re.compile(r"\?|^\s*(quando|quanto|que horas|qual|como|por que)\b")
+
 _PADRAO_AULA = re.compile(
     r"\baulas?\b"
     r"|\bcursos?\b"
@@ -305,6 +341,27 @@ _PADRAO_HORA = re.compile(
     r"|\bque horas\s*[?!.]*$"
     r"|\bhoras agora\b"
     r"|\bhor[áa]rio atual\b"
+)
+
+#: "QUE DIA É HOJE" TAMBÉM É O RELÓGIO (2026-11-22, medido no robô). O dono
+#: perguntou o dia: "que que é hoje" foi para a IA, levou 11,4 s até o 1º som
+#: e saiu cortado ("Doming"). O atalho só conhecia a HORA. Mesma regra dela:
+#: só quando a pergunta É o calendário - "que dia é o aniversário do Kamal"
+#: continua indo para a IA (tem sujeito depois).
+#: Quantas ações seguidas no começo de uma resposta são cumpridas ("olha à
+#: esquerda" + "anda 100 cm"). Limite para um modelo em laço não virar uma
+#: fila de movimentos.
+ACOES_ENCADEADAS_MAX = 3
+
+_PADRAO_DATA = re.compile(
+    r"\bque dia (?:(?:da semana )?(?:é|e|eh) )?hoje\b"
+    r"|\bhoje (?:é|e|eh) que dia\b"
+    r"|\bqual (?:é |e )?(?:a )?data(?: de hoje)?\s*[?!.]*$"
+    r"|\bdata de hoje\b"
+    r"|\bdia de hoje\b"
+    r"|\bem que dia (?:a gente )?(?:estamos|est[áa])\b"
+    r"|\bque dia (?:é|e|eh)\s*[?!.]*$"
+    r"|^\s*(?:o )?que (?:que )?(?:é|e|eh) hoje\s*[?!.]*$"
 )
 
 #: "o que é isso?" / "o que é o objeto na minha mão?" / "que objeto é esse?"
@@ -464,7 +521,20 @@ class MissionPlanner:
         estado_corpo: CallbackEstadoCorpo | None = None,
         iniciar_karaoke=None,
         cadastrar_voz=None,
+        controlar_midia=None,
+        mostrar_expressao=None,
+        pedir_ao_sistema=None,
     ) -> None:
+        #: Musica e desenho (2026-11-17): um `ControleMidia` (orion/mission/
+        #: midia.py). `executar(acao, argumento)` faz e devolve o que ele FALA;
+        #: `parar()` e o que o "para" de emergencia usa tambem.
+        self._controlar_midia = controlar_midia
+        #: A cara pedida (2026-11-17): `mostrar_expressao(expressao)` publica
+        #: `display.expressao` - o rosto mostra por alguns segundos.
+        self._mostrar_expressao = mostrar_expressao
+        #: Autocura (2026-11-17): `pedir_ao_sistema(acao)` devolve o que ele
+        #: FALA - ver orion/mission/sistema.py (ControleSistema.executar).
+        self._pedir_ao_sistema = pedir_ao_sistema
         #: O corpo agora (LiDAR, bussola, ultimo movimento conferido) - entra
         #: no prompt junto do catalogo de acoes. Sem isto o modelo decidia
         #: "anda para frente" sem saber se havia uma parede a 20 cm.
@@ -529,6 +599,11 @@ class MissionPlanner:
         # lista vazia e o robo responde "nao tenho registro de hoje" - que
         # e correto, so que ele nunca teria registro de nada.
         self._diario = diario
+        #: o "hoje" de quem pergunta "e ontem?" - trocavel nos testes
+        self._hoje: Callable[[], date] = date.today
+        #: o relogio do AGORA no prompt (noção de tempo, 19/11) - trocavel nos testes
+        self._agora_local: Callable[[], datetime] = datetime.now
+        self._ligado_em = datetime.now()
         #: Quem sao as pessoas da casa e o que elas sao PARA ELE - vem da secao
         #: `familia` do orion.yaml (Joao Paulo e o criador, Kamal e como um
         #: irmao de 3 anos, Marah e como uma mae cuidadora).
@@ -553,7 +628,10 @@ class MissionPlanner:
                 resposta = local
                 foi_a_ia = False  # a IA nao respondeu: o extrator tambem falharia
             else:
+                mandou_mover = _extrair_acao(bruta)[0] is not None
                 resposta = await self._cumprir_acao_pedida(bruta, texto_usuario)
+                if not mandou_mover:
+                    resposta = self._conferir_a_fala(resposta)
 
         await self._registrar_interacao(pessoa_id, texto_usuario, resposta, extrair=foi_a_ia)
         return resposta
@@ -585,6 +663,10 @@ class MissionPlanner:
         # fragmentos e quebraria o "conversas_recentes" que volta no contexto.
         partes = []
         primeira = True
+        #: a resposta que MANDA um movimento nao e conferida: a medida dele
+        #: ainda nao existe, e a "ultima" seria de outro movimento
+        conferir_fala = True
+        corrigiu = False
         await self._contar_consulta_ia()
         async for frase in self._ai_manager.responder_em_frases(
             texto_usuario, contexto, imagem_jpeg=self._foto_se_visual(texto_usuario)
@@ -610,6 +692,7 @@ class MissionPlanner:
                 # `pode_calar`: aqui sobrar nada e aceitavel, porque as frases
                 # seguintes ainda vem. Era exatamente nesta primeira frase que
                 # a narracao nao pedida saia no alto-falante.
+                conferir_fala = _extrair_acao(frase)[0] is None
                 frase = await self._cumprir_acao_pedida(
                     frase, texto_usuario, pode_calar=True
                 )
@@ -626,6 +709,12 @@ class MissionPlanner:
                 frase = _sem_marcador(frase)
                 if not frase:
                     continue
+            if conferir_fala and (corrigida := self._conferir_a_fala(frase)) != frase:
+                if corrigiu:
+                    # a medida ja foi dita: repetir a afirmacao errada depois
+                    # dela seria o robo se contradizendo na mesma resposta
+                    continue
+                frase, corrigiu = corrigida, True
             partes.append(frase)
             yield frase
         if partes:
@@ -653,8 +742,23 @@ class MissionPlanner:
             # que nao obedecer, porque parece que ele ignorou. As rodas
             # primeiro: a aula pode esperar alguns milissegundos, o corpo nao.
             resposta = await self._executar_comando("STOP", RESPOSTA_PARAR)
+            # e CALA (2026-11-22): ele parava as rodas e seguia falando a
+            # resposta inteira - `interromper_fala` existia e ninguém chamava.
+            if (calar := getattr(self, "_calar", None)) is not None:
+                try:
+                    calar()
+                except Exception:
+                    logger.warning("falha ao calar a fala no 'para'", exc_info=True)
             if self._professor is not None:
                 await self._professor.parar()
+            # e a musica/o desenho, pelo mesmo motivo da aula (2026-11-17):
+            # "pare a musica" cai aqui, e parar so as rodas seria obedecer
+            # pela metade.
+            if (parar_midia := getattr(self._controlar_midia, "parar", None)) is not None:
+                try:
+                    await parar_midia()
+                except Exception:
+                    logger.warning("falha ao parar a midia no 'para'", exc_info=True)
             if self._so_ordem_de_parar(texto_usuario):
                 return resposta, None
             # Parou (AGIR) - e a frase tinha mais que a ordem: segue para a
@@ -666,7 +770,9 @@ class MissionPlanner:
         # a hora, a aula ou o "quem sou eu" responderem sem olhar para ele.
         # Dos degraus, so o diario ("viu o Kamal?") o usa; a IA tambem.
         contexto: dict | None = None
-        if (aula_pausada := self._pausar_ou_retomar(texto_usuario)) is not None:
+        if (encerrada := await self._encerrar_aula(texto_usuario)) is not None:
+            resposta = encerrada
+        elif (aula_pausada := self._pausar_ou_retomar(texto_usuario)) is not None:
             resposta = aula_pausada
         elif (escolha := await self._escolher_aula_pendente(texto_usuario)) is not None:
             resposta = escolha
@@ -678,8 +784,8 @@ class MissionPlanner:
             resposta = programa
         elif (sobre_mim := self._responder_sobre_mim(texto_usuario)) is not None:
             resposta = sobre_mim
-        elif self._eh_pergunta_de_hora(texto_usuario):
-            resposta = self._responder_hora()
+        elif self._eh_pergunta_de_hora(texto_usuario) or self._eh_pergunta_de_data(texto_usuario):
+            resposta = self._responder_relogio(texto_usuario)
         else:
             resposta = None
         if resposta is not None:
@@ -696,6 +802,98 @@ class MissionPlanner:
             resposta = visao_agora
         return resposta, contexto
 
+    async def _consulta_corpo(self) -> str | None:
+        if self._estado_corpo is None:
+            return None
+        try:
+            return await self._estado_corpo()
+        except Exception:
+            logger.exception("falha ao ler o estado do corpo")
+            return None
+
+    async def _consulta_memoria(self, pessoa_id: int | None, texto_usuario: str) -> dict:
+        # `sobre=texto_usuario` fecha a ultima ponta da memoria de longo prazo
+        # (2026-08-02): sem ele o banco escolhia os fatos por DATA, sem saber
+        # do que a pessoa estava falando.
+        if self._memory_client is None:
+            return {}
+        try:
+            return await self._memory_client.context(pessoa_id, sobre=texto_usuario) or {}
+        except Exception:
+            logger.exception("Falha ao consultar contexto da memoria")
+            return {}
+
+    async def _consulta_diario(self, texto_usuario: str) -> list | object | None:
+        if self._diario is None:
+            return None
+        try:
+            return await self._diario.observacoes_de_hoje(
+                sem_o_pedido=texto_usuario, levantar_se_falhar=True
+            )
+        except TypeError:
+            # diario sem o parametro novo (testes antigos, versao velha)
+            return await self._diario.observacoes_de_hoje(sem_o_pedido=texto_usuario)
+        except Exception:
+            logger.exception("Falha ao ler o diario de observacoes")
+            # NAO e lista vazia (19/11): vazia diria "nada aconteceu hoje"
+            return DIARIO_ILEGIVEL
+
+    async def _consulta_lembranca(self, texto_usuario: str) -> str | None:
+        """O bloco de OUTRO dia, quando a frase fala de um (consciencia nivel 2).
+
+        Sem dia na frase nao vai ao Pi: e a maioria das falas, e a conversa
+        nao pode pagar uma ida a mais pelo link por nada.
+        """
+        lembrar = getattr(self._diario, "lembrar_dia", None)
+        if lembrar is None:
+            return None
+        hoje = self._hoje()
+        if (dia := dia_lembrado(texto_usuario, hoje)) is None:
+            # sem dia, talvez um ASSUNTO: "voce lembra quando falamos do Optimus?"
+            return await self._consulta_assunto(texto_usuario)
+        try:
+            return bloco_lembranca(await lembrar(dia), hoje)
+        except Exception:
+            logger.exception("falha ao montar a lembranca de %s", dia)
+            return bloco_lembranca({"dia": dia, "ok": False}, hoje)
+
+    async def _consulta_assunto(self, texto_usuario: str) -> str | None:
+        lembrar = getattr(self._diario, "lembrar_assunto", None)
+        if lembrar is None or (palavras := assunto_lembrado(texto_usuario)) is None:
+            return None
+        try:
+            return bloco_assunto(await lembrar(palavras))
+        except Exception:
+            logger.exception("falha ao montar a lembranca de %s", palavras)
+            return bloco_assunto({"palavras": palavras, "ok": False})
+
+    async def _consulta_notas(self, texto_usuario: str) -> list | None:
+        # Vault de conhecimento (EDR-0021) - opcional, tolera SSD ausente.
+        if self._memory_client is None:
+            return None
+        try:
+            return await self._memory_client.nota_buscar(texto_usuario)
+        except Exception:
+            logger.debug("Falha ao buscar notas do vault (SSD ausente?)", exc_info=True)
+            return None
+
+    async def _consulta_acervo(self, texto_usuario: str) -> list:
+        """As fichas do "Eu ja sei?", como CONTEXTO da IA (2026-11-15).
+
+        Ate aqui o portao respondia NA FRENTE da IA lendo titulo + corpo da
+        ficha em voz alta, e cada vazamento ganhava um remendo. No dia do
+        ultimo, "faz um autodiagnostico: quais sentidos estao funcionando?"
+        leu a ficha "Ciclo de projeto do dono". Agora a IA recebe a ficha e
+        decide se ela responde; com a IA fora, `_sem_ia` ainda le a ficha.
+        """
+        if not _eh_pergunta(texto_usuario) or self._memory_client is None:
+            return []
+        try:
+            return await self._memory_client.saber_buscar(texto_usuario, limite=2) or []
+        except Exception:
+            logger.debug("falha ao consultar o acervo para o contexto", exc_info=True)
+            return []
+
     async def _consultar_contexto(self, pessoa_id: int | None, texto_usuario: str) -> dict | None:
         contexto: dict = {}
 
@@ -710,57 +908,107 @@ class MissionPlanner:
         # O CORPO AGORA vai colado ao catalogo, e nao num bloco proprio: e
         # onde o modelo decide se vai agir, e o mapa e o que faz essa decisao
         # ter fundamento. Falhar aqui so tira a informacao - nunca a conversa.
-        if self._estado_corpo is not None:
-            try:
-                corpo = await self._estado_corpo()
-            except Exception:
-                logger.exception("falha ao ler o estado do corpo")
-                corpo = None
-            if corpo:
-                contexto["acoes"] += "\n\n" + corpo
+        # AS CINCO CONSULTAS VAO JUNTAS (2026-11-15). Ate aqui corpo, memoria,
+        # diario, notas e acervo eram perguntados UM DE CADA VEZ - quatro deles
+        # atravessam o link ate o Pi, cada um com ate 2 s de espera, e o tempo
+        # de cada um se SOMAVA antes de a IA comecar a pensar. Elas nao
+        # dependem umas das outras, entao agora a espera e a da mais lenta.
+        # Cada uma continua falhando sozinha: falhar so tira a informacao,
+        # nunca a conversa.
+        corpo, memoria, observacoes, notas, achados, lembranca = await asyncio.gather(
+            self._consulta_corpo(),
+            self._consulta_memoria(pessoa_id, texto_usuario),
+            self._consulta_diario(texto_usuario),
+            self._consulta_notas(texto_usuario),
+            self._consulta_acervo(texto_usuario),
+            self._consulta_lembranca(texto_usuario),
+        )
+        if lembranca:
+            contexto["lembranca"] = lembranca
+
+        # O CORPO AGORA vai colado ao catalogo, e nao num bloco proprio: e
+        # onde o modelo decide se vai agir, e o mapa e o que faz essa decisao
+        # ter fundamento.
+        if corpo:
+            contexto["acoes"] += "\n\n" + corpo
 
         # A familia entra SEMPRE, e primeiro: nao depende de rede, de banco nem
         # de diario, e e o que faz ele falar com uma pessoa em vez de com um
         # usuario. Vem da config, entao nao ha por que arriscar perde-la numa
-        # falha de qualquer uma das consultas abaixo.
+        # falha de qualquer uma das consultas.
         if self._familia:
             contexto["familia"] = self._familia
 
-        if self._memory_client is not None:
+        contexto.update(memoria)
+
+        # ONDE ESTOU (19/11): o comodo pelo que a camera ve - ou "nao sei".
+        if (lugares := getattr(self, "_lugares", None)) is not None:
             try:
-                # `sobre=texto_usuario` fecha a ultima ponta da memoria de
-                # longo prazo (2026-08-02). O texto ja estava aqui - este
-                # metodo o recebe - e simplesmente nao era repassado, entao
-                # o banco escolhia os fatos por DATA, sem saber do que a
-                # pessoa estava falando.
-                contexto.update(
-                    await self._memory_client.context(pessoa_id, sobre=texto_usuario) or {}
-                )
+                contexto["espaco"] = lugares.bloco()
             except Exception:
-                logger.exception("Falha ao consultar contexto da memoria")
+                logger.debug("falha ao ler o lugar", exc_info=True)
+
+        # O AGORA (19/11): data por extenso com ano, hora, periodo do dia, ha
+        # quanto tempo esta ligado e ha quanto foi a ultima conversa. Calculado
+        # aqui, nunca falha: e relogio, nao rede.
+        try:
+            contexto["tempo"] = self._bloco_tempo(contexto)
+        except Exception:
+            logger.debug("falha ao montar o AGORA", exc_info=True)
 
         # As observacoes entram SEMPRE que houver diario, mesmo vazias: a
         # lista vazia e o que o grounding transforma em "nao tenho NENHUM
         # registro hoje", e e justamente isso que impede a IA de inventar
         # uma visita. Omitir o campo faria o silencio voltar.
-        if self._diario is not None:
-            try:
-                contexto["observacoes"] = await self._diario.observacoes_de_hoje(
-                    sem_o_pedido=texto_usuario
-                )
-            except Exception:
-                logger.exception("Falha ao ler o diario de observacoes")
-                contexto["observacoes"] = []
+        if observacoes is DIARIO_ILEGIVEL:
+            contexto["diario_ilegivel"] = True
+        elif observacoes is not None:
+            contexto["observacoes"] = observacoes
 
-        # Vault de conhecimento (EDR-0021) - opcional, tolera SSD ausente:
-        # so enriquece o prompt, nunca impede a conversa de continuar.
-        # A guarda de _memory_client nasceu no merge: antes a funcao saia
-        # cedo quando nao havia memoria, agora ela segue em frente.
-        if self._memory_client is not None:
+        if notas is not None:
+            contexto["notas_relevantes"] = notas
+
+        # O ACERVO VIRA CONTEXTO, NAO RESPOSTA (2026-11-15) - ver
+        # `_consulta_acervo`.
+        fichas = [
+            (str(a.get("titulo") or "").strip(), str(a.get("corpo") or "").strip()[:500])
+            for a in achados or []
+        ]
+        if fichas := [f for f in fichas if f[0]]:
+            contexto["acervo"] = fichas
+
+        if (ler_retrato := getattr(self, "_ler_retrato", None)) is not None:
             try:
-                contexto["notas_relevantes"] = await self._memory_client.nota_buscar(texto_usuario)
+                if retrato := ler_retrato():
+                    contexto["retrato"] = retrato
             except Exception:
-                logger.debug("Falha ao buscar notas do vault (SSD ausente?)", exc_info=True)
+                logger.debug("falha ao ler o retrato do corpo", exc_info=True)
+
+        if (ler_humor := getattr(self, "_ler_humor", None)) is not None:
+            try:
+                if linha := ler_humor().linha_para_prompt():
+                    contexto["humor"] = linha
+            except Exception:
+                logger.debug("falha ao ler o humor", exc_info=True)
+
+        # O QUE ELE MEDIU DE SI (2026-11-19, consciencia nivel 1): o inventario
+        # do Pi, com a idade. Sem medicao vem o "nao sei" - nunca levanta.
+        if (ler_autopercepcao := getattr(self, "_ler_autopercepcao", None)) is not None:
+            try:
+                if bloco := ler_autopercepcao():
+                    contexto["autopercepcao"] = bloco
+            except Exception:
+                logger.debug("falha ao ler a autopercepcao", exc_info=True)
+
+        # O AUTODIAGNOSTICO VAI JUNTO (2026-11-15): com a camera cega por
+        # 13 h a IA conversava, andava e seguia sem saber. Nunca levanta.
+        painel = getattr(self, "_sentidos", None)
+        if painel is not None:
+            try:
+                if bloco := painel.bloco():
+                    contexto["sentidos"] = bloco
+            except Exception:
+                logger.debug("falha ao ler o painel dos sentidos", exc_info=True)
 
         # A VISAO ATUAL entra quando a cena e fresca (<3 s): o AGORA na
         # frente da camera, diferente do diario (o dia inteiro). Sem este
@@ -775,44 +1023,6 @@ class MissionPlanner:
         # afirmacao - sem o bloco, a IA nao fala do passado como se fosse
         # agora. Quando a camera VE algo (mesmo "nada"), a frase descreve a
         # cena traduzida, com o mesmo texto que o caminho deterministico.
-        # O ACERVO VIRA CONTEXTO, NAO RESPOSTA (2026-11-15). Ate aqui o "Eu ja
-        # sei?" respondia NA FRENTE da IA lendo titulo + corpo da ficha em voz
-        # alta, e cada vazamento ganhava um remendo (palavras vazias, titulo,
-        # metade das palavras, so pergunta). No mesmo dia do ultimo remendo,
-        # "faz um autodiagnostico: quais sentidos estao funcionando?" leu a
-        # ficha "Ciclo de projeto do dono". O defeito nao e o casamento, e ler
-        # a ficha crua: agora a IA recebe a ficha e decide se ela responde.
-        # Com a IA fora, `_sem_ia` ainda le a ficha - melhor que o silencio.
-        if _eh_pergunta(texto_usuario) and self._memory_client is not None:
-            try:
-                achados = await self._memory_client.saber_buscar(texto_usuario, limite=2)
-            except Exception:
-                logger.debug("falha ao consultar o acervo para o contexto", exc_info=True)
-                achados = []
-            fichas = [
-                (str(a.get("titulo") or "").strip(), str(a.get("corpo") or "").strip()[:500])
-                for a in achados or []
-            ]
-            if fichas := [f for f in fichas if f[0]]:
-                contexto["acervo"] = fichas
-
-        if (ler_retrato := getattr(self, "_ler_retrato", None)) is not None:
-            try:
-                if retrato := ler_retrato():
-                    contexto["retrato"] = retrato
-            except Exception:
-                logger.debug("falha ao ler o retrato do corpo", exc_info=True)
-
-        # O AUTODIAGNOSTICO VAI JUNTO (2026-11-15): com a camera cega por
-        # 13 h a IA conversava, andava e seguia sem saber. Nunca levanta.
-        painel = getattr(self, "_sentidos", None)
-        if painel is not None:
-            try:
-                if bloco := painel.bloco():
-                    contexto["sentidos"] = bloco
-            except Exception:
-                logger.debug("falha ao ler o painel dos sentidos", exc_info=True)
-
         if self._consultar_visao is not None:
             try:
                 cena = self._consultar_visao()
@@ -823,11 +1033,25 @@ class MissionPlanner:
                     # precisa saber que NAO ha camera, senao responde do diario.
                     motivo = self._perguntar_motivo_cego()
                     if motivo:
-                        contexto["visao_agora"] = f"Nao consigo enxergar agora: {motivo}."
+                        contexto["visao_agora"] = f"Não consigo enxergar agora: {motivo}."
             except Exception:
                 logger.debug("Falha ao consultar a visao atual para o contexto", exc_info=True)
 
         return contexto or None
+
+    async def _encerrar_aula(self, texto: str) -> str | None:
+        """"Chega de aula por hoje" encerra a aula. None = nao era isso (D10)."""
+        if self._professor is None:
+            return None
+        minusculo = texto.lower()
+        if not (_PADRAO_AULA.search(minusculo) and _PADRAO_ENCERRAR_AULA.search(minusculo)):
+            return None
+        if _PERGUNTA.search(minusculo):
+            return None
+        if self._professor.dando_aula:
+            await self._professor.parar()
+            return "Tá bom, encerrei a aula por hoje."
+        return "Tudo bem, sem aula por hoje."
 
     def _pausar_ou_retomar(self, texto: str) -> str | None:
         """Segura e solta a aula. None = a frase nao era sobre isso.
@@ -999,7 +1223,7 @@ class MissionPlanner:
             return None  # pediu o cardapio de novo; quem responde e _ativar
         self._aguardando_escolha_aula = False
         if _PADRAO_DESISTIR_AULA.search(texto.lower()):
-            return "Combinado, sem aula por agora. Se quiser, e so pedir."
+            return "Combinado, sem aula por agora. Se quiser, é só pedir."
         if self._professor is None:
             return None
         aula = self._professor.procurar(texto, nivel=_normalizar_nivel(texto))
@@ -1055,6 +1279,22 @@ class MissionPlanner:
         # quem pede "avancado" e recebe "basico" tem que saber disso.
         return f"Vou dar uma aula {_ARTIGO_NIVEL[aula.nivel]} sobre {aula.titulo}. Olha o quadro."
 
+    def _continua_o_pedido(self, nome_acao: str, texto: str) -> bool:
+        """"mais 50 graus", "mais re", "de novo" LOGO depois da mesma ordem.
+
+        Dirigindo pelo chat (15/11 21:00) o dono mandou "gire a esquerda 50
+        graus" e depois "mais 50 graus": a segunda nao repete o verbo, entao
+        nao casava com nada e a confirmacao era descartada como narracao.
+        Continuacao so vale para a MESMA acao e dentro de 2 min - "mais" solto
+        depois de meia hora nao e continuacao de nada.
+        """
+        anterior = getattr(self, "_ultimo_pedido", None)
+        if anterior is None or anterior[0] != nome_acao:
+            return False
+        if time.monotonic() - anterior[1] > _CONTINUACAO_S:
+            return False
+        return _PADRAO_CONTINUACAO.search(_normalizar_fala(texto)) is not None
+
     @staticmethod
     def _pediu_para_parar(texto: str) -> bool:
         return _PADRAO_PARAR.search(texto.lower()) is not None
@@ -1073,11 +1313,11 @@ class MissionPlanner:
                 await self._enviar_comando_hardware(comando)
             except Exception:
                 logger.exception("Falha ao enviar comando '%s' ao Hardware Core", comando)
-                return "Nao consegui executar esse comando agora."
+                return "Não consegui executar esse comando agora."
         return resposta_pronta
 
     async def _cumprir_acao_pedida(
-        self, texto: str, texto_usuario: str = "", pode_calar: bool = False
+        self, texto: str, texto_usuario: str = "", pode_calar: bool = False, _encadeadas: int = 0
     ) -> str:
         """Faz o que o modelo pediu e devolve so o que deve ser FALADO.
 
@@ -1120,7 +1360,11 @@ class MissionPlanner:
                 )
             return falado
 
-        pedida = _pediu_de_fato(acao.nome, texto_usuario)
+        pedida = _pediu_de_fato(acao.nome, texto_usuario) or self._continua_o_pedido(
+            acao.nome, texto_usuario
+        )
+        if pedida:
+            self._ultimo_pedido = (acao.nome, time.monotonic())
         logger.info(
             "acao falada: %s %s (pedida=%s)", acao.nome, argumento, pedida
         )
@@ -1136,7 +1380,7 @@ class MissionPlanner:
                     return aviso
             elif acao.entrega == "navegacao":
                 if self._comandar_navegacao is None:
-                    raise _SemCaminho("sem callback de navegacao")
+                    raise _SemCaminho("sem callback de navegação")
                 # SEGUIR SEM ENXERGAR (2026-11-15): a DV20 parou de mandar
                 # imagem em 14/11 17:40 e, as 06:56 de 15/11, "me siga" fez o
                 # Pi girar 10 s procurando ninguem enquanto a IA dizia "ja
@@ -1144,7 +1388,7 @@ class MissionPlanner:
                 # motivo e o corpo nem sai do lugar.
                 if acao.precisa_ver and (cego := self._perguntar_motivo_cego()):
                     logger.warning("acao %r recusada: camera cega (%s)", acao.nome, cego)
-                    return f"Nao consigo fazer isso agora: {cego}."
+                    return f"Não consigo fazer isso agora: {cego}."
                 await self._comandar_navegacao(
                     {"acao": acao.acao_navegacao, **_parametros_do_comando(acao, argumento)}
                 )
@@ -1156,6 +1400,36 @@ class MissionPlanner:
                 if self._cadastrar_voz is None:
                     raise _SemCaminho("sem callback de cadastro de voz")
                 return await self._cadastrar_voz(argumento)
+            elif acao.entrega == "midia":
+                # Como a busca, SAI AQUI: o que aconteceu (tocou, nao esta na
+                # lista, nada tocando) e a resposta, e nao a frase que o modelo
+                # escreveu antes de saber. E sai mesmo sem "pedida": o "sim" a
+                # "quer ouvir uma musica?" nao tem vocabulario de musica.
+                if self._controlar_midia is None:
+                    raise _SemCaminho("sem controle de mídia")
+                return await self._controlar_midia.executar(acao.acao_midia, argumento)
+            elif acao.entrega == "expressao":
+                if self._mostrar_expressao is None:
+                    raise _SemCaminho("sem rosto para mostrar a cara")
+                if (expressao := _expressao_pedida(argumento)) is None:
+                    return "Essa cara eu ainda não sei fazer."
+                await self._mostrar_expressao(expressao)
+                # A fala da IA E a emocao ("Grrr! Estou furioso!"): sai como
+                # veio, mesmo sem vocabulario de "pedido" - o filtro de
+                # narracao a trocaria pela frase pronta.
+                return falado or acao.resposta
+            elif acao.entrega == "lugar":
+                # SAI AQUI: o que ele guardou (ou por que nao conseguiu) e a
+                # resposta, e nao a frase que o modelo escreveu antes de saber.
+                if getattr(self, "_lugares", None) is None:
+                    raise _SemCaminho("sem reconhecimento de lugares")
+                return await self._lugares.aprender(argumento)
+            elif acao.entrega == "sistema":
+                # A resposta e o que de fato foi pedido ao Pi, e nao a frase do
+                # modelo. Aplicar nao existe aqui (so no Pi, por SSH).
+                if self._pedir_ao_sistema is None:
+                    raise _SemCaminho("sem acesso aos meus sistemas")
+                return await self._pedir_ao_sistema(acao.acao_sistema)
             elif acao.entrega == "internet":
                 # SAI AQUI, e a saida antecipada e o ponto: nas outras acoes
                 # a fala do modelo vence (`falado or acao.resposta`), porque
@@ -1184,13 +1458,13 @@ class MissionPlanner:
             # tirar - so que agora anunciando uma falha que ninguem esperava.
             if not pedida:
                 return _sem_narracao(falado, acao)
-            return falado or "Ainda nao consigo fazer isso."
+            return falado or "Ainda não consigo fazer isso."
         except _NaoGuardou:
             # NAO devolve `falado`: a frase do modelo diz "combinado, eu
             # aviso" ou "guardei", e essa e exatamente a mentira que este
             # caminho existe para nao repetir. Quem esta ouvindo precisa saber
             # que nao pode contar com isso.
-            return "Desculpe, nao consegui guardar isso."
+            return "Desculpe, não consegui guardar isso."
         except Exception as erro:
             # A TRAVA DO LIDAR DIZ POR QUE (2026-11-01). O Pi recusa comando
             # de roda com obstaculo no caminho e manda o motivo no NACK
@@ -1200,11 +1474,22 @@ class MissionPlanner:
             if "obstaculo a " in motivo:
                 trecho = motivo.split("obstaculo a ", 1)[1].split(" (limite", 1)[0]
                 logger.info("acao %r recusada pela trava do LiDAR: %s", acao.nome, trecho)
-                return f"Nao vou andar: tem um obstaculo a {trecho}."
+                return f"Não vou andar: tem um obstáculo a {trecho}."
             if "nao ando as cegas" in motivo:
-                return "Nao vou andar: estou sem leitura do LiDAR agora."
+                return "Não vou andar: estou sem leitura do LiDAR agora."
             logger.exception("falha ao executar a acao %r", acao.nome)
-            return "Nao consegui fazer isso agora."
+            return "Não consegui fazer isso agora."
+
+        # AÇÕES EM SEQUÊNCIA (2026-11-22, medido às 07:51:16): "pode vir
+        # direto" virou "#acao:olhar_esquerda" + "acao:andarparafrente 100" -
+        # ele olhou, e a segunda ação foi FALADA em vez de feita. Os
+        # marcadores do começo da resposta agora são cumpridos em ordem (até
+        # ACOES_ENCADEADAS_MAX), e o que sobra depois deles é a fala.
+        if _extrair_acao(falado)[0] is not None and _encadeadas < ACOES_ENCADEADAS_MAX:
+            return await self._cumprir_acao_pedida(
+                falado, texto_usuario, pode_calar=pode_calar, _encadeadas=_encadeadas + 1
+            )
+        falado = _sem_marcador(falado) if falado.lstrip().lower().lstrip("#").startswith("acao") else falado
 
         if pedida:
             return falado or acao.resposta
@@ -1234,7 +1519,7 @@ class MissionPlanner:
             # coisas aconteceram em uso real no mesmo dia, uma delas com o
             # Whisper transcrevendo a frase errada. Falando o termo, quem
             # perguntou conserta na hora, repetindo de outro jeito.
-            return f"Procurei sobre {termo} e nao encontrei nada na Wikipedia."
+            return f"Procurei sobre {termo} na internet e não encontrei nada."
         return achado.para_falar()
 
     async def _despachar_comando(self, acao: AcaoFalada, argumento: str = "") -> None:
@@ -1250,7 +1535,7 @@ class MissionPlanner:
 
     async def _despachar_cabeca(self, acao: AcaoFalada) -> None:
         if self._mover_cabeca is None:
-            raise _SemCaminho("sem callback de cabeca")
+            raise _SemCaminho("sem callback de cabeça")
         await self._mover_cabeca(float(acao.pan or 0.0), float(acao.tilt or 0.0))
 
     async def _despachar_recado(self, argumento: str) -> str | None:
@@ -1270,10 +1555,10 @@ class MissionPlanner:
         logger.warning("recado para quem nao conheco: %r (sugestao %r)", para, sugestao)
         if sugestao:
             return (
-                f"Guardei o recado, mas nao conheco ninguem chamado {para}. "
-                f"Voce quis dizer {sugestao}?"
+                f"Guardei o recado, mas não conheço ninguém chamado {para}. "
+                f"Você quis dizer {sugestao}?"
             )
-        return f"Guardei o recado, mas nao conheco ninguem chamado {para}. Para quem e?"
+        return f"Guardei o recado, mas não conheço ninguém chamado {para}. Para quem e?"
 
     async def _despachar_conhecimento(self, argumento: str) -> None:
         if self._guardar_conhecimento is None:
@@ -1325,7 +1610,7 @@ class MissionPlanner:
         ]
 
         if not encontrados:
-            return f"Nao, hoje eu nao vi {nome} por aqui."
+            return f"Não, hoje eu não vi {nome} por aqui."
         if len(encontrados) == 1:
             return f"Vi sim! Foi as {encontrados[0].get('quando', '?')}."
         horas = ", ".join(o.get("quando", "?") for o in encontrados)
@@ -1367,6 +1652,14 @@ class MissionPlanner:
         self._consultar_visao = callback
         self._motivo_cego = motivo_cego
 
+    def registrar_humor(self, ler_humor) -> None:
+        """O humor de agora (orion/mission/humor.py), para o TOM da conversa.
+
+        `ler_humor()` devolve um EstadoHumor; a linha so entra quando ha humor
+        de verdade (sereno = nada), e pede para colorir o tom, nao anunciar.
+        """
+        self._ler_humor = ler_humor
+
     def registrar_foto_camera(self, callback: Callable[[], bytes | None] | None) -> None:
         """Liga a FOTO da camera a conversa (2026-11-14). Mesmo motivo do
         `registrar_consultar_visao`: a camera sobe depois do planner."""
@@ -1383,6 +1676,49 @@ class MissionPlanner:
         (o RetratoDoMundo de la) ou None quando nao ha leitura.
         """
         self._ler_retrato = ler_retrato
+
+    def _bloco_tempo(self, contexto: dict) -> str:
+        conversas = contexto.get("conversas_recentes") or []
+        # a lista vem em ordem cronologica: a ultima e a mais recente (a fala
+        # de AGORA so e gravada depois da resposta, entao nao esta aqui)
+        ultima = quando_local(conversas[-1].get("timestamp")) if conversas else None
+        nome = (contexto.get("pessoa") or {}).get("nome")
+        # D8 (21/11): o Pi antigo nao manda a chave -> `...` (nada e dito)
+        antes_de_hoje: object = ...
+        if "ultima_conversa_antes_de_hoje" in contexto:
+            antes_de_hoje = quando_local(contexto["ultima_conversa_antes_de_hoje"])
+        return bloco_tempo(self._agora_local(), self._ligado_em, ultima, nome, antes_de_hoje)
+
+    def registrar_lugares(self, lugares) -> None:
+        """Onde estou, pelo que a camera ve (orion/mission/lugares.py, 19/11)."""
+        self._lugares = lugares
+
+    def registrar_calar(self, calar) -> None:
+        """`calar()` corta a fala em andamento (VoiceCore.calar). Usado pelo "para"."""
+        self._calar = calar
+
+    def registrar_ultimo_movimento(self, ler) -> None:
+        """`ler()` -> o ultimo movimento conferido (CorpoAgora.ultimo_conferido)."""
+        self._ler_ultimo_movimento = ler
+
+    def _conferir_a_fala(self, frase: str) -> str:
+        """A fala contra a MEDIDA (consciencia nivel 2, 19/11). Nunca levanta."""
+        ler = getattr(self, "_ler_ultimo_movimento", None)
+        if ler is None or not frase:
+            return frase
+        try:
+            correcao = _contradiz(frase, ler())
+        except Exception:
+            logger.debug("falha ao conferir a fala", exc_info=True)
+            return frase
+        if correcao is None:
+            return frase
+        logger.warning("contradicao: a fala %r foi trocada pela medida: %r", frase, correcao)
+        return correcao
+
+    def registrar_autopercepcao(self, ler) -> None:
+        """O que o robo MEDIU de si (`ControleSistema.autopercepcao`, 19/11)."""
+        self._ler_autopercepcao = ler
 
     def registrar_sentidos(self, painel) -> None:
         """O painel dos sentidos (orion/mission/sentidos.py, 2026-11-15)."""
@@ -1442,11 +1778,11 @@ class MissionPlanner:
             cena = self._consultar_visao()
         except Exception:
             logger.exception("falha ao consultar a visao atual")
-            return "Nao consigo enxergar agora: a visao deu erro."
+            return "Não consigo enxergar agora: a visão deu erro."
         if cena is None:
             motivo = self._perguntar_motivo_cego()
             if motivo:
-                return f"Nao consigo enxergar agora: {motivo}."
+                return f"Não consigo enxergar agora: {motivo}."
         return self._descrever_cena(cena)
 
     def _perguntar_motivo_cego(self) -> str | None:
@@ -1468,7 +1804,7 @@ class MissionPlanner:
         achismo do modelo).
         """
         if not isinstance(cena, dict):
-            return "Nao estou vendo nada na minha frente agora."
+            return "Não estou vendo nada na minha frente agora."
         itens: list[str] = []
         vistos: set[str] = set()
         for objeto in cena.get("objetos") or []:
@@ -1490,7 +1826,7 @@ class MissionPlanner:
                 itens.append(f"o {nome}")
         desconhecidos = int(cena.get("desconhecidos") or 0)
         if desconhecidos > 0:
-            itens.append("alguem que eu nao conheco")
+            itens.append("alguém que eu não conheço")
         # GENTE SEM ROSTO TAMBEM E GENTE (2026-11-01). A classe `person` e
         # pulada acima porque quem tem rosto achado ja entra pelo nome ou como
         # desconhecido. Mas de costas, longe ou de lado o rosto nao e achado,
@@ -1508,7 +1844,7 @@ class MissionPlanner:
         elif sem_rosto > 1:
             itens.append(f"{sem_rosto} pessoas")
         if not itens:
-            return "Nao estou vendo nada na minha frente agora."
+            return "Não estou vendo nada na minha frente agora."
         if len(itens) == 1:
             return f"Na minha frente agora estou vendo {itens[0]}."
         return "Na minha frente agora estou vendo {}, e {}.".format(
@@ -1522,7 +1858,24 @@ class MissionPlanner:
     @staticmethod
     def _responder_hora() -> str:
         agora = datetime.now()
-        return f"Agora sao {agora.hour} horas e {agora.minute} minutos."
+        # "8 horas e 1 minutos" (medido 22/11 08:01): singular quando é 1.
+        horas = "1 hora" if agora.hour == 1 else f"{agora.hour} horas"
+        minutos = "1 minuto" if agora.minute == 1 else f"{agora.minute} minutos"
+        verbo = "É" if agora.hour == 1 else "Agora são"
+        return f"{verbo} {horas} e {minutos}."
+
+    @staticmethod
+    def _eh_pergunta_de_data(texto: str) -> bool:
+        return _PADRAO_DATA.search(texto.lower()) is not None
+
+    def _responder_relogio(self, texto: str) -> str:
+        """Hora, data, ou as duas - do relógio, sem IA (2026-11-22)."""
+        partes = []
+        if self._eh_pergunta_de_data(texto):
+            partes.append(f"Hoje é {data_por_extenso(self._agora_local())}.")
+        if self._eh_pergunta_de_hora(texto):
+            partes.append(self._responder_hora())
+        return " ".join(partes)
 
     @property
     def extrator(self) -> ExtratorFatos | None:

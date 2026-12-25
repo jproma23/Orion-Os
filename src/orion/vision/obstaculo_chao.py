@@ -66,6 +66,9 @@ ESPESSURA_MINIMA_PX = 25
 CORREDOR = (0.20, 0.80)
 PERTO = 0.72
 MUITO_PERTO = 0.92
+#: Quanto o robô se desloca de lado para contornar o obstáculo do chão (22/11):
+#: metade do corpo (~20 cm) + a lateral de segurança do dono (20 cm) = 40 cm.
+DESVIO_CHAO_MM = 400.0
 #: Referencia que mudou tanto assim do piso conhecido = ha algo EM CIMA dela.
 DESVIO_REF_SAT = 30
 DESVIO_REF_BRILHO = 50
@@ -298,17 +301,21 @@ class VigiaChao:
             decisao, descricao, lado_obstaculo, direcao_graus,
         )
         if decisao == "parar":
-            # Nao e HOLD: e "para, desvia pelo outro lado e retoma"
-            # (EDR-0039). A manobra e do Pi, que confere o espaco lateral
-            # no LiDAR antes de girar; aqui so vai o fato e o lado.
-            await self._comandar_navegacao({
-                "acao": "DESVIO_CHAO",
-                "origem": "visao_chao",
-                "lado_obstaculo": lado_obstaculo,
-                "direcao_graus": direcao_graus,
-                "descricao": descricao,
-                "base": round(achado.base, 2),
-            })
+            # MANOBRA, NÃO HOLD (dono, 22/11: "ele tem que usar seus olhos e
+            # sensores para realizar manobras"; "tira tudo que for trava"). O
+            # HOLD matava tudo - o EXPLORE, a decisão da IA - e ele ficava
+            # parado diante de um pano no chão. Agora desvia pelo lado oposto
+            # ao do obstáculo na imagem (no meio: pela direita). O lado é o da
+            # IMAGEM: com a cabeça virada (pan) pode não ser o do robô - o pan
+            # vai no log para conferir no chão.
+            lado = "DIREITA" if achado.x <= 0.6 else "ESQUERDA"
+            logger.info(
+                "obstaculo no chao: desviando pela %s (obstaculo %s, pan %+.0f)",
+                lado.lower(), onde, self._pan,
+            )
+            await self._comandar_navegacao(
+                {"acao": "DESVIAR", "lado": lado, "mm": DESVIO_CHAO_MM, "origem": "visao_chao"}
+            )
         if self._publicar is not None:
             try:
                 await self._publicar("vision.obstaculo_chao", dict(self.ultimo))

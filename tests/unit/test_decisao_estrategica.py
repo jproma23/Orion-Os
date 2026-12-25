@@ -2,6 +2,7 @@
 import asyncio
 
 import pytest
+from orion.communication.service import ErroComunicacao
 
 from conftest import FakeTransporte
 from orion.communication.service import ComunicacaoService
@@ -128,7 +129,7 @@ async def test_comando_diferente_e_ignorado_pela_ponte():
     ponte = PonteDecisao(AiManagerFalso(), servico_notebook)
     ponte.registrar(bus_notebook)
 
-    with pytest.raises(Exception):
+    with pytest.raises(ErroComunicacao):
         await servico_pi.request(
             "mission_core", {"comando": "memory.recall", "categoria": "pessoas"}, timeout_s=0.3
         )

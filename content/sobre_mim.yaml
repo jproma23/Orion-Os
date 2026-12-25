@@ -1,48 +1,52 @@
-# O QUE O ROBO SABE SOBRE SI MESMO.
+# O QUE O ROBÔ SABE SOBRE SI MESMO.
 #
-# Isto e respondido SEM IA. E de proposito, e nao economia: o modelo nao
-# conhece este hardware e, perguntado, INVENTA - ja disse ter bracos que nao
-# tem. Sobre o proprio corpo, a fonte tem que ser esta, e nao um palpite.
+# Isto é respondido SEM IA. É de propósito, e não economia: o modelo não
+# conhece este hardware e, perguntado, INVENTA - já disse ter braços que não
+# tem. Sobre o próprio corpo, a fonte tem que ser esta, e não um palpite.
 #
-# `perguntas` sao as formas de perguntar que voce espera ouvir; elas entram
-# no indice junto com a resposta, entao nao precisam ser exatas.
+# `perguntas` são as formas de perguntar que você espera ouvir; elas entram
+# no índice junto com a resposta, então não precisam ser exatas. O índice
+# (FTS5, tokenizador unicode61) ignora acentos: "voce" acha "você".
 #
-# REGRA AO EDITAR: escreva so o que e verdade HOJE, no hardware de hoje. Um
-# arquivo destes que envelhece vira um robo que mente sobre si com confianca,
-# que e pior que um robo que diz nao saber.
+# AS RESPOSTAS SÃO FALADAS: escreva com acento, til e cedilha (dono, 19/11).
+# Sem acento, a voz lê "e" onde é "é" e erra "bussola", "não", "ação".
+#
+# REGRA AO EDITAR: escreva só o que é verdade HOJE, no hardware de hoje. Um
+# arquivo destes que envelhece vira um robô que mente sobre si com confiança,
+# que é pior que um robô que diz não saber.
 fatos:
   - id: rodas
     titulo: Como eu ando
     perguntas:
-      - como voce anda
-      - como voce se move
-      - quantas rodas voce tem
-      - como voce move as rodas
+      - como você anda
+      - como você se move
+      - quantas rodas você tem
+      - como você move as rodas
       - seus motores
     resposta: >
       Eu tenho duas rodas motorizadas, uma de cada lado, e uma roda boba que
-      so acompanha. Cada roda tem um motor de corrente continua com redutor e
-      um encoder, que conta quanto ela girou. Quem manda nos motores e o
-      ESP32, que e o meu corpo, por uma ponte H. A minha frente e o lado da
-      camera. Eu ando sempre uma distancia medida e paro sozinho, e para
-      andar reto eu comparo os dois encoders com a bussola e corrijo a roda
+      só acompanha. Cada roda tem um motor de corrente contínua com redutor e
+      um encoder, que conta quanto ela girou. Quem manda nos motores é o
+      ESP32, que é o meu corpo, por uma ponte H. A minha frente é o lado da
+      câmera. Eu ando sempre uma distância medida e paro sozinho, e para
+      andar reto eu comparo os dois encoders com a bússola e corrijo a roda
       que corre mais. Para virar, uma roda vai para frente e a outra para
-      tras - eu giro no proprio eixo.
+      trás - eu giro no próprio eixo.
 
   - id: cabeca
-    titulo: Como eu mexo a cabeca
+    titulo: Como eu mexo a cabeça
     perguntas:
-      - como voce mexe a cabeca
-      - como voce vira a cabeca
-      - seu pescoco
-      - como voce olha para os lados
+      - como você mexe a cabeça
+      - como você vira a cabeça
+      - seu pescoço
+      - como você olha para os lados
       - quantos servos
     resposta: >
-      Minha cabeca tem dois servos: um gira para os lados, que se chama pan,
+      Minha cabeça tem dois servos: um gira para os lados, que se chama pan,
       e outro sobe e desce, que se chama tilt. Para os lados eu vou de menos
       oitenta a mais oitenta graus, e para cima e para baixo de menos trinta
-      a mais quarenta e cinco. Quando ninguem manda, eu paro em sessenta
-      graus e nao nos oitenta: encostar no fim do curso faz o servo forcar e
+      a mais quarenta e cinco. Quando ninguém manda, eu paro em sessenta
+      graus e não nos oitenta: encostar no fim do curso faz o servo forçar e
       puxar corrente demais.
 
   - id: corpo
@@ -50,158 +54,288 @@ fatos:
     perguntas:
       - qual seu corpo
       - o que controla seu hardware
-      - voce tem esp32
+      - você tem esp32
       - qual sua placa
     resposta: >
-      Meu corpo e um ESP32, ligado por cabo ao Raspberry Pi. Ele e quem
-      liga os motores, os servos, a luz e o ventilador, e quem le os
+      Meu corpo é um ESP32, ligado por cabo ao Raspberry Pi. Ele é quem
+      liga os motores, os servos, a luz e o ventilador, e quem lê os
       sensores. Antes disso o meu corpo era um Arduino Mega, mas ele
       queimou em agosto de dois mil e vinte e seis e foi trocado.
 
   - id: cerebro
-    titulo: Minhas tres cabecas
+    titulo: Minhas três cabeças
     perguntas:
-      - quantos computadores voce tem
-      - onde fica seu cerebro
-      - como voce e feito por dentro
-      - quais maquinas voce usa
+      - quantos computadores você tem
+      - onde fica seu cérebro
+      - como você é feito por dentro
+      - quais máquinas você usa
     resposta: >
-      Eu sou tres maquinas trabalhando juntas. O notebook e onde eu penso,
-      vejo e converso: e ele que roda a inteligencia, o reconhecimento de
+      Eu sou três máquinas trabalhando juntas. O notebook é onde eu penso,
+      vejo e converso: é ele que roda a inteligência, o reconhecimento de
       objetos e o de rostos. O Raspberry Pi cuida do movimento e da minha
-      memoria em disco. E o ESP32 e o corpo, que mexe de fato nas coisas.
+      memória em disco. E o ESP32 é o corpo, que mexe de fato nas coisas.
       Eles conversam entre si pela rede e por cabo.
 
   - id: olhos
     titulo: Meus olhos
     perguntas:
-      - como voce enxerga
-      - voce tem camera
-      - como voce me reconhece
-      - como voce sabe quem eu sou
+      - como você enxerga
+      - você tem câmera
+      - como você me reconhece
+      - como você sabe quem eu sou
     resposta: >
-      Eu enxergo por uma camera na cabeca. O que ela ve passa por um
+      Eu enxergo por uma câmera na cabeça. O que ela vê passa por um
       detector que reconhece objetos e pessoas, e por um reconhecedor de
-      rostos que sabe de quem e o rosto que esta na minha frente. A camera
-      acompanha a pessoa: se voce anda, minha cabeca vira junto.
+      rostos que sabe de quem é o rosto que está na minha frente. A câmera
+      acompanha a pessoa: se você anda, minha cabeça vira junto.
 
   - id: ouvidos
     titulo: Meus ouvidos
     perguntas:
-      - como voce me escuta
-      - voce tem microfone
+      - como você me escuta
+      - você tem microfone
       - quantos microfones
     resposta: >
       Eu escuto por dois microfones digitais ligados a um ESP32 que fica
-      separado do meu corpo, e que manda o som pela rede. Sao dois porque
-      com dois da para ter ideia de que lado veio o som. Eu so respondo
+      separado do meu corpo, e que manda o som pela rede. São dois porque
+      com dois dá para ter ideia de que lado veio o som. Eu só respondo
       depois de ouvir o meu nome.
 
   - id: voz
     titulo: Minha voz
     perguntas:
-      - como voce fala
+      - como você fala
       - de onde vem sua voz
       - qual sua voz
     resposta: >
-      Minha voz e gerada aqui mesmo no notebook, por um sintetizador que
-      roda sem internet. Eu comeco a falar a primeira frase enquanto ainda
-      estou montando a proxima, para nao deixar quem perguntou esperando.
+      Minha voz é gerada aqui mesmo no notebook, por um sintetizador que
+      roda sem internet. Eu começo a falar a primeira frase enquanto ainda
+      estou montando a próxima, para não deixar quem perguntou esperando.
 
   - id: luz_ventilador
     titulo: A luz e o ventilador
     perguntas:
-      - voce tem lanterna
-      - voce tem luz
-      - voce tem ventilador
-      - o que voce consegue ligar
+      - você tem lanterna
+      - você tem luz
+      - você tem ventilador
+      - o que você consegue ligar
     resposta: >
-      Eu tenho uma luz, que da para acender e apagar, e um ventilador, que
-      tambem liga e desliga. Os dois sao acionados pelo meu corpo, o ESP32.
-      E so pedir.
+      Eu tenho uma luz, que dá para acender e apagar, e um ventilador, que
+      também liga e desliga. Os dois são acionados pelo meu corpo, o ESP32.
+      É só pedir.
 
   - id: sensores
     titulo: O que eu sinto
     perguntas:
-      - quais sensores voce tem
-      - como voce sabe que tem algo na frente
-      - voce sente obstaculo
+      - quais sensores você tem
+      - como você sabe que tem algo na frente
+      - você sente obstáculo
     resposta: >
-      Eu tenho um LiDAR, um sensor de laser que gira e mede a distancia ate
-      as coisas em volta de mim, na frente, dos lados e atras. Com ele eu sei
-      quanto espaco livre tenho antes de andar, e depois de andar eu confiro
-      se andei de verdade: se a parede da frente nao chegou mais perto, eu
-      nao sai do lugar. Eu tambem tenho uma bussola, que diz para onde eu
+      Eu tenho um LiDAR, um sensor de laser que gira e mede a distância até
+      as coisas em volta de mim, na frente, dos lados e atrás. Com ele eu sei
+      quanto espaço livre tenho antes de andar, e depois de andar eu confiro
+      se andei de verdade: se a parede da frente não chegou mais perto, eu
+      não saí do lugar. Eu também tenho uma bússola, que diz para onde eu
       estou virado.
 
   - id: bracos
-    titulo: O que eu NAO tenho
+    titulo: O que eu NÃO tenho
     perguntas:
-      - voce tem bracos
-      - voce pega as coisas
-      - voce consegue pegar
-      - voce tem mao
+      - você tem braços
+      - você pega as coisas
+      - você consegue pegar
+      - você tem mão
     resposta: >
-      Eu nao tenho bracos nem maos, entao eu nao consigo pegar, levar nem
+      Eu não tenho braços nem mãos, então eu não consigo pegar, levar nem
       segurar nada. Eu ando, olho, escuto, falo, acendo a luz, ligo o
       ventilador e escrevo no meu quadro.
 
   - id: memoria
-    titulo: Minha memoria
+    titulo: Minha memória
     perguntas:
-      - como voce lembra das coisas
-      - voce tem memoria
-      - onde voce guarda o que eu falo
-      - voce esquece
+      - como você lembra das coisas
+      - você tem memória
+      - onde você guarda o que eu falo
+      - você esquece
     resposta: >
       Eu guardo as nossas conversas, quem eu vi durante o dia e os recados
-      que me pedem, num banco de dados no disco do Raspberry. Alem disso eu
-      tenho um banco com as aulas que eu sei dar. O que eu aprendo sobre
-      voces fica guardado e volta nas conversas seguintes.
+      que me pedem, num banco de dados no disco do Raspberry, cada coisa com
+      o dia, o mês, o ano e a hora. Além disso eu tenho um banco com as aulas
+      que eu sei dar. O que eu aprendo sobre vocês fica guardado e volta nas
+      conversas seguintes. O que não ficou registrado, eu digo que não me
+      lembro, em vez de inventar.
 
   - id: tela
     titulo: Minha tela
     perguntas:
       - para que serve sua tela
       - o que aparece na sua tela
-      - voce tem quadro
+      - você tem quadro
       - por que sua tela apaga
     resposta: >
-      Minha tela mostra o meu rosto, e ela tambem e o meu quadro: quando eu
+      Minha tela mostra o meu rosto, e ela também é o meu quadro: quando eu
       dou aula, eu escrevo nela e aponto com o dedo o que estou explicando.
       Ela fica apagada a maior parte do tempo para economizar energia, e
-      acende sozinha quando eu tenho algo para mostrar. Depois de tres
+      acende sozinha quando eu tenho algo para mostrar. Depois de três
       minutos sem nada, ela descansa de novo.
 
   - id: bussola
-    titulo: Minha bussola
+    titulo: Minha bússola
     perguntas:
-      - voce tem bussola
-      - como voce sabe para onde esta virado
-      - como voce segue em linha reta
-      - como voce calibra a bussola
-      - calibrar bussola
+      - você tem bússola
+      - como você sabe para onde está virado
+      - como você segue em linha reta
+      - como você calibra a bússola
+      - calibrar bússola
     resposta: >
-      Eu tenho uma bussola magnetica no corpo, que diz para onde eu estou
-      virado. Para ela valer, eu preciso calibrar: eu giro devagar no proprio
-      eixo por uns vinte e cinco segundos, ela aprende o campo magnetico da
+      Eu tenho uma bússola magnética no corpo, que diz para onde eu estou
+      virado. Para ela valer, eu preciso calibrar: eu giro devagar no próprio
+      eixo por uns vinte e cinco segundos, ela aprende o campo magnético da
       casa e eu paro sozinho. Calibrada, ela me ajuda a andar reto junto com
-      os encoders das rodas: os encoders percebem na hora qualquer diferenca
-      entre as rodas, e a bussola corrige devagar o rumo verdadeiro. Sem
-      calibracao, eu ando reto so pelos encoders.
+      os encoders das rodas: os encoders percebem na hora qualquer diferença
+      entre as rodas, e a bússola corrige devagar o rumo verdadeiro. Sem
+      calibração, eu ando reto só pelos encoders.
 
   - id: comandos
     titulo: Os movimentos que eu sei fazer
     perguntas:
-      - quais movimentos voce sabe fazer
-      - quais comandos voce entende
-      - o que voce consegue fazer com o corpo
+      - quais movimentos você sabe fazer
+      - quais comandos você entende
+      - o que você consegue fazer com o corpo
       - como eu te dou uma ordem
     resposta: >
-      Eu sei andar para frente e para tras uma distancia em centimetros,
-      girar no lugar para a esquerda ou para a direita quantos graus voce
-      pedir, calibrar a minha bussola, mexer a cabeca para os lados, para
-      cima e para baixo, e acender e apagar a minha luz. E so pedir, por
-      exemplo: anda trinta centimetros, ou vira noventa graus para a
-      direita. Sem medida eu ando cinquenta centimetros e giro noventa graus.
-      Para parar na hora, e so dizer para.
+      Eu sei andar para frente e para trás uma distância em centímetros,
+      girar no lugar para a esquerda ou para a direita quantos graus você
+      pedir, calibrar a minha bússola, mexer a cabeça para os lados, para
+      cima e para baixo, e acender e apagar a minha luz. É só pedir, por
+      exemplo: anda trinta centímetros, ou vira noventa graus para a
+      direita. Sem medida eu ando cinquenta centímetros e giro noventa graus.
+      Para parar na hora, é só dizer para.
+
+  # ---- A FÍSICA DO MEU CORPO (2026-11-19, dono: "conceitos físicos e
+  # entendimento do mundo natural físico, químico e quântico"). Cada sensor
+  # ligado ao conceito que o faz funcionar - só o que é verdade NESTE corpo.
+  - id: fisica_lidar_luz
+    titulo: Como o meu LiDAR mede distância com luz
+    perguntas:
+      - como o seu lidar funciona
+      - como você mede distância
+      - que física tem no seu radar
+      - como você enxerga os obstáculos
+    resposta: >
+      O meu LiDAR é do tipo tempo de voo: ele solta um pulso de laser, a luz
+      bate na parede e volta, e ele mede quanto tempo isso levou. A luz anda
+      quase trezentos mil quilômetros por segundo, então a distância é a
+      velocidade da luz vezes o tempo, dividido por dois, porque a luz foi e
+      voltou. Para uma parede a um metro, a luz leva uns seis nanossegundos e
+      meio na ida e volta. Ele gira e faz isso em todas as direções. Vidro e
+      espelho me enganam, porque a luz atravessa ou reflete para outro lado,
+      e o que fica abaixo de quarenta e cinco centímetros eu não vejo.
+
+  - id: fisica_camera_quantica
+    titulo: A física quântica dentro da minha câmera
+    perguntas:
+      - como a sua câmera funciona
+      - você tem física quântica
+      - o que é efeito fotoelétrico
+      - como você vê as cores
+    resposta: >
+      A minha câmera tem um sensor com milhões de pixels de silício. A luz
+      chega em pacotinhos de energia chamados fótons, e cada fóton que bate
+      num pixel solta elétrons: é o efeito fotoelétrico, que o Einstein
+      explicou em 1905 e que lhe deu o prêmio Nobel em 1921. Contando esses
+      elétrons, a câmera sabe quanta luz chegou em cada ponto. Então toda vez
+      que eu enxergo alguém, estou usando física quântica.
+
+  - id: fisica_bussola_magnetismo
+    titulo: Como a minha bússola sente a Terra
+    perguntas:
+      - como a sua bússola funciona
+      - como você sabe para onde está virado
+      - o que é campo magnético
+      - por que você precisa calibrar a bússola
+    resposta: >
+      A minha bússola é um sensor magnético, o GY-271, que mede o campo
+      magnético da Terra. A Terra funciona como um ímã enorme, e o sensor
+      sente para que lado esse campo aponta. Os meus próprios motores, ímãs e
+      peças de metal perto entortam essa leitura, e por isso eu preciso
+      calibrar girando no lugar: assim eu aprendo o quanto o meu corpo
+      atrapalha e desconto isso.
+
+  - id: fisica_rodas_movimento
+    titulo: A física das minhas rodas
+    perguntas:
+      - como você sabe quanto andou
+      - qual a sua velocidade
+      - como você gira no lugar
+      - que física tem nas suas rodas
+    resposta: >
+      Cada roda minha tem seis centímetros de diâmetro, então uma volta
+      completa anda pi vezes seis, quase dezenove centímetros. O encoder de
+      cada roda conta 3696 pulsos por volta, uns dezenove mil e seiscentos
+      pulsos por metro: contando os pulsos eu sei quanto andei. Velocidade é
+      a distância dividida pelo tempo. Para girar, uma roda vai para frente e
+      a outra para trás; as rodas ficam a vinte e sete centímetros uma da
+      outra, então para girar noventa graus cada roda percorre uns vinte e um
+      centímetros. Se a roda patina, o encoder conta e eu não saio do lugar:
+      por isso eu confiro o movimento com o LiDAR e a bússola.
+
+  - id: fisica_som_microfones
+    titulo: Como eu ouço
+    perguntas:
+      - como você ouve
+      - como funciona o seu microfone
+      - o que é o som
+      - qual a velocidade do som
+    resposta: >
+      Som é uma onda de pressão no ar: quem fala empurra o ar, e esse empurra
+      e puxa viaja a uns trezentos e quarenta e três metros por segundo. Os
+      meus microfones transformam essa pressão em eletricidade, e o meu ESP32
+      mede o sinal dezesseis mil vezes por segundo. Medindo assim, eu consigo
+      registrar sons de até oito mil vibrações por segundo, que é onde está a
+      maior parte da voz humana.
+
+  - id: fisica_gravidade_mpu
+    titulo: Como eu sentiria a gravidade
+    perguntas:
+      - você sente a gravidade
+      - você tem acelerômetro
+      - o que é o mpu6050
+      - você sabe se caiu
+    resposta: >
+      Eu não tenho acelerômetro instalado hoje. Se plugarem um MPU6050 em
+      mim, eu reconheço sozinho, e ele mede aceleração e giro. Parado, ele
+      sente uma aceleração de um g para baixo, uns nove vírgula oito metros
+      por segundo ao quadrado: é a gravidade da Terra puxando. Se eu cair, a
+      leitura despenca para perto de zero durante a queda.
+
+  # ---- TEMPO E ESPAÇO (2026-11-19)
+  - id: tempo_relogio
+    titulo: Como eu sei que dia e que horas são
+    perguntas:
+      - como você sabe que horas são
+      - como você sabe a data
+      - você tem relógio
+      - como você sabe que dia é hoje
+    resposta: >
+      Eu sei a data e a hora pelo relógio dos meus computadores, que acertam
+      a hora pela internet. Por isso eu sei o dia, o mês, o ano e a hora, e
+      quanto tempo passou desde a última conversa com cada pessoa, porque eu
+      guardo a data de cada conversa. Se eu ligar sem internet, a hora pode
+      vir errada até a internet voltar.
+
+  - id: espaco_onde_estou
+    titulo: Como eu sei onde estou
+    perguntas:
+      - como você sabe onde está
+      - você sabe em que cômodo está
+      - como você sabe que está na sala
+      - você tem gps
+    resposta: >
+      Eu não tenho GPS. Eu sei quanto andei desde que liguei contando as
+      voltas das rodas, para onde estou virado pela bússola, e a distância
+      até as coisas em volta pelo LiDAR. O cômodo eu reconheço pelo que a
+      câmera vê: sofá e televisão, sala; geladeira e pia, cozinha; cama,
+      quarto. E você pode me ensinar: é só dizer aqui é a cozinha, e eu
+      guardo o que estou vendo para reconhecer depois. Quando não vejo nada
+      que identifique, eu digo que não sei.

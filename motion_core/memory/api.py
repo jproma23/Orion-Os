@@ -12,11 +12,13 @@ from __future__ import annotations
 
 import asyncio
 import sqlite3
-from datetime import datetime, timedelta
+import unicodedata
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from motion_core.memory import saber
 from motion_core.memory.database import DatabaseManager, agora_iso
+from motion_core.memory.experiencias import bloco_experiencias
 from motion_core.memory.schema import TABELAS_POR_CATEGORIA
 from orion.kernel.event_bus import EventBus
 
@@ -43,6 +45,28 @@ _CAMPO_ATUALIZACAO_AUTOMATICO: dict[str, str] = {
     "conhecimentos": "atualizado_em",
     "dispositivos": "atualizado_em",
 }
+
+
+#: Palavras por coluna num `contem` (cada uma e um LIKE a mais na busca).
+MAX_PALAVRAS_CONTEM = 6
+
+
+def _escapar_like(texto: str) -> str:
+    return texto.replace("!", "!!").replace("%", "!%").replace("_", "!_")
+
+
+def _sem_acento(texto: Any) -> str:
+    """Minusculo e sem acento - registrado no SQLite para o `contem` (19/11).
+
+    O LIKE do SQLite nao ignora acento: "musica" nao achava "música". Tirar o
+    acento das DUAS pontas e o unico jeito de servir os dois sentidos.
+    """
+    if texto is None:
+        return ""
+    return "".join(
+        c for c in unicodedata.normalize("NFD", str(texto).lower())
+        if unicodedata.category(c) != "Mn"
+    )
 
 
 class ErroCategoriaInvalida(Exception):
@@ -107,10 +131,25 @@ class MemoryAPI:
         return novo_id
 
     async def recall(
-        self, categoria: str, filtro: dict[str, Any] | None = None, limite: int = 20
+        self,
+        categoria: str,
+        filtro: dict[str, Any] | None = None,
+        limite: int = 20,
+        periodo: list[str] | tuple[str, str] | None = None,
+        contem: dict[str, list[str]] | None = None,
     ) -> list[dict[str, Any]]:
         """Busca registros da categoria, filtrando por igualdade nas colunas
         de `filtro`, mais recentes primeiro, limitados a `limite`.
+
+        `periodo` = [desde, ate) em ISO-UTC, na coluna de tempo da tabela
+        (2026-11-19, consciencia nivel 2: "o que fizemos ontem?"). Sem ele, o
+        diario so conseguia os N registros MAIS RECENTES - e ontem ja tinha
+        saido da janela antes de alguem perguntar. A comparacao de strings e
+        correta porque tudo e gravado com `agora_iso()`.
+
+        `contem` = {coluna: [palavras]}: a linha casa se a coluna contem
+        QUALQUER uma delas (19/11, "lembra quando falamos do Optimus?"). Quem
+        pede ordena pelo numero de palavras que casaram - aqui so se filtra.
 
         FILTRAR POR `None` SIGNIFICA "COLUNA VAZIA" (corrigido em 2026-08-04).
 
@@ -144,6 +183,27 @@ class MemoryAPI:
                 else:
                     condicoes.append(f"{coluna} = ?")
                     valores.append(valor)
+            if periodo is not None:
+                coluna_tempo = (_CAMPOS_CRIACAO_AUTOMATICOS.get(tabela) or (None,))[0]
+                if coluna_tempo is None:
+                    raise ErroColunaInvalida(f"'{tabela}' nao tem coluna de tempo para periodo")
+                desde, ate = periodo
+                condicoes.append(f"{coluna_tempo} >= ? AND {coluna_tempo} < ?")
+                valores.extend([str(desde), str(ate)])
+            if contem:
+                self._validar_colunas(tabela, contem.keys())
+                self._db.conexao.create_function("sem_acento", 1, _sem_acento, deterministic=True)
+                for coluna, palavras in contem.items():
+                    termos = [str(p) for p in palavras if str(p).strip()][:MAX_PALAVRAS_CONTEM]
+                    if not termos:
+                        continue
+                    # ESCAPE: "%" e "_" numa palavra sao texto, nao curinga
+                    condicoes.append(
+                        "("
+                        + " OR ".join(f"sem_acento({coluna}) LIKE ? ESCAPE '!'" for _ in termos)
+                        + ")"
+                    )
+                    valores.extend(f"%{_escapar_like(_sem_acento(t))}%" for t in termos)
             condicao = " AND ".join(condicoes) or "1=1"
             sql = f"SELECT * FROM {tabela} WHERE {condicao} ORDER BY id DESC LIMIT ?"
             linhas = self._db.conexao.execute(sql, (*valores, limite)).fetchall()
@@ -193,6 +253,69 @@ class MemoryAPI:
             {"categoria": "experiencias", "situacao": situacao, "quantidade": contagem},
         )
         return contagem
+
+    async def lembrar(
+        self, situacao: str | None = None, janela_s: float = 86400.0, limite: int = 3
+    ) -> list[dict[str, Any]]:
+        """A PORTA UNICA da experiencia para quem DECIDE (2026-11-15).
+
+        Ate aqui so o "me siga" lia a tabela `experiencias`: a conversa e a
+        IA estrategica decidiam sem saber que "avancar" ja tinha falhado 17
+        vezes. Isto devolve, por situacao, a CONTAGEM de desfechos e o ultimo
+        motivo de falha e de acerto - numero e data, nunca opiniao, para a
+        memoria nao virar certeza inventada.
+
+        Com `situacao`: so ela (e as variantes "situacao (detalhe)"), em todo o
+        historico. Sem: as `limite` situacoes que mais falharam na janela, que
+        e o "o que tem dado errado comigo" que a conversa e a IA precisam.
+        A ordem (mais falhas, depois mais recente) e a de recencia+repeticao
+        dos Generative Agents, sem modelo nenhum.
+        """
+        desde_iso = (
+            datetime.fromisoformat(agora_iso()) - timedelta(seconds=janela_s)
+        ).isoformat()
+
+        def _ultimo(coluna: str) -> str:
+            # O ultimo motivo NAO vazio daquela situacao: a linha mais nova
+            # pode ser um acerto, e o motivo da falha anterior continua valendo.
+            return (
+                f"(SELECT {coluna} FROM experiencias e2 WHERE e2.situacao = e.situacao "
+                f"AND {coluna} != '' ORDER BY e2.id DESC LIMIT 1)"
+            )
+
+        colunas = (
+            "situacao, COUNT(*) AS total, "
+            "SUM(resultado = 'falhou') AS falhas, "
+            "SUM(resultado = 'funcionou') AS acertos, "
+            "MAX(criado_em) AS ultima_vez, "
+            f"{_ultimo('o_que_falhou')} AS ultimo_falhou, "
+            f"{_ultimo('o_que_funcionou')} AS ultimo_funcionou"
+        )
+
+        def _ler() -> list[dict[str, Any]]:
+            if situacao:
+                sql = (
+                    f"SELECT {colunas} FROM experiencias e "
+                    "WHERE situacao = ? OR situacao LIKE ? GROUP BY situacao "
+                    "ORDER BY falhas DESC, ultima_vez DESC LIMIT ?"
+                )
+                parametros: tuple = (situacao, f"{situacao} (%", int(limite))
+            else:
+                sql = (
+                    f"SELECT {colunas} FROM experiencias e WHERE criado_em >= ? "
+                    "GROUP BY situacao HAVING falhas > 0 "
+                    "ORDER BY falhas DESC, ultima_vez DESC LIMIT ?"
+                )
+                parametros = (desde_iso, int(limite))
+            return [dict(linha) for linha in self._db.conexao.execute(sql, parametros)]
+
+        async with self._db.lock:
+            resumos = await asyncio.to_thread(_ler)
+        await self._event_bus.publish(
+            "memory.recall_executed",
+            {"categoria": "experiencias", "situacao": situacao, "quantidade": len(resumos)},
+        )
+        return resumos
 
     async def experiencias_recentes(self, situacao: str, limite: int = 5) -> list[dict[str, Any]]:
         """As ultimas experiencias de uma situacao, da mais nova para a mais velha.
@@ -418,14 +541,39 @@ class MemoryAPI:
             # robo nunca ficar sem nenhum fato so porque a pergunta nao casou
             # com palavra nenhuma.
             conhecimento = self._conhecimento_relevante(sobre)
+
+            # O ULTIMO DIA ANTES DE HOJE (2026-11-21, D8). As conversas acima
+            # sao as N ultimas - num dia de papo, todas de hoje -, entao "qual
+            # foi a ultima vez antes de hoje que conversamos?" nao tinha
+            # resposta no contexto, e a IA inventou que "os registros se
+            # perderam numa atualizacao" com o 15/11 21:42 no banco.
+            # A meia-noite e a LOCAL; o banco grava em UTC ISO.
+            meia_noite_utc = (
+                datetime.now().astimezone()
+                .replace(hour=0, minute=0, second=0, microsecond=0)
+                .astimezone(UTC)
+                .isoformat()
+            )
+            anterior = self._db.conexao.execute(
+                "SELECT timestamp FROM conversas WHERE timestamp < ? ORDER BY timestamp DESC LIMIT 1",
+                (meia_noite_utc,),
+            ).fetchone()
             return {
                 "pessoa": pessoa,
                 "conversas_recentes": list(reversed(conversas)),
                 "conhecimento_relevante": conhecimento,
+                "ultima_conversa_antes_de_hoje": anterior[0] if anterior else None,
             }
 
         async with self._db.lock:
             contexto = await asyncio.to_thread(_montar)
+        # A EXPERIENCIA VAI JUNTO (2026-11-15), ja em texto: a conversa ja
+        # chama este metodo a cada fala, entao a lembranca chega ao Notebook
+        # sem uma ida a mais pela ponte. Falha aqui so tira o bloco.
+        try:
+            contexto["experiencias"] = bloco_experiencias(await self.lembrar())
+        except Exception:
+            contexto["experiencias"] = ""
         await self._event_bus.publish(
             "memory.recall_executed", {"categoria": "context", "pessoa_id": pessoa_id}
         )

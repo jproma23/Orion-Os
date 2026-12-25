@@ -74,6 +74,30 @@ def razao_de_compressao(texto: str) -> float:
     return len(bytes_do_texto) / len(zlib.compress(bytes_do_texto))
 
 
+#: As palavras de PARAR que, repetidas, sao pedido e nao laco do Whisper (D17).
+_PALAVRAS_DE_PARAR = frozenset({"para", "pare", "parar", "paraa", "chega", "stop"})
+
+
+def _e_para_repetido(texto: str) -> bool:
+    """"para para para" (com um pedaco de lixo na frente, como "Cadar"):
+    pelo menos 3 palavras de parar, e elas sao a maioria da frase."""
+    palavras = _sem_acento(texto).split()
+    de_parar = sum(1 for p in palavras if p in _PALAVRAS_DE_PARAR)
+    return de_parar >= 3 and de_parar >= 0.7 * len(palavras)
+
+
+def _sem_acento(texto: str) -> str:
+    """Minusculas, sem acento e sem pontuacao: "Oi, Atom!" -> "oi atom"."""
+    import re
+    import unicodedata
+
+    base = "".join(
+        c for c in unicodedata.normalize("NFD", (texto or "").lower())
+        if unicodedata.category(c) != "Mn"
+    )
+    return " ".join(re.sub(r"[^a-z0-9 ]", " ", base).split())
+
+
 class Transcritor:
     def __init__(
         self,
@@ -84,6 +108,8 @@ class Transcritor:
         log_prob_threshold: float = LOG_PROB_THRESHOLD_PADRAO,
         compression_ratio_threshold: float = COMPRESSION_RATIO_THRESHOLD_PADRAO,
         hotwords: str | None = None,
+        log_prob_threshold_com_nome: float | None = None,
+        nomes: tuple[str, ...] = (),
     ) -> None:
         self._modelo = WhisperModel(modelo, device="cpu", compute_type="int8")
         self._idioma = idioma
@@ -92,10 +118,21 @@ class Transcritor:
         self._log_prob_threshold = log_prob_threshold
         self._compression_ratio_threshold = compression_ratio_threshold
         self._hotwords = hotwords
+        #: Limiar mais folgado para o trecho que traz o NOME do robo (None =
+        #: sem folga). Ver `_folga_pelo_nome`.
+        self._limiar_com_nome = log_prob_threshold_com_nome
+        self._nomes = frozenset(_sem_acento(n) for n in nomes)
         #: O que a ULTIMA transcricao descartou por confianca baixa (14/11).
         #: Nao muda o que `transcrever` devolve: so deixa quem chamou decidir
         #: se aquele descarte, naquele momento, era o comando esperado.
         self.descartados_por_confianca: list[str] = []
+
+    def _folga_pelo_nome(self, confianca: float, texto: str) -> bool:
+        limiar = getattr(self, "_limiar_com_nome", None)
+        nomes = getattr(self, "_nomes", frozenset())
+        if limiar is None or not nomes or confianca < limiar:
+            return False
+        return bool(nomes & set(_sem_acento(texto).split()))
 
     async def transcrever(self, audio: np.ndarray) -> str:
         def _transcrever() -> str:
@@ -150,7 +187,20 @@ class Transcritor:
                     "descartado (prob de NAO ser fala %.2f): %r", sem_fala, s.text.strip()
                 )
                 continue
-            if confianca < self._log_prob_threshold:
+            if confianca < self._log_prob_threshold and self._folga_pelo_nome(
+                confianca, s.text
+            ):
+                # COM O NOME, A FOLGA (2026-11-15). "Oi Atom!" saiu -1,14 e foi
+                # jogado fora; o dono chamou e ele nao respondeu. O nome ja e
+                # obrigatorio para ele responder, entao lixo SEM nome continua
+                # mudo de qualquer jeito - a folga so vale para quem o chamou.
+                # Medido em 13-15/11: com nome e entre -1,0 e -1,3, 3 falas
+                # reais e 1 invencao ("um pequeno ato").
+                logger.info(
+                    "aceito com folga (confianca %.2f, traz o nome): %r",
+                    confianca, s.text.strip(),
+                )
+            elif confianca < self._log_prob_threshold:
                 logger.info(
                     "descartado (confianca %.2f abaixo de %.2f): %r",
                     confianca, self._log_prob_threshold, s.text.strip(),
@@ -158,6 +208,14 @@ class Transcritor:
                 self.descartados_por_confianca.append(s.text.strip())
                 continue
             razao = razao_de_compressao(s.text.strip())
+            if razao > self._compression_ratio_threshold and _e_para_repetido(s.text):
+                # "PARA, PARA, PARA" E PEDIDO, NAO LACO (2026-11-21, D17): o
+                # dono gritou "para" varias vezes e o portao de repeticao jogou
+                # fora ("Cadar para para para..."), justo a ordem que mais
+                # precisa passar. Sai um "para" so - o resto e o mesmo pedido.
+                logger.info("aceito: pedido de parar repetido (razao %.2f)", razao)
+                texto.append("para")
+                continue
             if razao > self._compression_ratio_threshold:
                 logger.info(
                     "descartado (repetitivo, razao %.2f acima de %.2f): %.60s...",

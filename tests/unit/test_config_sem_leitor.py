@@ -17,13 +17,17 @@ import re
 import yaml
 
 SEM_LEITOR_CONHECIDAS = {
-    "system.language",
-    "system.timezone",
+    # system.language e system.timezone sairam em 2026-11-15: a internet le
+    # (idioma da Wikipedia e dos nomes de cidade, fuso do "hoje" da previsao).
     "system.profile",
     "communication.raspberry.transport",
     "communication.raspberry.maintenance_usb",
     # medidas do corpo guardadas como registro (test_medidas_corpo prende
     # roda_diametro_m ao firmware)
+    # medidas que so a trava lia; sem leitor desde 12/12 (passo 4). Ficam como
+    # registro: test_medidas_corpo prende lidar_ate_eixo_motriz_m
+    "chassi.lidar_ate_eixo_motriz_m",
+    "chassi.raio_seguranca_m",
     "chassi.altura_m",
     "chassi.roda_diametro_m",
     "chassi.roda_apoio_distancia_m",

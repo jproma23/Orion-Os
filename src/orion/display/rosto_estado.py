@@ -23,7 +23,8 @@ De onde vem cada coisa:
 - `voice.saudacao`, `vision.person_recognized`: feliz por alguns segundos.
 - `vision.person_detected`/`person_recognized`: os olhos olham para a pessoa
   (centro da caixa na imagem).
-- `motion.obstacle_front`: susto por um instante.
+- `display.humor`: o fundo quando a voz esta quieta (orion/mission/humor.py),
+  e o susto por um instante ao ENTRAR em "alerta" (obstaculo pelo LiDAR).
 - Sem evento nenhum por muito tempo: sonolento.
 """
 from __future__ import annotations
@@ -31,6 +32,8 @@ from __future__ import annotations
 import math
 import random
 from dataclasses import dataclass
+
+from orion.mission.humor import ALERTA as HUMOR_ALERTA
 
 NEUTRO = "neutro"
 OUVINDO = "ouvindo"
@@ -40,6 +43,36 @@ FELIZ = "feliz"
 SUSTO = "susto"
 TRISTE = "triste"
 SONOLENTO = "sonolento"
+#: Um olho maior que o outro e o olhar para cima: "hmm, o que sera isso?"
+#: Vem do HUMOR (orion/mission/humor.py), nao de evento solto.
+CURIOSO = "curioso"
+#: Pedido do dono (17/11): "quando mandar ele ficar bravo ou feliz ele deve
+#: expressar". Palpebras caindo para DENTRO (o contrario do triste).
+BRAVO = "bravo"
+
+#: As caras que se pode PEDIR ("fica bravo", "faz cara de triste") - ver
+#: `display.expressao` e a acao falada `fazer_cara`.
+EXPRESSOES_PEDIDAS = frozenset(
+    {NEUTRO, FELIZ, TRISTE, BRAVO, SUSTO, SONOLENTO, CURIOSO, PENSANDO}
+)
+#: Quanto dura uma cara pedida, se quem pediu nao disser (s).
+DURACAO_PEDIDA_S = 6.0
+
+#: O SINAL NO CANTO (17/11, dono: "uma exclamacao ou uma interrogacao",
+#: "algo pequeno no canto superior", "do tamanho dos olhos"):
+#:   "!" por um instante quando algo chama a atencao (gesto, susto, chegada);
+#:   "?" enquanto ele espera a resposta de uma pergunta, ou esta curioso.
+EXCLAMACAO = "!"
+INTERROGACAO = "?"
+#: "Z z z" com cara de sono (17/11, dono: "antes dele hibernar aparecer uns
+#: zzzzz na cabeca"): o sono vem antes de a tela apagar.
+SONO = "z"
+DURACAO_EXCLAMACAO_S = 1.5
+#: Depois de perguntar, quanto tempo o "?" fica esperando a resposta.
+ESPERA_RESPOSTA_S = 20.0
+
+#: As expressoes que o humor pode pedir como fundo (`display.humor`).
+EXPRESSOES_DE_HUMOR = frozenset({NEUTRO, OUVINDO, FELIZ, TRISTE, SONOLENTO, CURIOSO})
 
 #: Estado da voz -> expressao de fundo.
 EXPRESSAO_DA_VOZ = {
@@ -79,6 +112,8 @@ class Rosto:
     olhar_y: float
     #: 0 = boca fechada (traco), 1 = toda aberta.
     abertura_boca: float
+    #: "!" / "?" no canto de cima, ou "" (ver EXCLAMACAO).
+    simbolo: str = ""
 
 
 class EstadoRosto:
@@ -87,7 +122,15 @@ class EstadoRosto:
     def __init__(self, agora: float, sorteio: random.Random | None = None) -> None:
         self._sorteio = sorteio or random.Random()
         self._expressao_voz = NEUTRO
-        self._passageira: tuple[str, float] | None = None  # (expressao, ate)
+        #: o fundo quando a voz esta quieta (`display.humor`) - ver `_expressao`
+        self._expressao_humor = NEUTRO
+        #: o ultimo humor recebido, para o susto so vir na ENTRADA do alerta
+        self._humor = ""
+        #: (expressao, ate, forte). Forte = PEDIDA: aparece mesmo com ele falando
+        #: ("fica bravo" e respondido falando bravo, nao com a cara de fala).
+        self._passageira: tuple[str, float, bool] | None = None
+        self._exclamacao_ate = float("-inf")
+        self._pergunta_ate = float("-inf")
         self._ultimo_evento = agora
         self._proxima_piscada = agora + self._intervalo_piscar()
         self._piscando_desde: float | None = None
@@ -118,12 +161,56 @@ class EstadoRosto:
             self._envelope_passo = float(dados.get("passo_s") or 0.04)
             self._envelope_inicio = agora
         elif topico in ("voice.saudacao", "vision.person_recognized"):
-            self._passageira = (FELIZ, agora + DURACAO_FELIZ_S)
+            if not self._pedida_ativa(agora):
+                self._passageira = (FELIZ, agora + DURACAO_FELIZ_S, False)
+            if topico == "voice.saudacao":
+                # alguem CHEGOU (o reconhecimento sai a cada quadro; a chegada, uma vez)
+                self._exclamacao_ate = agora + DURACAO_EXCLAMACAO_S
             self._olhar_para(dados, agora)
+        elif topico == "gesto.detectado":
+            # viu o gesto: "!" e os olhos vao para a mao; joinha e tchau alegram
+            self._exclamacao_ate = agora + DURACAO_EXCLAMACAO_S
+            self._olhar_para(dados, agora)
+            if dados.get("tipo") in ("sim", "tchau") and not self._pedida_ativa(agora):
+                self._passageira = (FELIZ, agora + DURACAO_FELIZ_S, False)
+        elif topico == "voice.falando":
+            # Toda fala dele passa por aqui (voice_core._falar_com_protecao).
+            # Terminou em pergunta = espera a resposta com o "?" no canto.
+            texto = str(dados.get("texto") or "").rstrip()
+            self._pergunta_ate = agora + ESPERA_RESPOSTA_S if texto.endswith("?") else 0.0
+        elif topico in ("voice.command_received", "voice.session_ended"):
+            self._pergunta_ate = 0.0  # responderam (ou a conversa acabou)
+        elif topico == "display.expressao":
+            pedida = str(dados.get("expressao") or "")
+            if pedida in EXPRESSOES_PEDIDAS:
+                try:
+                    duracao = float(dados.get("duracao_s") or DURACAO_PEDIDA_S)
+                except (TypeError, ValueError):
+                    duracao = DURACAO_PEDIDA_S
+                self._passageira = (pedida, agora + max(0.5, min(30.0, duracao)), True)
+                if pedida == SUSTO:
+                    self._exclamacao_ate = agora + DURACAO_EXCLAMACAO_S
         elif topico == "vision.person_detected":
             self._olhar_para(dados, agora)
-        elif topico == "motion.obstacle_front":
-            self._passageira = (SUSTO, agora + DURACAO_SUSTO_S)
+        elif topico == "display.humor":
+            # O SUSTO NASCE DA ENTRADA NO ALERTA (revisao de 15/11). Ele ja
+            # escutou `motion.obstacle_front` (ninguem publica) e depois
+            # `motion.status` em OBSTACLE_DETECTED - que so o firmware serial
+            # antigo publicava: com o corpo WebSocket (20/09) o topico morreu,
+            # e o log do Pi confirma (ultimo obstaculo por ele em 14/08). O
+            # obstaculo que EXISTE hoje e o do LiDAR, que chega aqui como o
+            # impulso de protecao -> humor "alerta". So a ENTRADA assusta.
+            humor = str(dados.get("humor") or "")
+            if humor == HUMOR_ALERTA and self._humor != HUMOR_ALERTA:
+                self._passageira = (SUSTO, agora + DURACAO_SUSTO_S, False)
+                self._exclamacao_ate = agora + DURACAO_EXCLAMACAO_S
+            self._humor = humor
+            pedida = str(dados.get("expressao") or NEUTRO)
+            self._expressao_humor = pedida if pedida in EXPRESSOES_DE_HUMOR else NEUTRO
+
+    def _pedida_ativa(self, agora: float) -> bool:
+        """Uma cara PEDIDA ainda vale - nada de passageiro a atropela."""
+        return self._passageira is not None and self._passageira[2] and agora < self._passageira[1]
 
     def _olhar_para(self, dados: dict, agora: float) -> None:
         caixa = dados.get("caixa")
@@ -149,18 +236,35 @@ class EstadoRosto:
             olhar_x=self._suavizar_olhar(0, alvo_x, dt),
             olhar_y=self._suavizar_olhar(1, alvo_y, dt),
             abertura_boca=self._abertura_boca(expressao, agora, dt),
+            simbolo=self._simbolo(expressao, agora),
         )
+
+    def _simbolo(self, expressao: str, agora: float) -> str:
+        if agora < self._exclamacao_ate:
+            return EXCLAMACAO
+        if agora < self._pergunta_ate or expressao == CURIOSO:
+            return INTERROGACAO
+        if expressao == SONOLENTO:
+            return SONO
+        return ""
 
     def _expressao(self, agora: float) -> str:
         if self._passageira is not None:
-            expressao, ate = self._passageira
-            if agora < ate and self._expressao_voz != FALANDO:
+            expressao, ate, forte = self._passageira
+            if agora < ate and (forte or self._expressao_voz != FALANDO):
                 return expressao
             if agora >= ate:
                 self._passageira = None
-        if self._expressao_voz == NEUTRO and agora - self._ultimo_evento > OCIOSO_PARA_SONOLENTO_S:
+        if self._expressao_voz != NEUTRO:
+            return self._expressao_voz
+        # Voz quieta: o HUMOR e o fundo (2026-11-15). Antes o rosto voltava ao
+        # neutro 3 s depois de cada evento, e a solidao de 40 min nunca
+        # aparecia na cara. Sem humor, o sono por ociosidade de sempre.
+        if self._expressao_humor != NEUTRO:
+            return self._expressao_humor
+        if agora - self._ultimo_evento > OCIOSO_PARA_SONOLENTO_S:
             return SONOLENTO
-        return self._expressao_voz
+        return NEUTRO
 
     def _abertura_olhos(self, expressao: str, agora: float) -> float:
         base = {SONOLENTO: 0.25, SUSTO: 1.0, PENSANDO: 0.85}.get(expressao, 1.0)
@@ -181,6 +285,8 @@ class EstadoRosto:
             return (0.35, -0.55)  # olha para cima, de lado: "deixa eu pensar"
         if agora - self._olhar_visto_em <= OLHAR_VALIDO_S:
             return self._olhar_alvo
+        if expressao == CURIOSO:
+            return (-0.3, -0.35)  # para cima, do outro lado do "pensando"
         return (0.0, 0.0)
 
     def _suavizar_olhar(self, eixo: int, alvo: float, dt: float) -> float:
@@ -190,7 +296,7 @@ class EstadoRosto:
 
     def _abertura_boca(self, expressao: str, agora: float, dt: float) -> float:
         alvo = 0.0
-        if expressao == FALANDO and self._envelope:
+        if (expressao == FALANDO or self._expressao_voz == FALANDO) and self._envelope:
             indice = int((agora - self._envelope_inicio) / self._envelope_passo)
             if 0 <= indice < len(self._envelope):
                 alvo = self._envelope[indice]

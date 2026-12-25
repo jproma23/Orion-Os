@@ -55,6 +55,7 @@ internet estar de pe. Todo o resto deste catalogo passa pelo modelo remoto;
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import dataclass, field
 
 #: Como o modelo pede uma acao: primeira linha da resposta, e so ela.
@@ -69,12 +70,18 @@ MARCADOR = "#acao:"
 #: Fica limitado a uma linha porque o que vem depois e a fala, e nao ha
 #: delimitador de fim melhor que a quebra de linha num texto que o modelo
 #: escreve livremente.
-_RE_MARCADOR = re.compile(rf"\A\s*{re.escape(MARCADOR)}\s*([a-z_]+)([^\n]*)\n?")
+#:
+#: TOLERANTE AO MARCADOR MALFORMADO (2026-11-22, medido no robô às 07:51:16):
+#: o modelo escreveu "acao:andarparafrente 100 Movendo-me..." - sem o "#" e
+#: sem os "_" - e isso foi FALADO em voz alta e o robô não andou. O "#" passa
+#: a ser opcional (fala natural nunca começa com "acao:" - a palavra falada é
+#: "ação") e o nome é casado também sem os sublinhados (ver `_acao_pelo_nome`).
+_RE_MARCADOR = re.compile(r"\A\s*#?\s*acao\s*:\s*([a-z_]+)([^\n]*)\n?")
 
 #: So o marcador e o nome, sem levar o resto da linha junto. O `_RE_MARCADOR`
 #: acima engole ate o fim da linha porque ali aquilo e ARGUMENTO da acao; para
 #: quem so quer a frase limpa (ver `sem_marcador`) isso apagaria a fala.
-_RE_SO_MARCADOR = re.compile(rf"\A\s*{re.escape(MARCADOR)}\s*[a-z_]+[ \t]*")
+_RE_SO_MARCADOR = re.compile(r"\A\s*#?\s*acao\s*:\s*[a-z_]+[ \t]*")
 
 #: Separa o destinatario do conteudo dentro do argumento de um recado.
 #: Barra vertical porque ela nao aparece em fala humana - virgula e dois
@@ -85,8 +92,37 @@ SEPARADOR_ARGUMENTO = "|"
 #: entrega escrita errada ("cabeça", com cedilha) cairia em nenhum despachante
 #: e a acao nao faria nada, sem erro nenhum - a falha silenciosa de sempre.
 ENTREGAS = frozenset(
-    {"hardware", "cabeca", "recado", "conhecimento", "internet", "navegacao", "karaoke", "voz"}
+    {"hardware", "cabeca", "recado", "conhecimento", "internet", "navegacao", "midia",
+     "expressao", "sistema", "lugar"}
 )
+
+#: O que se diz -> a cara que o rosto desenha (rosto_estado.EXPRESSOES_PEDIDAS).
+#: 17/11, dono: "quando mandar ele ficar bravo ou feliz ele deve expressar
+#: emotivamente", "triste e etc". Conferido contra o rosto no teste - uma
+#: cara que ele nao sabe desenhar nao pode ser prometida aqui.
+SINONIMOS_EXPRESSAO = {
+    "bravo": "bravo", "brava": "bravo", "zangado": "bravo", "zangada": "bravo",
+    "raiva": "bravo", "irritado": "bravo", "nervoso": "bravo",
+    "feliz": "feliz", "alegre": "feliz", "contente": "feliz", "sorrindo": "feliz",
+    "triste": "triste", "chateado": "triste", "chorando": "triste",
+    "surpreso": "susto", "surpresa": "susto", "assustado": "susto", "susto": "susto",
+    "espantado": "susto", "medo": "susto",
+    "sono": "sonolento", "sonolento": "sonolento", "cansado": "sonolento",
+    "curioso": "curioso", "curiosa": "curioso",
+    "pensativo": "pensando", "pensando": "pensando",
+    "normal": "neutro", "seria": "neutro", "serio": "neutro",
+}
+
+
+def expressao_pedida(texto: str) -> str | None:
+    """'bem bravo' -> 'bravo'; None se nao for uma cara que ele faz."""
+    palavras = re.findall(r"[a-z]+", unicodedata.normalize("NFD", (texto or "").lower())
+                          .encode("ascii", "ignore").decode())
+    for palavra in palavras:
+        if palavra in SINONIMOS_EXPRESSAO:
+            return SINONIMOS_EXPRESSAO[palavra]
+    return None
+
 
 #: Limites dos servos da cabeca. Os MESMOS numeros do webui/server.py e do
 #: joystick - ver a nota la sobre numero repetido: melhor repetido e preso por
@@ -129,6 +165,14 @@ class AcaoFalada:
     #: (2026-11-10). Antes o despachante mandava FOLLOW para toda acao de
     #: navegacao - so existia uma -, e a segunda acao viraria "me siga".
     acao_navegacao: str = ""
+    #: O que pedir ao `ControleMidia` (orion/mission/midia.py), quando
+    #: `entrega == "midia"` (2026-11-17): tocar_musica, mostrar_desenho,
+    #: pular, parar.
+    acao_midia: str = ""
+    #: O que pedir ao `ControleSistema` (orion/mission/sistema.py), quando
+    #: `entrega == "sistema"` (2026-11-17, autocura): inventario, capacidades,
+    #: consertar, melhorar.
+    acao_sistema: str = ""
     #: Posicao da cabeca, quando `entrega == "cabeca"`.
     pan: float | None = None
     tilt: float | None = None
@@ -190,7 +234,7 @@ _CATALOGO: tuple[AcaoFalada, ...] = (
     AcaoFalada(
         nome="me_siga",
         descricao=(
-            "andar atras da pessoa, seguindo ela pela casa e mantendo uns 80 cm; "
+            "andar atrás da pessoa, seguindo ela pela casa e mantendo uns 80 cm; "
             "use quando pedirem para seguir ou acompanhar. Para parar, a pessoa "
             "diz 'para'"
         ),
@@ -207,9 +251,9 @@ _CATALOGO: tuple[AcaoFalada, ...] = (
         nome="mapear_casa",
         descricao=(
             "sair andando sozinho pela casa para fazer o MAPA dela com o LiDAR, "
-            "indo ate onde o mapa ainda nao conhece e desviando dos obstaculos. "
+            "indo até onde o mapa ainda não conhece e desviando dos obstáculos. "
             "Use quando pedirem para mapear, explorar ou conhecer a casa (ou um "
-            "comodo). Demora varios minutos; para interromper a pessoa diz para"
+            "cômodo). Demora varios minutos; para interromper a pessoa diz para"
         ),
         entrega="navegacao",
         acao_navegacao="MAPEAR",
@@ -227,19 +271,147 @@ _CATALOGO: tuple[AcaoFalada, ...] = (
     AcaoFalada(
         nome="buscar",
         descricao=(
-            "consultar a Wikipedia sobre um assunto do mundo que voce nao "
-            "sabe (uma tecnologia, um lugar, um conceito, uma pessoa "
-            "publica). Use quando lhe perguntarem algo de conhecimento "
-            "geral que voce nao tem certeza. NAO use para o que acontece "
-            "nesta casa - quem viu quem, que horas, onde estao as coisas: "
-            "isso voce so sabe pelos seus registros. Escreva o assunto logo "
-            "depois do nome da acao, sem mais nada"
+            "consultar a internet sobre o mundo la fora: um assunto que você "
+            "não sabe (uma tecnologia, um lugar, um conceito, uma pessoa "
+            "publica), o tempo ('vai chover em Campinas', 'previsão do "
+            "tempo') ou as notícias do dia. Use quando lhe perguntarem algo "
+            "assim de que você não tem certeza. NÃO use para o que acontece "
+            "nesta casa - quem viu quem, que horas, onde estão as coisas: "
+            "isso você só sabe pelos seus registros. Escreva o assunto logo "
+            "depois do nome da ação, sem mais nada"
         ),
         entrega="internet",
         precisa_argumento=True,
         # Uma parte so: o assunto. Nao ha rotulo a separar.
         argumento_em_duas_partes=False,
-        resposta="Nao encontrei nada sobre isso.",
+        resposta="Não encontrei nada sobre isso.",
+    ),
+    # ---- MUSICA E DESENHO (2026-11-17) -----------------------------------
+    # Dono: "abrir o youtube", "colocar uma musica", "pular o anuncio", "bota
+    # um video desenho para o kamal". Quem decide o que toca e quem pode pedir
+    # e orion/mission/midia.py (desenho so da lista que o dono aprovou).
+    AcaoFalada(
+        nome="tocar_musica",
+        descricao=(
+            "tocar uma música do YouTube no seu alto-falante. Escreva depois do "
+            "nome o que tocar (a música, o cantor ou o estilo, como a pessoa "
+            "disse); sem nada, você toca músicas animadas"
+        ),
+        entrega="midia",
+        acao_midia="tocar_musica",
+        # sem argumento tambem vale ("toca uma musica"): midia.py escolhe
+        argumento_em_duas_partes=False,
+        resposta="Vou tocar uma música.",
+    ),
+    AcaoFalada(
+        nome="mostrar_desenho",
+        descricao=(
+            "mostrar um desenho animado na sua tela, só dos que o João Paulo "
+            "liberou (para o Kamal, por exemplo). Escreva depois do nome qual "
+            "desenho pediram; você mesmo diz se ele não esta liberado"
+        ),
+        entrega="midia",
+        acao_midia="mostrar_desenho",
+        # sem argumento tambem vale ("bota um desenho"): midia.py sorteia da lista
+        argumento_em_duas_partes=False,
+        resposta="Vamos ver um desenho!",
+    ),
+    AcaoFalada(
+        nome="pular_midia",
+        descricao="pular para a próxima música ou o próximo vídeo que está tocando",
+        entrega="midia",
+        acao_midia="pular",
+        resposta="Pulando.",
+    ),
+    AcaoFalada(
+        nome="parar_midia",
+        descricao="parar a música ou o vídeo que está tocando",
+        entrega="midia",
+        acao_midia="parar",
+        resposta="Pronto, parei.",
+    ),
+    # ---- A CARA (2026-11-17) -------------------------------------------------
+    # Dono: "quando mandar ele ficar bravo ou feliz ele deve expressar
+    # emotivamente", "triste e etc". O rosto mostra por alguns segundos, e a
+    # fala dele (escrita pela IA) vem no mesmo tom.
+    # ---- O LUGAR (2026-11-19, consciencia - espaco) ------------------------
+    # "Atom, aqui e a cozinha": os objetos que a camera ve agora viram a
+    # assinatura do comodo (orion/mission/lugares.py). Sem gatilho local de
+    # proposito: "aqui e o Joao Paulo" apresenta uma PESSOA - quem separa e a IA.
+    AcaoFalada(
+        nome="nomear_lugar",
+        descricao=(
+            "guardar o NOME do cômodo onde você está, quando disserem que lugar é este "
+            "(\"aqui é a cozinha\", \"este é o quarto do Kamal\"). Escreva o nome do lugar "
+            "depois do nome da ação. Não use para apresentar pessoas"
+        ),
+        entrega="lugar",
+        precisa_argumento=True,
+        argumento_em_duas_partes=False,
+        resposta="Guardei o nome deste lugar.",
+    ),
+    AcaoFalada(
+        nome="fazer_cara",
+        descricao=(
+            "mostrar uma emoção no seu rosto quando PEDIREM (fica bravo, faz "
+            "cara de triste, fica feliz, surpreso, com sono, curioso, pensativo). "
+            "Escreva a emoção depois do nome, e responda no mesmo tom, de "
+            "brincadeira"
+        ),
+        entrega="expressao",
+        precisa_argumento=True,
+        argumento_em_duas_partes=False,
+        resposta="Olha só a minha cara!",
+    ),
+    # ---- OS MEUS SISTEMAS: autocura (2026-11-17) ------------------------
+    # Dono: "vamos fazer auto cura", "ele precisa entender todos os sistemas
+    # internos dele", "quero lhe dar poderes sobre seus sistemas". Quem faz e
+    # orion/autocura/ (no Pi).
+    #
+    # NAO HA "aplicar" nem "descartar" aqui (revisao 17/11, A6): pela conversa
+    # o Kamal, o chat da webui, a propria IA e um joinha aprovavam mudanca de
+    # codigo. Bug pequeno ele aplica sozinho; o resto e `tools/autocura.py`, no
+    # Pi, por SSH.
+    AcaoFalada(
+        nome="ver_meus_sistemas",
+        descricao=(
+            "olhar os seus sistemas por dentro e dizer como estão (código, "
+            "servicos, o que está plugado no USB e no I2C, temperatura, memória)"
+        ),
+        entrega="sistema",
+        acao_sistema="inventario",
+        resposta="Vou olhar meus sistemas por dentro.",
+    ),
+    AcaoFalada(
+        nome="contar_o_que_sei_fazer",
+        descricao=(
+            "dizer tudo o que você sabe fazer (o que se pode pedir a você, o que "
+            "você faz sozinho e os seus comportamentos), lido do seu proprio código"
+        ),
+        entrega="sistema",
+        acao_sistema="capacidades",
+        resposta="Vou olhar tudo o que eu sei fazer.",
+    ),
+    AcaoFalada(
+        nome="tentar_se_consertar",
+        descricao=(
+            "ler os erros do seu proprio log e tentar escrever um conserto, que "
+            "você testa numa copia; bug pequeno você aplica sozinho, o resto o "
+            "seu criador aprova no Pi. Use só quando PEDIREM"
+        ),
+        entrega="sistema",
+        acao_sistema="consertar",
+        resposta="Vou ler os meus erros e tentar me consertar.",
+    ),
+    AcaoFalada(
+        nome="tentar_se_melhorar",
+        descricao=(
+            "olhar o que você tenta e falha muitas vezes e propor uma melhoria "
+            "no seu proprio código, que o seu criador aprova no Pi. Use só quando PEDIREM"
+        ),
+        entrega="sistema",
+        acao_sistema="melhorar",
+        resposta="Vou ver no que eu mais erro e pensar numa melhoria.",
     ),
     # ---- A CABECA (2026-08-03) ------------------------------------------
     # Nenhuma destas existia. Era o buraco que o dono apontou: "ele tem que
@@ -252,7 +424,7 @@ _CATALOGO: tuple[AcaoFalada, ...] = (
     # esta espelhada para todo mundo e o conserto e aqui.
     AcaoFalada(
         nome="olhar_esquerda",
-        descricao="virar a cabeca para a esquerda (olha pra esquerda, olha pra la)",
+        descricao="virar a cabeça para a esquerda (olha pra esquerda, olha pra la)",
         entrega="cabeca",
         pan=-PAN_LADO,
         tilt=0.0,
@@ -260,7 +432,7 @@ _CATALOGO: tuple[AcaoFalada, ...] = (
     ),
     AcaoFalada(
         nome="olhar_direita",
-        descricao="virar a cabeca para a direita",
+        descricao="virar a cabeça para a direita",
         entrega="cabeca",
         pan=PAN_LADO,
         tilt=0.0,
@@ -268,7 +440,7 @@ _CATALOGO: tuple[AcaoFalada, ...] = (
     ),
     AcaoFalada(
         nome="olhar_cima",
-        descricao="levantar a cabeca, olhar para cima ou para o teto",
+        descricao="levantar a cabeça, olhar para cima ou para o teto",
         entrega="cabeca",
         pan=0.0,
         tilt=TILT_CIMA,
@@ -276,7 +448,7 @@ _CATALOGO: tuple[AcaoFalada, ...] = (
     ),
     AcaoFalada(
         nome="olhar_baixo",
-        descricao="abaixar a cabeca, olhar para baixo ou para o chao",
+        descricao="abaixar a cabeça, olhar para baixo ou para o chao",
         entrega="cabeca",
         pan=0.0,
         tilt=TILT_BAIXO,
@@ -284,7 +456,7 @@ _CATALOGO: tuple[AcaoFalada, ...] = (
     ),
     AcaoFalada(
         nome="olhar_frente",
-        descricao="voltar a cabeca ao centro, olhar para a frente, endireitar a cabeca",
+        descricao="voltar a cabeça ao centro, olhar para a frente, endireitar a cabeça",
         entrega="cabeca",
         pan=0.0,
         tilt=0.0,
@@ -305,7 +477,7 @@ _CATALOGO: tuple[AcaoFalada, ...] = (
     ),
     AcaoFalada(
         nome="varrer_a_frente",
-        descricao="varrer a frente com o sensor de distancia, escanear o que tem na frente",
+        descricao="varrer a frente com o sensor de distância, escanear o que tem na frente",
         # PELA NAVEGACAO, NAO PELO FIRMWARE (2026-11-10, auditoria C4-01/C5-03).
         # O SCAN_FRONT cru ia ao ESP32, que nao conhece esse comando (o radar
         # de servo saiu do robo) e mesmo assim devolve ACK: o robo dizia
@@ -330,13 +502,12 @@ _CATALOGO: tuple[AcaoFalada, ...] = (
     AcaoFalada(
         nome="andar_para_frente",
         descricao=(
-            "andar para a frente (o lado da camera). Escreva depois do nome "
-            "quantos CENTIMETROS, se a pessoa disse (ex.: 30); sem numero "
-            "voce anda 50 cm. Maximo 200 cm por vez"
+            "andar para a frente (o lado da câmera). Escreva depois do nome "
+            "quantos CENTIMETROS, se a pessoa disse (ex.: 30); sem número "
+            "você anda 50 cm. Maximo 200 cm por vez"
         ),
-        entrega="navegacao",
-        acao_navegacao="GOTO",
-        parametros={"distancia_cm": 50.0, "velocidade_percent": 30.0},
+        comando="MOVE_DISTANCE",
+        parametros={"distancia_cm": 50.0, "velocidade_percent": 50.0},  # dono 22/11: inicial 50% (a 40% ficava preso)
         parametro_numerico="distancia_cm",
         maximo=200.0,
         resposta="Indo para frente.",
@@ -344,54 +515,51 @@ _CATALOGO: tuple[AcaoFalada, ...] = (
     AcaoFalada(
         nome="andar_para_tras",
         descricao=(
-            "andar de re, para tras. A palavra \"re\" (ou \"ré\") sozinha "
-            "tambem e este pedido - nunca e para ir para a frente. "
+            "andar de re, para trás. A palavra \"re\" (ou \"ré\") sozinha "
+            "também e este pedido - nunca e para ir para a frente. "
             "Escreva os CENTIMETROS depois do nome, se "
-            "a pessoa disse; sem numero voce recua 30 cm. Maximo 100 cm: "
-            "atras de voce nao ha olho nenhum alem do LiDAR"
+            "a pessoa disse; sem número você recua 30 cm. Maximo 100 cm: "
+            "atrás de você não ha olho nenhum além do LiDAR"
         ),
-        entrega="navegacao",
-        acao_navegacao="GOTO",
-        parametros={"distancia_cm": -30.0, "velocidade_percent": 30.0},
+        comando="MOVE_DISTANCE",
+        parametros={"distancia_cm": -30.0, "velocidade_percent": 50.0},
         parametro_numerico="distancia_cm",
         maximo=100.0,
         sinal=-1.0,
-        resposta="Indo para tras.",
+        resposta="Indo para trás.",
     ),
     AcaoFalada(
         nome="virar_esquerda",
         descricao=(
-            "girar o corpo inteiro no lugar para a esquerda (o robo vira, nao "
-            "so a cabeca). Escreva os GRAUS depois do nome, se a pessoa disse; "
-            "sem numero voce gira 90. Meia volta = 180"
+            "girar o corpo inteiro no lugar para a esquerda (o robo vira, não "
+            "só a cabeça). Escreva os GRAUS depois do nome, se a pessoa disse; "
+            "sem número você gira 90. Meia volta = 180"
         ),
-        entrega="navegacao",
-        acao_navegacao="GIRAR",
-        parametros={"graus": 90.0, "sentido": "ESQUERDA", "velocidade_percent": 30.0},
+        comando="TURN_LEFT",
+        parametros={"graus": 90.0, "velocidade_percent": 50.0},
         parametro_numerico="graus",
         maximo=360.0,
-        resposta="Virando a esquerda.",
+        resposta="Virando à esquerda.",
     ),
     AcaoFalada(
         nome="virar_direita",
         descricao=(
-            "girar o corpo inteiro no lugar para a direita (o robo vira, nao "
-            "so a cabeca). Escreva os GRAUS depois do nome, se a pessoa disse; "
-            "sem numero voce gira 90. Meia volta = 180"
+            "girar o corpo inteiro no lugar para a direita (o robo vira, não "
+            "só a cabeça). Escreva os GRAUS depois do nome, se a pessoa disse; "
+            "sem número você gira 90. Meia volta = 180"
         ),
-        entrega="navegacao",
-        acao_navegacao="GIRAR",
-        parametros={"graus": 90.0, "sentido": "DIREITA", "velocidade_percent": 30.0},
+        comando="TURN_RIGHT",
+        parametros={"graus": 90.0, "velocidade_percent": 50.0},
         parametro_numerico="graus",
         maximo=360.0,
-        resposta="Virando a direita.",
+        resposta="Virando à direita.",
     ),
     AcaoFalada(
         nome="calibrar_bussola",
         descricao=(
-            "calibrar a sua bussola: voce gira devagar no proprio eixo por 25 "
-            "segundos e para sozinho. Use quando pedirem, ou quando a bussola "
-            "estiver sem calibracao e voce precisar andar reto. Precisa de "
+            "calibrar a sua bussola: você gira devagar no proprio eixo por 25 "
+            "segundos e para sozinho. Use quando pedirem, ou quando a bússola "
+            "estiver sem calibração e você precisar andar reto. Precisa de "
             "espaco livre em volta"
         ),
         comando="CALIBRATE_COMPASS",
@@ -399,7 +567,7 @@ _CATALOGO: tuple[AcaoFalada, ...] = (
         # uma volta nos 25 s da coleta, e a bussola precisa ver todos os
         # lados. A 70% sao ~1,7 volta.
         parametros={"girar": True, "velocidade_percent": 70.0},
-        resposta="Vou girar devagar por uns 25 segundos para calibrar a bussola.",
+        resposta="Vou girar devagar por uns 25 segundos para calibrar a bússola.",
     ),
     # ---- O que o catalogo do robo tinha e a voz nao alcancava ------------
     AcaoFalada(
@@ -455,7 +623,7 @@ _CATALOGO: tuple[AcaoFalada, ...] = (
             "quero que voce saiba que...). Escreva o argumento como "
             "`titulo curto | a informacao completa`. O titulo e como voce vai "
             "reencontrar isso depois - use as palavras que alguem usaria ao "
-            "perguntar. NAO use para recado a uma pessoa, isso e deixar_recado"
+            "perguntar. NAO use para recado a uma pessoa, isso é deixar_recado"
         ),
         entrega="conhecimento",
         precisa_argumento=True,
@@ -476,19 +644,23 @@ def _conferir_catalogo() -> None:
     """
     for acao in _CATALOGO:
         if acao.entrega not in ENTREGAS:
-            raise RuntimeError(f"acao {acao.nome!r}: entrega {acao.entrega!r} nao existe")
+            raise RuntimeError(f"acao {acao.nome!r}: entrega {acao.entrega!r} não existe")
         if acao.entrega == "hardware" and not acao.comando:
-            raise RuntimeError(f"acao {acao.nome!r} entrega por hardware e nao tem comando")
+            raise RuntimeError(f"acao {acao.nome!r} entrega por hardware e não tem comando")
         if (acao.entrega == "navegacao") != bool(acao.acao_navegacao):
             # Sem `acao_navegacao` o despachante nao tem o que pedir ao Pi; com
             # ela fora da navegacao, ninguem a leria.
-            raise RuntimeError(f"acao {acao.nome!r}: acao_navegacao so (e sempre) na navegacao")
+            raise RuntimeError(f"acao {acao.nome!r}: acao_navegacao só (e sempre) na navegação")
+        if (acao.entrega == "midia") != bool(acao.acao_midia):
+            raise RuntimeError(f"acao {acao.nome!r}: acao_midia só (e sempre) na mídia")
+        if (acao.entrega == "sistema") != bool(acao.acao_sistema):
+            raise RuntimeError(f"acao {acao.nome!r}: acao_sistema só (e sempre) no sistema")
         if acao.entrega == "cabeca":
             if acao.pan is None or acao.tilt is None:
                 # Meia posicao nao existe: mandar so o pan deixaria o tilt
                 # onde a ultima ordem tiver deixado, e "olha pra esquerda"
                 # daria resultados diferentes conforme o passado.
-                raise RuntimeError(f"acao {acao.nome!r} mexe a cabeca sem pan/tilt completo")
+                raise RuntimeError(f"acao {acao.nome!r} mexe a cabeça sem pan/tilt completo")
             if not PAN_MIN <= acao.pan <= PAN_MAX:
                 raise RuntimeError(f"acao {acao.nome!r}: pan {acao.pan} fora dos limites")
             if not TILT_MIN <= acao.tilt <= TILT_MAX:
@@ -498,11 +670,11 @@ def _conferir_catalogo() -> None:
         ):
             # Sem padrao, "anda para frente" sem numero mandaria o firmware
             # andar 0 cm - ou pior, o valor que o firmware tiver de padrao.
-            raise RuntimeError(f"acao {acao.nome!r}: numero sem padrao ou sem teto")
+            raise RuntimeError(f"acao {acao.nome!r}: número sem padrao ou sem teto")
         if acao.entrega != "hardware" and acao.comando:
             # Dois caminhos ate o hardware no mesmo instante, e nenhum jeito de
             # dizer qual chegou primeiro.
-            raise RuntimeError(f"acao {acao.nome!r} nao e de hardware mas tem comando")
+            raise RuntimeError(f"acao {acao.nome!r} não é de hardware mas tem comando")
 
 
 _conferir_catalogo()
@@ -519,39 +691,39 @@ def bloco_para_prompt() -> str:
     """
     linhas = [f"- {acao.nome}: {acao.descricao}" for acao in _CATALOGO]
     return (
-        "VOCE PODE AGIR NO MUNDO, nao so responder.\n"
+        "VOCÊ PODE AGIR NO MUNDO, não só responder.\n"
         "Quando a pessoa PEDIR uma destas coisas, comece a resposta com uma\n"
         f"linha `{MARCADOR}nome_da_acao` e depois fale normalmente, curto.\n"
-        "Se ninguem pediu nada disso, nao escreva essa linha - a maior parte\n"
-        "da conversa nao e pedido.\n\n"
-        "O que voce sabe fazer:\n" + "\n".join(linhas) + "\n\n"
+        "Se ninguém pediu nada disso, não escreva essa linha - a maior parte\n"
+        "da conversa não é pedido.\n\n"
+        "O que você sabe fazer:\n" + "\n".join(linhas) + "\n\n"
         "Exemplos:\n"
         f"{MARCADOR}olhar_esquerda\n"
         "Olhando pra esquerda.\n\n"
         f"{MARCADOR}andar_para_frente 30\n"
         "Andando trinta centimetros.\n\n"
-        "Mas SO anuncie o movimento quando ele foi pedido ou tem a ver com o\n"
-        "assunto. Se voce resolveu olhar em volta sozinho no meio de outra\n"
-        "conversa, mande a linha da acao e responda o que perguntaram - sem\n"
+        "Mas SÓ anuncie o movimento quando ele foi pedido ou tem a ver com o\n"
+        "assunto. Se você resolveu olhar em volta sozinho no meio de outra\n"
+        "conversa, mande a linha da ação e responda o que perguntaram - sem\n"
         "narrar o movimento:\n\n"
         f"{MARCADOR}varrer_a_frente\n"
         "A fotossintese e como a planta faz o proprio alimento.\n\n"
-        f"{MARCADOR}deixar_recado Mara {SEPARADOR_ARGUMENTO} o Joao Paulo quer "
-        "falar com voce\n"
+        f"{MARCADOR}deixar_recado Mara {SEPARADOR_ARGUMENTO} o João Paulo quer "
+        "falar com você\n"
         "Combinado, aviso a Mara assim que eu a vir.\n\n"
-        "NUNCA prometa avisar alguem sem escrever a linha do recado. Sem ela\n"
-        "voce nao esta guardando nada, e a pessoa vai contar com isso.\n\n"
-        "A MESMA REGRA VALE PARA O CORPO. Sem a linha da acao, voce NAO se\n"
-        "mexeu: nenhuma roda girou, nenhum servo virou. Entao nunca escreva\n"
+        "NUNCA prometa avisar alguém sem escrever a linha do recado. Sem ela\n"
+        "você não está guardando nada, e a pessoa vai contar com isso.\n\n"
+        "A MESMA REGRA VALE PARA O CORPO. Sem a linha da ação, você NÃO se\n"
+        "mexeu: nenhuma roda girou, nenhum servo virou. Então nunca escreva\n"
         "que foi, que chegou, que olhou ou que voltou.\n\n"
-        "E mesmo COM a linha, voce nao sabe o que aconteceu depois: a acao\n"
-        "acabou de ser mandada e voce ja esta falando. Diga o que vai fazer,\n"
+        "E mesmo COM a linha, você não sabe o que aconteceu depois: a ação\n"
+        "acabou de ser mandada e você já esta falando. Diga o que vai fazer,\n"
         "nunca o que encontrou. 'Vou dar uma olhada' e verdade; 'dei uma\n"
-        "olhada e esta tudo em ordem' e invencao, e e sobre a casa da familia.\n"
-        "O que voce ESTA vendo agora vem so do bloco de fatos acima.\n\n"
-        "Se pedirem algo que nao esta na lista - ir ate um comodo pelo nome,\n"
-        "procurar uma pessoa, pegar um objeto - diga que ainda nao consegue e\n"
-        "ofereca o que da. Nao descreva fazendo."
+        "olhada e esta tudo em ordem' e invenção, e e sobre a casa da família.\n"
+        "O que você ESTA vendo agora vem só do bloco de fatos acima.\n\n"
+        "Se pedirem algo que não está na lista - ir até um cômodo pelo nome,\n"
+        "procurar uma pessoa, pegar um objeto - diga que ainda não consegue e\n"
+        "ofereca o que da. Não descreva fazendo."
     )
 
 
@@ -580,6 +752,14 @@ def parametros_do_comando(acao: AcaoFalada, argumento: str = "") -> dict:
     return parametros
 
 
+#: O catálogo pelo nome SEM sublinhado: "andarparafrente" -> andar_para_frente.
+_ACOES_SEM_SUBLINHADO: dict[str, AcaoFalada] = {nome.replace("_", ""): a for nome, a in ACOES.items()}
+
+
+def _acao_pelo_nome(nome: str) -> AcaoFalada | None:
+    return ACOES.get(nome) or _ACOES_SEM_SUBLINHADO.get(nome.replace("_", ""))
+
+
 def extrair(texto: str) -> tuple[AcaoFalada | None, str, str]:
     """Separa a acao pedida do que deve ser FALADO.
 
@@ -598,7 +778,7 @@ def extrair(texto: str) -> tuple[AcaoFalada | None, str, str]:
         return None, "", texto
     resto = texto[casado.end():].lstrip()
     argumento = casado.group(2).strip()
-    acao = ACOES.get(casado.group(1))
+    acao = _acao_pelo_nome(casado.group(1))
     if acao is None:
         # Nome fora do catalogo: o marcador some do texto assim mesmo. Ele
         # nao pode ser FALADO, e deixa-lo passar seria transformar uma

@@ -66,7 +66,7 @@ def test_texto_traz_o_mapa_e_a_bussola():
     corpo = CorpoAgora(ler=lambda: _estado(frente=80.0))
     texto = asyncio.run(corpo.texto())
     assert "frente 80 cm" in texto
-    assert "SEM calibracao" in texto
+    assert "SEM calibração" in texto
 
 
 def test_sem_estado_nao_ha_texto():
@@ -115,7 +115,7 @@ def test_rodas_no_ar_sao_denunciadas(rapido):
         [_estado(frente=200.0), _estado(frente=200.0, movendo=True), _estado(frente=199.0)],
         "MOVE_DISTANCE", {"distancia_cm": 30.0},
     )
-    assert "NAO viu eu sair do lugar" in texto
+    assert "NÃO viu eu sair do lugar" in texto
 
 
 def test_re_confere_pelo_lado_de_tras(rapido):
@@ -128,7 +128,7 @@ def test_re_confere_pelo_lado_de_tras(rapido):
 
 def test_giro_sem_bussola_nao_finge_saber(rapido):
     texto = _conferir([_estado(), _estado()], "TURN_RIGHT", {"graus": 90.0})
-    assert "nao sei quanto girei" in texto
+    assert "não sei quanto girei" in texto
 
 
 def test_giro_com_bussola_mede_os_graus(rapido):

@@ -60,7 +60,7 @@ class Cadeia:
         self.comm.adicionar_link("mission_core", self.note)
         self.nav = NavigationCore(self.bus, self.comm, CONF_M, CONF_N)
         self.trava = TravaLidar(self.bus, corpo_frente_cm=8, corpo_tras_cm=22, cegas_para_parar=2)
-        self.comm.definir_porteiro("hardware_core", self.trava.motivo_recusa)
+        self.comm.definir_porteiro("hardware_core", self.trava.observar_comando)
         # O MESMO fio do motion_core/__main__.py.
         self.comm.definir_gancho_stop(
             "hardware_core", lambda _m: self.nav.parar_ja("notebook")
@@ -680,7 +680,7 @@ async def test_varrer_a_frente_vai_pela_navegacao_e_nao_pelo_firmware():
     assert corpo == []
 
 
-# ---------- gesto "vem": o MOVE_FORWARD sem fim tem que parar ----------
+# ---------- gesto "vem": o que nao termina tem que parar ----------
 
 
 @pytest.mark.asyncio
@@ -692,11 +692,14 @@ async def test_gesto_vem_manda_parar_no_fim(preemptar):
     tarefa_bus = asyncio.create_task(bus.iniciar())
     comandos = []
     bus.subscribe("navigation.comando", lambda e: comandos.append(dict(e.dados)))
-    gesto = AtenderGesto(bus, duracao_s=0.05 if not preemptar else 5.0)
+    gesto = AtenderGesto(bus, duracao_s=0.05)
+    # 17/11: o "vem" virou CHEGAR_PERTO e espera o fim da navegacao; sem
+    # aviso no prazo (ou preemptado), o HOLD tem que sair do mesmo jeito.
+    gesto.ESPERA_CHEGAR_S = 0.1 if not preemptar else 5.0
     gesto._gesto = "vem"
     gesto._centro_x = 0.5
     tarefa = asyncio.create_task(gesto.executar())
-    await asyncio.sleep(0.2 if not preemptar else 0.1)
+    await asyncio.sleep(0.3 if not preemptar else 0.1)
     if preemptar:
         tarefa.cancel()
     try:
@@ -704,7 +707,7 @@ async def test_gesto_vem_manda_parar_no_fim(preemptar):
     except asyncio.CancelledError:
         pass
     await bus.aguardar_fila_vazia()
-    assert {"acao": "MANUAL", "comando": "MOVE_FORWARD"} in comandos
+    assert {"acao": "CHEGAR_PERTO", "origem": "gesto"} in comandos
     assert comandos[-1] == {"acao": "HOLD", "origem": "gesto"}
     bus.parar()
     tarefa_bus.cancel()
@@ -863,7 +866,7 @@ async def test_pergunta_de_hora_nao_vai_a_memoria_nem_ao_extrator():
     planner = mp.MissionPlanner(_IaQueNaoDeviaSerChamada(), memory_client=memoria)
     planner._extrator = _ExtratorEspiao()
     resposta = await planner.processar("que horas sao?")
-    assert resposta.startswith("Agora sao")
+    assert resposta.startswith("Agora são")
     assert "context" not in memoria.chamadas and "nota_buscar" not in memoria.chamadas
     assert planner._extrator.turnos == []  # nada para destilar: nao gasta cota
     assert len(memoria.lembrados) == 2  # a conversa continua gravada
@@ -882,3 +885,21 @@ async def test_parado_nao_vai_ao_extrator():
     planner._extrator = _ExtratorEspiao()
     assert await planner.processar("Fofao, para!") == mp.RESPOSTA_PARAR
     assert planner._extrator.turnos == []
+
+
+@pytest.mark.asyncio
+async def test_para_tambem_cala_a_fala():
+    """2026-11-22, medido no robô: o "para" pelo chat parou as rodas e ele
+    seguiu falando a explicação inteira - ninguém chamava o corte da fala."""
+    memoria = _MemoriaContada()
+    caladas = []
+
+    async def hw(comando, parametros=None):
+        pass
+
+    planner = mp.MissionPlanner(
+        _IaQueNaoDeviaSerChamada(), enviar_comando_hardware=hw, memory_client=memoria
+    )
+    planner.registrar_calar(lambda: caladas.append(1))
+    assert await planner.processar("para") == mp.RESPOSTA_PARAR
+    assert caladas == [1]

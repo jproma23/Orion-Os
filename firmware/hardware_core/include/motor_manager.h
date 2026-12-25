@@ -205,6 +205,17 @@ constexpr float RUMO_SENTIDO_HORARIO = 1.0f;
 // movimento com fim = parada, em vez de andar ate o fim sem dono.
 constexpr unsigned long TEMPO_RODA_TRAVADA_MS = 1500;
 
+// ARRANQUE (2026-11-22, dono: "usar PID ao começar a andar"). Medido no robô:
+// TODO movimento com fim (MOVE_DISTANCE 07:51 e 08:36, TURN 08:16) foi
+// cortado por esta proteção em 1,5 s. No chão, com peso, o teto de 75%
+// (DUTY_MAX_FRACAO) não vence o atrito PARADO de uma roda - na bancada, rodas
+// no ar, 75% bastava. Até o PRIMEIRO pulso do encoder, e por no máximo
+// ARRANQUE_MAX_MS, a roda recebe ARRANQUE_DUTY_FRACAO; com o primeiro pulso
+// (ou passado o prazo) volta o PID com o teto de sempre. Curto o bastante
+// para não esquentar motor nem ponte (10 V num motor de 6 V por 0,4 s).
+constexpr unsigned long ARRANQUE_MAX_MS = 400;
+constexpr float ARRANQUE_DUTY_FRACAO = 1.0f;
+
 // Periodo da malha de controle (PID de velocidade + reta): 50 Hz.
 constexpr unsigned long PERIODO_CONTROLE_US = 20000;
 
@@ -246,6 +257,10 @@ struct EstadoRoda {
   bool concluido = true;  // true quando nao ha movimento com alvo pendente
   //: millis() do ultimo pulso contado (ou do inicio do movimento).
   unsigned long ultimoPulsoMs = 0;
+  //: ARRANQUE (22/11): a roda ainda não deu o primeiro pulso deste movimento,
+  //: e quando o movimento começou.
+  bool arrancou = true;
+  unsigned long inicioMovimentoMs = 0;
 };
 
 class MotorManager {
@@ -438,6 +453,8 @@ class MotorManager {
   //: O ultimo movimento parou porque uma roda nao contou pulso por
   //: TEMPO_RODA_TRAVADA_MS. Fica marcado ate o proximo movimento.
   bool rodaTravada() const { return _rodaTravada; }
+  //: Qual roda disparou a proteção: "esq", "dir" ou "" (sem travada).
+  const char* rodaTravadaLado() const { return _rodaTravadaLado; }
 
   //: Quem a malha da reta esta seguindo: "bussola+encoder", "encoder" ou
   //: "nenhuma" (fora de uma reta).
@@ -467,6 +484,7 @@ class MotorManager {
   bool _movimentoFinito = false;
   unsigned long _ultimoCmdVelMs = 0;
   bool _rodaTravada = false;
+  const char* _rodaTravadaLado = "";  // "esq", "dir" ou "" (22/11)
   bool _rumoValido = false;
   float _rumoGraus = 0.0f;
   float _retaRumoAlvo = 0.0f;
@@ -577,7 +595,10 @@ class MotorManager {
     roda.pulsosInicioMovimento = roda.encoder.pulsos();
     roda.pulsosAnterior = roda.pulsosInicioMovimento;
     roda.ultimoPulsoMs = millis();
+    roda.inicioMovimentoMs = millis();
+    roda.arrancou = false;
     _rodaTravada = false;
+    _rodaTravadaLado = "";
     roda.concluido = false;
     roda.pid.zerar();
   }
@@ -592,8 +613,11 @@ class MotorManager {
       roda.pulsosInicioMovimento = roda.encoder.pulsos();
       roda.pulsosAnterior = roda.pulsosInicioMovimento;
       roda.ultimoPulsoMs = millis();
+      roda.inicioMovimentoMs = millis();
+      roda.arrancou = false;
       roda.pid.zerar();
       _rodaTravada = false;
+      _rodaTravadaLado = "";
     }
     roda.alvoRadS = alvoRadS;
     roda.pulsosAlvo = -1;
@@ -647,10 +671,13 @@ class MotorManager {
                         fabsf(roda.alvoRadS) >= CMD_VEL_MINIMO_TRAVA_RAD_S;
     if (deltaPulsos > 0 || !mandadaGirar) {
       roda.ultimoPulsoMs = millis();
+      roda.arrancou = true;  // primeiro pulso (ou alvo pequeno demais): fim do arranque
     } else if (millis() - roda.ultimoPulsoMs > TEMPO_RODA_TRAVADA_MS) {
       // Para as DUAS: uma roda andando sozinha faz o robo girar sem ninguem
       // ter pedido giro.
       _rodaTravada = true;
+      // QUAL roda (22/11): "alguma travou" deixava o diagnóstico na suposição.
+      _rodaTravadaLado = (&roda == &_esquerda) ? "esq" : "dir";
       parar();
       return;
     }
@@ -680,6 +707,11 @@ class MotorManager {
     // fminf de novo, de proposito: o teto nao pode depender so do PID estar
     // configurado certo.
     uint32_t duty = static_cast<uint32_t>(fminf(fabsf(saidaFisica), DUTY_MAX_FRACAO) * PWM_DUTY_MAX);
+    // ARRANQUE (ver ARRANQUE_MAX_MS): até o primeiro pulso, o empurrão para
+    // vencer o atrito parado - no MESMO sentido que o PID pediu.
+    if (!roda.arrancou && millis() - roda.inicioMovimentoMs < ARRANQUE_MAX_MS) {
+      duty = static_cast<uint32_t>(ARRANQUE_DUTY_FRACAO * PWM_DUTY_MAX);
+    }
     _aplicarPonte(roda, saidaFisica >= 0, duty);
   }
 };

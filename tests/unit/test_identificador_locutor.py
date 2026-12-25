@@ -24,7 +24,6 @@ from orion.voice.identificador_locutor import (  # noqa: E402
     LocutorIdentificado,
 )
 from orion.voice.voice_core import VoiceCore  # noqa: E402
-from orion.voice.wake_word import DetectorPalavraAtivacao  # noqa: E402
 
 
 def _vetor(sinal: float) -> np.ndarray:

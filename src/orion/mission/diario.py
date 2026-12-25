@@ -29,7 +29,9 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import datetime, timedelta
+import re
+import unicodedata
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 
 from orion.kernel.event_bus import EventBus, Evento
@@ -81,6 +83,8 @@ CONFIANCA_MINIMA_OBJETO = 0.60
 #: registros recentes e legíveis do que um despejo que empurra o resto para
 #: fora da janela.
 MAX_OBSERVACOES_CONTEXTO = 8
+#: De um dia que passou, quantas lembrancas de cada tipo (vi / conversei).
+MAX_LEMBRANCAS_DIA = 8
 
 
 class DiarioObservacoes:
@@ -231,7 +235,9 @@ class DiarioObservacoes:
 
     # ----- leitura -----
 
-    async def observacoes_de_hoje(self, sem_o_pedido: str = "") -> list[dict[str, str]]:
+    async def observacoes_de_hoje(
+        self, sem_o_pedido: str = "", levantar_se_falhar: bool = False
+    ) -> list[dict[str, str]]:
         """Registros de hoje, no formato que o grounding espera.
 
         Devolve lista vazia quando não há nada - e isso É informação: o
@@ -250,6 +256,10 @@ class DiarioObservacoes:
             )
         except Exception:
             logger.warning("falha ao ler o diário", exc_info=True)
+            if levantar_se_falhar:
+                # A conversa precisa SABER que falhou (19/11): lista vazia vira
+                # "nada aconteceu hoje", e isso e mentir sobre o proprio dia.
+                raise
             return []
 
         inicio_do_dia = self._agora().replace(hour=0, minute=0, second=0, microsecond=0)
@@ -274,6 +284,214 @@ class DiarioObservacoes:
         # cronológica é mais natural de ler (e de a IA narrar).
         observacoes.reverse()
         return observacoes
+
+
+    # ----- outro dia (consciencia, nivel 2: continuidade) -----
+
+    async def lembrar_dia(self, dia: date) -> dict[str, Any]:
+        """O que ficou registrado de um dia que NAO e hoje: o que vi e o que conversei.
+
+        Pedido do dono (19/11): *"quando faltar uma lembranca, Atom podera
+        dizer que nao se recorda. Nao devera inventar uma experiencia"*. Ate
+        aqui so existia o hoje: "o que fizemos ontem?" chegava a IA sem bloco
+        nenhum sobre ontem - e o silencio e o convite a inventar.
+
+        Tres respostas diferentes, e a diferenca e o ponto:
+        `ok` com listas = lembro disto; `ok` sem nada = nao ha registro (nao me
+        lembro); `ok=False` = nao consegui LER (memoria fora do ar), que nao e
+        o mesmo que "nada aconteceu".
+        """
+        inicio = datetime.combine(dia, time.min).astimezone(UTC)
+        fim = inicio + timedelta(days=1)
+        periodo = [inicio.isoformat(), fim.isoformat()]
+        lembranca: dict[str, Any] = {"dia": dia, "ok": True, "vistas": [], "conversas": []}
+        try:
+            eventos = await self._memoria.recall(
+                CATEGORIA, filtro={"origem": ORIGEM}, limite=MAX_LEMBRANCAS_DIA * 3,
+                periodo=periodo,
+            )
+            conversas = await self._memoria.recall(
+                "conversas", limite=MAX_LEMBRANCAS_DIA * 2, periodo=periodo
+            )
+        except Exception:
+            logger.warning("falha ao ler as lembrancas de %s", dia, exc_info=True)
+            lembranca["ok"] = False
+            return lembranca
+
+        def _do_dia(registro: dict[str, Any]) -> datetime | None:
+            # confere de novo: um Pi de versao velha ignora o periodo
+            quando = _parse_timestamp(registro.get("timestamp"))
+            if quando is None:
+                return None
+            if quando.tzinfo is not None:
+                quando = quando.astimezone().replace(tzinfo=None)
+            return quando if quando.date() == dia else None
+
+        for registro in eventos:
+            if registro.get("tipo") == TIPO_PEDIDO_OUVIDO:
+                continue  # o que pediram ja vem, inteiro, nas conversas
+            if (quando := _do_dia(registro)) is not None:
+                lembranca["vistas"].append(
+                    {"quando": quando.strftime("%H:%M"), "o_que": _descrever(registro)}
+                )
+        for registro in conversas:
+            if (quando := _do_dia(registro)) is not None:
+                quem = "eu disse" if registro.get("papel") == "robo" else "me disseram"
+                texto = " ".join(str(registro.get("texto") or "").split())[:160]
+                if texto:
+                    lembranca["conversas"].append(
+                        {"quando": quando.strftime("%H:%M"), "o_que": f'{quem}: "{texto}"'}
+                    )
+        for chave in ("vistas", "conversas"):
+            # recall vem do mais recente; lembrar e na ordem em que aconteceu
+            lembranca[chave] = list(reversed(lembranca[chave]))[-MAX_LEMBRANCAS_DIA:]
+        return lembranca
+
+
+    async def lembrar_assunto(self, palavras: list[str]) -> dict[str, Any]:
+        """Lembrancas de um ASSUNTO, de qualquer dia ("lembra quando...?", 19/11).
+
+        Mesmas tres respostas do `lembrar_dia`. A busca no Pi devolve o que
+        contem QUALQUER palavra; aqui se conta quantas casaram e so fica o que
+        tem pelo menos uma (um Pi de versao velha ignora o `contem` e devolve
+        tudo - sem esta conferencia, a conversa mais recente viraria lembranca).
+        """
+        lembranca: dict[str, Any] = {"palavras": palavras, "ok": True, "achados": []}
+        try:
+            conversas = await self._memoria.recall(
+                "conversas", limite=MAX_LEMBRANCAS_DIA * 4, contem={"texto": palavras}
+            )
+            eventos = await self._memoria.recall(
+                CATEGORIA, filtro={"origem": ORIGEM}, limite=MAX_LEMBRANCAS_DIA * 4,
+                contem={"payload_json": palavras},
+            )
+        except Exception:
+            logger.warning("falha ao buscar lembrancas de %s", palavras, exc_info=True)
+            lembranca["ok"] = False
+            return lembranca
+
+        candidatos: list[tuple[int, datetime, str]] = []
+        alvos = [_sem_acento(p) for p in palavras]
+        for registro, frase in (
+            *((r, _frase_da_conversa(r)) for r in conversas),
+            *((r, _descrever(r)) for r in eventos if r.get("tipo") != TIPO_PEDIDO_OUVIDO),
+        ):
+            casou = sum(1 for alvo in alvos if alvo in _sem_acento(frase))
+            quando = _parse_timestamp(registro.get("timestamp"))
+            if casou == 0 or quando is None or not frase:
+                continue
+            if quando.tzinfo is not None:
+                quando = quando.astimezone().replace(tzinfo=None)
+            candidatos.append((casou, quando, frase))
+        # mais palavras casadas primeiro; no empate, o mais recente
+        candidatos.sort(key=lambda c: (c[0], c[1]), reverse=True)
+        lembranca["achados"] = [
+            {"quando": quando.strftime("%d/%m/%Y às %H:%M"), "o_que": frase}
+            for _, quando, frase in candidatos[:MAX_LEMBRANCAS_DIA]
+        ]
+        return lembranca
+
+
+def _frase_da_conversa(registro: dict[str, Any]) -> str:
+    texto = " ".join(str(registro.get("texto") or "").split())[:160]
+    if not texto:
+        return ""
+    quem = "eu disse" if registro.get("papel") == "robo" else "me disseram"
+    return f'{quem}: "{texto}"'
+
+
+#: "Voce lembra quando...?" - PERGUNTA sobre o passado. "Lembra que..." e
+#: "lembra disso" ficam de fora de proposito: sao ordem de GUARDAR um fato
+#: (comando_local.GATILHOS_DE_GUARDAR), e "me lembra de..." e pedido de aviso.
+_PERGUNTA_LEMBRANCA = re.compile(
+    r"\b(?:(?:voce|vc|tu)\s+(?:se\s+)?lembra|se\s+lembra|(?:voce|vc|tu)\s+(?:se\s+)?recorda"
+    r"|se\s+recorda|lembra\s+(?:quando|de\s+quando|da\s+vez|daquel[ae]s?))\b"
+)
+#: O que nao e assunto: a propria pergunta, pronomes e verbos de conversa.
+_NAO_E_ASSUNTO = frozenset(
+    "voce lembra recorda quando aquele aquela aqueles aquelas daquele daquela vez "
+    "gente nossa nosso nossos nossas minha meu meus minhas sobre isso essa esse "
+    "aquilo dele dela deles delas falou falamos falei falaram conversamos conversou "
+    "disse disseram dizer contou contei contamos aconteceu fizemos fez fiz estava "
+    "estavamos tinha tinhamos teve foram agora entao depois antes ainda tambem muito "
+    "pouco coisa coisas alguma algum alguem quem qual quais onde como porque pra para "
+    "pelo pela com sem que uma umas uns isto este esta".split()
+)
+
+
+def assunto_lembrado(texto: str) -> list[str] | None:
+    """As palavras do ASSUNTO de uma pergunta de lembranca, ou None.
+
+    So as que dizem algo (4+ letras, fora a propria pergunta), as 3 mais longas:
+    nomes e coisas costumam ser as palavras compridas da frase.
+    """
+    # Palavra a palavra, para devolver a forma ORIGINAL ("música"): e ela que
+    # aparece no bloco. O acento nao atrapalha a busca - o Pi compara sem ele.
+    originais = re.findall(r"[^\W_]+", (texto or "").lower())
+    normais = [_sem_acento(p) for p in originais]
+    if (achou := _PERGUNTA_LEMBRANCA.search(" ".join(normais))) is None:
+        return None
+    depois = len(" ".join(normais)[: achou.end()].split())
+    palavras = [
+        original
+        for original, normal in zip(originais[depois:], normais[depois:], strict=True)
+        if len(normal) >= 4 and normal not in _NAO_E_ASSUNTO
+    ]
+    unicas = list(dict.fromkeys(palavras))
+    return sorted(unicas, key=len, reverse=True)[:3] or None
+
+
+#: Dias da semana como se fala, sem acento (segunda = 0, como `date.weekday`).
+DIAS_DA_SEMANA = ("segunda", "terca", "quarta", "quinta", "sexta", "sabado", "domingo")
+_DIA_DA_SEMANA = re.compile(
+    # "segunda" sozinha e ordinal ("pela segunda vez"): so vale com "-feira",
+    # com "na/no/ultima/ultimo" antes, ou com "passada/passado" depois.
+    r"\b(?:(?:na|no|nesta|neste|ultima|ultimo)\s+(segunda|terca|quarta|quinta|sexta|sabado|domingo)"
+    r"|(segunda|terca|quarta|quinta|sexta)[ -]feira"
+    r"|(segunda|terca|quarta|quinta|sexta|sabado|domingo)\s+passad[oa])\b"
+)
+_DATA = re.compile(r"\b(\d{1,2})/(\d{1,2})\b|\bdia\s+(\d{1,2})\b")
+
+
+def _sem_acento(texto: str) -> str:
+    return "".join(
+        c for c in unicodedata.normalize("NFD", (texto or "").lower())
+        if unicodedata.category(c) != "Mn"
+    )
+
+
+def dia_lembrado(texto: str, hoje: date) -> date | None:
+    """De que dia ANTERIOR a frase fala, ou None ("hoje" e o diario do dia).
+
+    So o que da para saber sem chute: ontem, anteontem, um dia da semana (o
+    mais recente que ja passou), "dia 15" e "15/11". "Semana passada" ou
+    "outro dia" nao sao UM dia - esses ficam de fora em vez de virar palpite.
+    """
+    frase = _sem_acento(texto)
+    if "anteontem" in frase:
+        return hoje - timedelta(days=2)
+    if re.search(r"\bontem\b", frase):
+        return hoje - timedelta(days=1)
+    if (achou := _DIA_DA_SEMANA.search(frase)) is not None:
+        nome = next(g for g in achou.groups() if g)
+        atras = (hoje.weekday() - DIAS_DA_SEMANA.index(nome)) % 7 or 7
+        return hoje - timedelta(days=atras)
+    if (achou := _DATA.search(frase)) is not None:
+        dia_txt, mes_txt, so_dia = achou.groups()
+        try:
+            if so_dia is not None:
+                alvo = hoje.replace(day=int(so_dia))
+                if alvo >= hoje:  # "dia 25" no dia 19: o do mes passado
+                    mes_passado = hoje.replace(day=1) - timedelta(days=1)
+                    alvo = mes_passado.replace(day=int(so_dia))
+            else:
+                alvo = date(hoje.year, int(mes_txt), int(dia_txt))
+                if alvo >= hoje:
+                    alvo = alvo.replace(year=hoje.year - 1)
+        except ValueError:
+            return None  # "31/02", "dia 31" em mes curto: nao e data
+        return alvo if alvo < hoje else None
+    return None
 
 
 def _comparavel_com(quando: datetime | None, referencia: datetime) -> datetime | None:
@@ -338,9 +556,10 @@ def _descrever(registro: dict[str, Any]) -> str:
         return f"vi um objeto da classe '{dados.get('classe', '?')}' pela câmera"
     if tipo == TIPO_PEDIDO_OUVIDO:
         return f"me pediram: \"{dados.get('texto', '?')}\""
+    if tipo == "lugar":  # orion/mission/lugares.py (espaco, 19/11)
+        from orion.mission.lugares import no_ou_na
+
+        return f"estive {no_ou_na(str(dados.get('nome', '?')))}"
     return str(tipo)
 
 
-def hoje_ate(agora: datetime, horas: int) -> datetime:
-    """Auxiliar de teste/consulta: instante de N horas atrás."""
-    return agora - timedelta(hours=horas)

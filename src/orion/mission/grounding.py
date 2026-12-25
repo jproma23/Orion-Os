@@ -16,6 +16,7 @@ gerado sem depender do Ollama.
 """
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 
 # Frase usada para marcar ausência de dado. Fica igual em todo lugar de
@@ -34,13 +35,16 @@ def _linha(rotulo: str, valor: Any, sufixo: str = "") -> str:
 
 #: Distância abaixo da qual a frente é de fato um obstáculo. Espelha
 #: `motion.min_front_distance_cm` do orion.yaml; quem chama pode sobrescrever.
-LIMIAR_OBSTACULO_CM = 25.0
+LIMIAR_OBSTACULO_CM = 23.0  # ponta do corpo (8) + 15 - dono 22/11: o limite e o corpo, +10 cm as 18:46
+#: Os outros lados, também do centro do LiDAR: traseira (22) + 5 e meia-largura (19,5) + 5.
+LIMIAR_TRAS_CM = 27.0
+LIMIAR_LADO_CM = 24.5
 
 #: Espaco minimo a frente para ANDAR de verdade - espelha `FRENTE_LIVRE_CM` do
 #: planejador (motion_core/behavior/goap.py). Entre o limiar de obstaculo e
 #: isto, a frente e CURTA: a IA lia "caminho livre por 33 cm" e mandava
 #: avancar, o GOAP via bloqueio e mandava virar - e o robo girava (2026-11-01).
-ESPACO_PARA_ANDAR_CM = 60.0
+ESPACO_PARA_ANDAR_CM = 23.0  # espelha goap.FRENTE_LIVRE_CM (corpo + 15, dono 22/11)
 
 
 def _linha_frente(distancia_cm: Any, limiar_cm: float) -> str:
@@ -164,14 +168,19 @@ def bloco_corpo(
         # existia no RetratoDoMundo, entao esta linha dizia "não sei" SEMPRE.
         # Mesmo padrão de produtor e consumidor com contratos diferentes que
         # mordeu o diário, o FOLLOW e o EstadoDoMundo neste mesmo dia.
-        _linha_lado("à minha esquerda", r.get("obstaculo_esquerda_cm"), limiar_obstaculo_cm),
-        _linha_lado("à minha direita", r.get("obstaculo_direita_cm"), limiar_obstaculo_cm),
-        _linha_lado("atrás de mim", r.get("obstaculo_tras_cm"), limiar_obstaculo_cm),
+        # CADA LADO PELO SEU PEDAÇO DE CORPO (22/11): as quatro distâncias são
+        # do centro do LiDAR, e o corpo não é igual dos quatro lados (frente 8,
+        # trás 22, lados 19,5). Um limite só fazia "atrás livre por 21 cm"
+        # com o obstáculo já DENTRO da traseira.
+        _linha_lado("à minha esquerda", r.get("obstaculo_esquerda_cm"), LIMIAR_LADO_CM),
+        _linha_lado("à minha direita", r.get("obstaculo_direita_cm"), LIMIAR_LADO_CM),
+        _linha_lado("atrás de mim", r.get("obstaculo_tras_cm"), LIMIAR_TRAS_CM),
         # Os quatro lados vem do LiDAR, que varre um PLANO a 45 cm do chao:
         # dito com todas as letras para a IA nao achar que "livre" e "vazio".
         "- (essas distâncias são do LiDAR, que gira 360° num plano a 45 cm do "
         "chão: o que for MAIS BAIXO - pé de cama, caixa, brinquedo - ele NÃO vê. "
-        "Quem vê o chão é a câmera)",
+        "Quem vê o chão é a câmera: enquanto eu ando, ela olha o chão sozinha e "
+        "eu desvio do que ela achar)",
         _linhas_8_direcoes(r.get("livre_por_direcao")),
         _linha_desvio(r.get("desvio_frontal"), bool(r.get("livre_por_direcao"))),
         _linha_rumo(r.get("rumo_graus")),
@@ -194,6 +203,16 @@ def bloco_corpo(
         linhas.append(
             "- ATENÇÃO: perdi contato com meu corpo - os dados acima podem "
             "estar desatualizados"
+        )
+    recusa = r.get("ultima_recusa")
+    if recusa:
+        # DECISAO DO DONO (13/12/2026): a IA precisa saber que o andar foi recusado
+        # pela trava de 25 cm, para escolher outra manobra.
+        linhas.append(
+            f"- há {float(recusa.get('ha_s') or 0):.0f} s o movimento para frente foi "
+            f"RECUSADO: obstáculo a {float(recusa.get('distancia_frente_cm') or 0):.0f} cm "
+            "na frente. Para avançar de novo, primeiro preciso achar outro caminho "
+            "(girar, olhar em volta) e medir a frente"
         )
     if r.get("risco_frontal_assumido"):
         # A navegação não recusa mais avançar na dúvida (decisão do dono,
@@ -254,12 +273,208 @@ def bloco_pessoas(retrato: dict[str, Any] | None, familia: list[str] | None) -> 
     return "QUEM EU VEJO:\n" + "\n".join(linhas)
 
 
-def bloco_observacoes(observacoes: list[dict[str, Any]] | None) -> str:
+_NOMES_DOS_DIAS = ("segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo")
+_MESES = (
+    "janeiro", "fevereiro", "março", "abril", "maio", "junho",
+    "julho", "agosto", "setembro", "outubro", "novembro", "dezembro",
+)
+
+
+def periodo_do_dia(hora: int) -> str:
+    if hora < 6:
+        return "madrugada"
+    if hora < 12:
+        return "manhã"
+    if hora < 18:
+        return "tarde"
+    return "noite"
+
+
+def duracao(segundos: float) -> str:
+    """Quanto tempo, em português de gente: "10 min", "3 h", "2 dias"."""
+    s = max(0.0, segundos)
+    if s < 120:
+        return "menos de 2 min"
+    if s < 3600:
+        return f"{round(s / 60)} min"
+    if s < 86400:
+        return f"{round(s / 3600)} h"
+    dias = s / 86400
+    if dias < 14:
+        return f"{round(dias)} dias" if round(dias) > 1 else "1 dia"
+    if dias < 60:
+        return f"{round(dias / 7)} semanas"
+    return f"{round(dias / 30)} meses"
+
+
+def ha_quanto(segundos: float) -> str:
+    """Tempo passado: "agora há pouco", "há 10 min", "há 3 h", "há 2 dias"."""
+    return "agora há pouco" if segundos < 120 else f"há {duracao(segundos)}"
+
+
+def ha_quantos_dias(agora: datetime, antes: datetime) -> str:
+    """Pelo CALENDÁRIO, como gente fala: "hoje, há 3 h", "ontem", "anteontem"."""
+    dias = (agora.date() - antes.date()).days
+    if dias <= 0:
+        return f"hoje, {ha_quanto((agora - antes).total_seconds())}"
+    if dias == 1:
+        return "ontem"
+    if dias == 2:
+        return "anteontem"
+    return ha_quanto((agora - antes).total_seconds())
+
+
+def quando_local(valor: Any) -> datetime | None:
+    """ISO do banco (UTC) -> hora LOCAL sem fuso, ou None."""
+    if not isinstance(valor, str):
+        return None
+    try:
+        quando = datetime.fromisoformat(valor)
+    except ValueError:
+        return None
+    return quando.astimezone().replace(tzinfo=None) if quando.tzinfo else quando
+
+
+def data_por_extenso(quando: datetime) -> str:
+    return (
+        f"{_NOMES_DOS_DIAS[quando.weekday()]}-feira"
+        if quando.weekday() < 5
+        else _NOMES_DOS_DIAS[quando.weekday()]
+    ) + f", {quando.day} de {_MESES[quando.month - 1]} de {quando.year}"
+
+
+def bloco_tempo(
+    agora: datetime,
+    ligado_desde: datetime | None = None,
+    ultima_conversa: datetime | None = None,
+    com_quem: str | None = None,
+    antes_de_hoje: datetime | None | object = ...,
+) -> str:
+    """O AGORA (consciencia, noção de tempo - 19/11).
+
+    `antes_de_hoje` (21/11, D8): a última conversa de um dia ANTERIOR, que a
+    memória do Pi passou a mandar. `...` = o Pi não mandou (versão antiga):
+    nada é dito; `None` = mandou e não há nenhuma.
+
+    Até aqui o modelo não sabia que dia nem que horas eram (o próprio planner
+    anota: "o modelo não sabe que horas são"). O diário dizia "às 09:12 vi o
+    Bruno" e a IA não sabia se eram 09:15 ou 22:00; não sabia se era manhã
+    para dizer bom dia, nem há quanto tempo não via alguém.
+    """
+    linhas = [
+        f"- hoje é {data_por_extenso(agora)} ({agora:%d/%m/%Y}); agora são "
+        f"{agora:%H:%M}, {periodo_do_dia(agora.hour)}"
+    ]
+    # Instante no futuro = relogio errado (ou dado errado): a linha sai, em
+    # vez de virar "ligado ha -3 h" ou "a ultima conversa foi amanha".
+    if ligado_desde is not None and ligado_desde <= agora:
+        linhas.append(
+            f"- estou ligado desde {ligado_desde:%d/%m/%Y %H:%M} "
+            f"({duracao((agora - ligado_desde).total_seconds())})"
+        )
+    if ultima_conversa is not None and ultima_conversa <= agora:
+        quem = f"com {com_quem}" if com_quem else "comigo"
+        linhas.append(
+            f"- a última conversa {quem} foi {ha_quantos_dias(agora, ultima_conversa)}"
+            f" ({ultima_conversa:%d/%m/%Y %H:%M})"
+        )
+    else:
+        linhas.append(
+            "- não tenho registro de conversa anterior"
+            + (f" com {com_quem}" if com_quem else "")
+            + ": não diga que se lembra de uma"
+        )
+    if isinstance(antes_de_hoje, datetime):
+        if antes_de_hoje <= agora and antes_de_hoje != ultima_conversa:
+            linhas.append(
+                f"- antes de hoje, a última conversa foi {ha_quantos_dias(agora, antes_de_hoje)}"
+                f" ({antes_de_hoje:%d/%m/%Y %H:%M})"
+            )
+    elif antes_de_hoje is None:
+        linhas.append("- antes de hoje não há nenhuma conversa registrada")
+    return "AGORA (relógio do sistema):\n" + "\n".join(linhas)
+
+
+def bloco_lembranca(lembranca: dict[str, Any], hoje: Any) -> str:
+    """O que ficou registrado de OUTRO dia (diario.lembrar_dia, 19/11).
+
+    Três casos, e cada um diz uma coisa diferente à IA: lembro disto; não
+    tenho registro (diga que não se lembra); não consegui ler (diga isso -
+    falha da memória não é "nada aconteceu").
+    """
+    dia = lembranca["dia"]
+    atras = (hoje - dia).days
+    nome = {1: "ONTEM", 2: "ANTEONTEM"}.get(atras, f"HÁ {atras} DIAS")
+    cabeca = f"O QUE EU REGISTREI {nome} ({_NOMES_DOS_DIAS[dia.weekday()]}, {dia:%d/%m/%Y}):"
+    if not lembranca.get("ok", True):
+        return (
+            f"{cabeca}\n- NÃO CONSEGUI LER minhas lembranças desse dia agora (a memória "
+            "não respondeu). Diga isso: não é que nada aconteceu, é que agora eu não sei."
+        )
+    vistas, conversas = lembranca.get("vistas") or [], lembranca.get("conversas") or []
+    if not vistas and not conversas:
+        return (
+            f"{cabeca}\n- não tenho NENHUM registro desse dia. Se perguntarem, diga que não "
+            "se lembra - não crie uma lembrança para preencher."
+        )
+    linhas = [cabeca]
+    linhas += [f"- às {v['quando']}: {v['o_que']}" for v in vistas]
+    if conversas:
+        linhas.append("- o que se conversou comigo nesse dia:")
+        linhas += [f"  - às {c['quando']}, {c['o_que']}" for c in conversas]
+    linhas.append(
+        "- isto é TUDO o que ficou registrado desse dia. O que não está aqui, eu não "
+        "lembro - e digo isso, em vez de completar."
+    )
+    return "\n".join(linhas)
+
+
+#: O diário não respondeu (19/11) - diferente de "não houve nada".
+DIARIO_ILEGIVEL = object()
+
+
+def bloco_assunto(lembranca: dict[str, Any]) -> str:
+    """Lembranças de um ASSUNTO, de qualquer dia (diario.lembrar_assunto, 19/11)."""
+    sobre = ", ".join(lembranca.get("palavras") or [])
+    cabeca = f"O QUE ACHEI NA MINHA MEMÓRIA SOBRE \"{sobre}\" (busca pelas palavras):"
+    if not lembranca.get("ok", True):
+        return (
+            f"{cabeca}\n- NÃO CONSEGUI LER minha memória agora. Diga isso: não é que "
+            "não aconteceu, é que agora eu não sei."
+        )
+    achados = lembranca.get("achados") or []
+    if not achados:
+        return (
+            f"{cabeca}\n- não achei NADA sobre isso. Se perguntarem se você lembra, diga "
+            "que não se lembra - não crie uma lembrança para preencher."
+        )
+    return "\n".join(
+        [cabeca]
+        + [f"- em {a['quando']}: {a['o_que']}" for a in achados]
+        + [
+            "- a busca é por palavra: confira se algum destes é MESMO o que a pessoa "
+            "pergunta. Se nenhum for, diga que não se lembra."
+        ]
+    )
+
+
+def bloco_observacoes(
+    observacoes: list[dict[str, Any]] | None, ilegivel: bool = False
+) -> str:
     """Registros do que o robô realmente observou (vindos da memória).
 
     Lista vazia é informação, não ausência de informação: significa "olhei e
-    não vi nada". Por isso ela é dita em voz alta em vez de omitida.
+    não vi nada". Por isso ela é dita em voz alta em vez de omitida. Mas só
+    quando a memória RESPONDEU: com ela fora do ar, "nada aconteceu" seria
+    mentir sobre o próprio dia (19/11).
     """
+    if ilegivel:
+        return (
+            "TUDO O QUE EU VI HOJE (meu diário do dia):\n"
+            "- NÃO CONSEGUI LER meu diário agora (a memória não respondeu). Se "
+            "perguntarem sobre hoje, diga isso: não é que nada aconteceu, é que "
+            "agora eu não sei."
+        )
     if not observacoes:
         return (
             "TUDO O QUE EU VI HOJE (meu diário completo do dia):\n"
@@ -381,6 +596,9 @@ def montar_contexto(
     visao_agora: str | None = None,
     limiar_obstaculo_cm: float = LIMIAR_OBSTACULO_CM,
     sentidos: str | None = None,
+    diario_ilegivel: bool = False,
+    tempo: str | None = None,
+    espaco: str | None = None,
 ) -> str:
     """Junta tudo num bloco pronto para colar no prompt de sistema."""
     partes = [
@@ -389,11 +607,16 @@ def montar_contexto(
         # faço agora?" - saber quem é e para que serve muda a resposta mais do
         # que qualquer número que venha depois.
         DISPOSICAO,
+        # O AGORA logo depois de quem sou: todo o resto (o diario de hoje, a
+        # conversa de ontem) so tem sentido sabendo que dia e que horas sao.
+        *([tempo] if tempo else []),
         bloco_corpo(retrato, limiar_obstaculo_cm),
+        # o comodo (pelo que a camera ve) junto do corpo: e o "onde" dele
+        *([espaco] if espaco else []),
         # Logo depois do corpo: o que ele sente so vale se o sentido esta vivo.
         *([sentidos] if sentidos else []),
         bloco_pessoas(retrato, familia),
-        bloco_observacoes(observacoes),
+        bloco_observacoes(observacoes, ilegivel=diario_ilegivel),
     ]
 
     # O AGORA (visão atual) entra DEPOIS do diário, marcado como presente:
@@ -403,10 +626,14 @@ def montar_contexto(
         partes.append(bloco_visao_agora(visao_agora))
 
     if conversas_recentes:
-        historico = "\n".join(
-            f"- {c.get('papel', '?')}: {c.get('texto', '')}"
-            for c in conversas_recentes[-5:]
-        )
+        def _linha(c: dict[str, Any]) -> str:
+            # com DIA, MES e ANO (19/11): "ontem voce disse" so e verdade se a
+            # IA souber de quando e cada fala
+            quando = quando_local(c.get("timestamp"))
+            data = f"({quando:%d/%m/%Y %H:%M}) " if quando else ""
+            return f"- {data}{c.get('papel', '?')}: {c.get('texto', '')}"
+
+        historico = "\n".join(_linha(c) for c in conversas_recentes[-5:])
         partes.append("CONVERSA RECENTE:\n" + historico)
 
     partes.append(REGRA_ANTI_INVENCAO)

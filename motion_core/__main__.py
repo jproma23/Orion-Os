@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import math
 import signal
 import time
 from pathlib import Path
@@ -40,6 +39,8 @@ from motion_core.behavior.estado_do_mundo import EstadoDoMundo
 from motion_core.behavior.guardiao_ram import GuardiaoRamNotebook
 from motion_core.behavior.instintos import InstintoBussola
 from motion_core.behavior.memoria_decisoes import MemoriaDeDecisoes
+from motion_core.behavior import dono_cabeca as dono_cabeca_mod
+from motion_core.behavior.dono_cabeca import DonoDaCabeca
 from motion_core.behavior.ponte_conselho import PonteConselhoIA
 from motion_core.desligamento import Desligador
 from motion_core.lidar.gerenciador import LidarManager
@@ -47,8 +48,11 @@ from motion_core.memory.api import MemoryAPI
 from motion_core.memory.bridge import PonteMemoria
 from motion_core.memory.database import DatabaseManager
 from motion_core.behavior.impulsos import Impulsos
-from motion_core.memory.experiencias import RegistradorExperiencias
+from motion_core.memory.experiencias import RegistradorExperiencias, bloco_experiencias
 from motion_core.memory.manutencao import TarefaManutencao
+from orion.autocura.servico import TOPICO_AVISO as TOPICO_AVISO_SISTEMA
+from orion.autocura.servico import TOPICO_INVENTARIO as TOPICO_INVENTARIO_SISTEMA
+from orion.autocura.servico import ServicoAutocura
 from motion_core.memory.replica_pendente import (
     FilaReplicaPendente,
     ReplicadorAutoRegenerativo,
@@ -59,10 +63,10 @@ from motion_core.navigation.navigation_core import NavigationCore
 from motion_core.navigation.trava_lidar import TravaLidar
 from motion_core.navigation.gerente_nav2 import GerenteNav2
 from motion_core.navigation.mapeamento import Mapeamento
-from motion_core.navigation.varredura_andar import ORIGEM_VARREDURA, VarreduraAoAndar
+from motion_core.navigation.varredura_andar import VarreduraAoAndar
 from motion_core.navigation.nav2_goal import Nav2Goal
 from motion_core.vision.engine import CLASSES_PESSOAS_ANIMAIS, VisionEngine
-from motion_core.webui.server import ORIGEM_OPERADOR, WebUIServer
+from motion_core.webui.server import WebUIServer
 from orion.communication.discovery import ErroVersaoIncompativel, descobrir
 from orion.communication.heartbeat import MonitorHeartbeat
 from orion.communication.service import ComunicacaoService, ErroComunicacao
@@ -118,7 +122,7 @@ async def _tentar_porta(
 
     comm.adicionar_link("hardware_core", transporte, exigir_checksum_mensagem=False)
     try:
-        await descobrir(comm, "hardware_core", event_bus, timeout_s=3.0)
+        info = await descobrir(comm, "hardware_core", event_bus, timeout_s=3.0)
     except ErroVersaoIncompativel as erro:
         # NAO e "nao achei o corpo": achei, e o firmware e de outra versao do
         # protocolo (auditoria A6). Sem esta linha o sintoma era o mesmo de
@@ -130,7 +134,13 @@ async def _tentar_porta(
         # uma proxima candidata que responda sobrescreve "hardware_core".
         return False
 
-    logger.info("Hardware Core (ESP32) conectado e confirmado em %s", porta)
+    # A versao (com o commit do .bin) chegava e era jogada fora: em 21/11
+    # custou parar o robo so para perguntar ao ESP32 o que estava gravado (D15).
+    logger.info(
+        "Hardware Core (ESP32) conectado e confirmado em %s (firmware %s)",
+        porta,
+        getattr(info, "versao_modulo", "?"),
+    )
     return True
 
 
@@ -472,59 +482,32 @@ async def principal() -> None:
     config_motion = config.secao("motion")
     config_navigation = config.secao("navigation")
     navigation = NavigationCore(event_bus, comm, config_motion, config_navigation)
-    # TRAVA DO LIDAR (2026-11-01): porteiro do enlace com as rodas. Todo
-    # comando que anda - do Notebook, da webui, do maestro ou do Nav2 - so
-    # chega ao ESP32 se o corredor a frente (ou atras) estiver livre. Ver
-    # motion_core/navigation/trava_lidar.py.
-    conf_trava = config_motion.get("trava_lidar", {})
-    chassi = config.secao("chassi") or {}
-    raio_seguranca_m = float(chassi.get("raio_seguranca_m", 0.25))
-    piso_manual_cm = float(conf_trava.get("piso_manual_cm", raio_seguranca_m * 100.0))
-    eixo_lidar_cm = 100.0 * float(chassi.get("lidar_ate_eixo_motriz_m", 0.10))
-    corpo_frente_cm = 100.0 * float(chassi.get("lidar_recuo_m", 0.08))
-    corpo_tras_cm = 100.0 * max(0.0, float(chassi.get("profundidade_m", 0.30)) - float(chassi.get("lidar_recuo_m", 0.08)))
-    meia_largura_corpo_cm = 100.0 * float(chassi.get("largura_m", 0.39)) / 2.0
-    canto_traseiro_eixo_cm = math.hypot(eixo_lidar_cm + corpo_tras_cm, meia_largura_corpo_cm)
-    raio_giro_cm = float(conf_trava.get("raio_giro_cm", canto_traseiro_eixo_cm))
-
-    # EDR-0037 (01/11 tarde) + Auditoria 10/11: BLOQUEIA por padrao.
-    # 50 cm frente/tras no autonomo, piso de 25 cm no manual (raio_seguranca_m),
-    # protecao de giro no lugar com raio em volta do eixo dianteiro (37.5 cm).
+    # TRAVA DO LIDAR (passo 4, contrato v2): saiu do caminho do movimento. O LiDAR
+    # so MEDE e informa; quem decide e a IA, com a camera. A classe fica como medidor
+    # do movimento em curso (a varredura ao andar le) e aplica os TETOS de comando
+    # (auditoria geral 2026-12-15), que nao olham obstaculo.
+    conf_tetos = config_motion.get("tetos") or {}
     trava_lidar = TravaLidar(
         event_bus,
-        distancia_cm=float(conf_trava.get("distancia_cm", 50.0)),
-        meia_largura_cm=float(conf_trava.get("meia_largura_cm", 25.0)),
-        idade_max_s=float(conf_trava.get("idade_max_s", 0.6)),
-        bloquear=bool(conf_trava.get("bloquear", True)),
-        piso_manual_cm=piso_manual_cm,
-        corpo_frente_cm=corpo_frente_cm,
-        corpo_tras_cm=corpo_tras_cm,
-        meia_largura_corpo_cm=meia_largura_corpo_cm,
-        eixo_dist_cm=eixo_lidar_cm,
-        raio_giro_cm=raio_giro_cm,
-        cegas_para_parar=int(conf_trava.get("cegas_para_parar", 2)),
-        velocidade_max_percent=float(config_motion.get("max_speed_percent", 30)),
-        distancia_max_cm=float((config_motion.get("tetos") or {}).get("distancia_max_cm", 300)),
-        giro_max_graus=float((config_motion.get("tetos") or {}).get("giro_max_graus", 720)),
-        cmd_vel_max_m_s=float((config_motion.get("tetos") or {}).get("cmd_vel_max_m_s", 0.5)),
-        cmd_vel_max_rad_s=float((config_motion.get("tetos") or {}).get("cmd_vel_max_rad_s", 1.5)),
+        velocidade_max_percent=float(config_motion.get("max_speed_percent", 70)),
+        distancia_max_cm=float(conf_tetos.get("distancia_max_cm", 300)),
+        giro_max_graus=float(conf_tetos.get("giro_max_graus", 720)),
+        cmd_vel_max_m_s=float(conf_tetos.get("cmd_vel_max_m_s", 0.5)),
+        cmd_vel_max_rad_s=float(conf_tetos.get("cmd_vel_max_rad_s", 1.5)),
     )
-
-    async def _parar_rodas() -> None:
-        try:
-            await comm.send("hardware_core", {"comando": "STOP"})
-        except ErroComunicacao:
-            logger.warning("trava do LiDAR: STOP nao chegou ao Hardware Core")
-
-    trava_lidar.ligar_parada(_parar_rodas)
-    # Watchdog: andando e o LiDAR calado alem de idade_max_s -> STOP.
-    tarefa_watchdog_trava = asyncio.create_task(trava_lidar.vigiar())
     # MODO VARREDURA AO ANDAR (2026-11-14, pedido do dono): andando para a
     # frente, a cabeca olha o CHAO e varre - o LiDAR, a 45 cm, nao ve nada
     # baixo. Quem ve e decide e o Notebook (vision/obstaculo_chao.py).
     varredura = VarreduraAoAndar(event_bus, trava_lidar, navigation, comm)
     tarefa_varredura = asyncio.create_task(varredura.iniciar())
-    comm.definir_porteiro("hardware_core", trava_lidar.motivo_recusa)
+    def _portaria_do_corpo(payload: dict) -> str | None:
+        # So a cabeca tem portaria (so o dono move). A trava saiu (passo 4): o
+        # LiDAR so registra o movimento em curso, para a varredura ao andar.
+        # Os tetos so recusam numero invalido.
+        motivo = trava_lidar.observar_comando(payload)
+        return motivo or dono_cabeca_mod.motivo_recusa(payload)
+
+    comm.definir_porteiro("hardware_core", _portaria_do_corpo)
     # STOP REPASSADO PARA A NAVEGACAO TAMBEM (2026-11-10, auditoria C1-02):
     # o "Jarvis, para" vem do Notebook e o Pi so o repassa ao corpo; sem isto
     # FOLLOW/EXPLORE/Nav2 voltavam a andar em <=200 ms. Gancho, e nao porteiro:
@@ -650,8 +633,13 @@ async def principal() -> None:
     # cria um sozinho para nao gravar em /mnt/ssd durante os testes.
     memoria_decisoes = MemoriaDeDecisoes()
 
-    # Distancias do retrato contadas da LATARIA, com as mesmas medidas da
-    # trava (auditoria C2-07).
+    # Distancias do retrato contadas da LATARIA, com as medidas do chassi
+    # (auditoria C2-07).
+    chassi = config.secao("chassi") or {}
+    corpo_frente_cm = 100.0 * float(chassi.get("lidar_recuo_m", 0.08))
+    corpo_tras_cm = 100.0 * max(0.0, float(chassi.get("profundidade_m", 0.30))
+                                - float(chassi.get("lidar_recuo_m", 0.08)))
+    meia_largura_corpo_cm = 100.0 * float(chassi.get("largura_m", 0.39)) / 2.0
     mundo = EstadoDoMundo(
         event_bus,
         corpo_frente_cm=corpo_frente_cm,
@@ -700,6 +688,10 @@ async def principal() -> None:
     # Fica None aqui e e PREENCHIDO adiante, quando `memory_api` existir - o
     # closure abaixo ve a variavel, nao o valor do momento.
     diario_leitura = None
+    # A experiencia que o robo ja viveu (2026-11-15), pelo mesmo arranjo: None
+    # ate a memoria abrir. Sem ela a IA decidia sem saber que "avancar" ja
+    # tinha falhado 17 vezes - so o "me siga" lia a tabela.
+    memoria_experiencias = None
 
     #: O ultimo contexto que FOI registrado, para nao repetir o mesmo texto de
     #: 4 KB a cada 30 s. Ver a nota no fim de `_contexto_para_ia`.
@@ -731,6 +723,7 @@ async def principal() -> None:
                 "objetos_vistos": r.objetos_vistos,
                 "livre_por_direcao": r.livre_por_direcao,
                 "desvio_frontal": r.desvio_frontal,
+                "ultima_recusa": r.ultima_recusa,
                 "bateria_nivel": r.bateria_nivel,
                 "estado_hardware": r.estado_hardware,
                 "telemetria_viva": r.telemetria_viva,
@@ -755,6 +748,12 @@ async def principal() -> None:
             # e nao vi nada", que e diferente de nao ter olhado.
             observacoes=observacoes,
         )
+        if memoria_experiencias is not None:
+            try:
+                if bloco := bloco_experiencias(await memoria_experiencias.lembrar()):
+                    contexto += "\n\n" + bloco
+            except Exception:
+                logger.warning("falha ao ler as experiencias para a IA", exc_info=True)
         # O QUE A IA DE FATO RECEBE (2026-07-30).
         #
         # Ate agora dava para ler a DECISAO dela ("IA decidiu 'explorar'") e o
@@ -805,6 +804,57 @@ async def principal() -> None:
     # perceber (publicar evento nao falha).
     event_bus.subscribe(TOPICO_PEDIDO_ALIVIO, _repassar_ao_notebook)
     event_bus.subscribe(TOPICO_RECUPERADO, _repassar_ao_notebook)
+    # O QUE ELE SENTE (2026-11-15): nasce na IA estrategica (impulsos, aqui) e
+    # quem mostra e o Notebook - rosto, ritmo da voz e tom da conversa. Sem
+    # este repasse seria mais um topico publicado no vazio.
+    event_bus.subscribe("behavior.sentindo", _repassar_ao_notebook)
+    # CHEGOU PERTO de alguem (2026-11-17): e la, no Notebook, que ele fala -
+    # chegar e ficar mudo seria so um robo parado na frente da pessoa.
+    event_bus.subscribe("navigation.chegou_perto", _repassar_ao_notebook)
+    # PERDEU QUEM SEGUIA (2026-11-22): sem este repasse o "me siga" desistia
+    # calado - so a memoria e a webui do Pi ouviam. Quem fala e o Notebook.
+    event_bus.subscribe("navigation.target_lost", _repassar_ao_notebook)
+
+    # AUTOCURA (2026-11-17, dono: "vamos fazer auto cura", "quero lhe dar
+    # poderes sobre seus sistemas", "um modulo tipo MPU6050 ele reconhecer e
+    # configurar sozinho"). Mora aqui porque aqui estao o codigo de verdade,
+    # o I2C, o ESP32 e o LiDAR. Os avisos vao ao Notebook, que fala; os
+    # pedidos (inventario, capacidades, consertar, melhorar) vem de la - e
+    # aplicar NUNCA vem: e `tools/autocura.py aprovar`, aqui, por SSH. O conserto e escrito
+    # pela IA do Notebook - ver orion/autocura/ e EDR-0039.
+    async def _pedir_conserto_a_ia(prompt_sistema: str, texto: str) -> str:
+        resposta = await comm.request(
+            "mission_core",
+            {"comando": "autocura.escrever_conserto", "prompt_sistema": prompt_sistema,
+             "texto": texto},
+            timeout_s=120.0,
+        )
+        return str((resposta.payload or {}).get("texto") or "")
+
+    async def _nada() -> list:
+        return []
+
+    raiz_projeto = Path(__file__).resolve().parent.parent
+    autocura = ServicoAutocura(
+        event_bus,
+        raiz=raiz_projeto,
+        servico_systemd="orion-motion",
+        arquivo_log=raiz_projeto / "data" / "logs" / "motion_core.log",
+        pedir_ia=_pedir_conserto_a_ia,
+        # "se melhorar": as experiencias que mais falham. `memory_api` so
+        # existe mais abaixo; o pedido so chega com o robo de pe.
+        lembrar=lambda: memory_api.lembrar() if memory_api is not None else _nada(),
+        servicos_vigiados=("orion-motion",),
+        # dono, 17/11: "auto atualizacao de pequenos bugs"
+        aplicar_pequenos_sozinho=bool(
+            (config.secao("autocura") if "autocura" in config.bruto() else {}).get(
+                "aplicar_pequenos_sozinho", False
+            )
+        ),
+    )
+    event_bus.subscribe(TOPICO_AVISO_SISTEMA, _repassar_ao_notebook)
+    event_bus.subscribe(TOPICO_INVENTARIO_SISTEMA, _repassar_ao_notebook)
+    tarefa_autocura = asyncio.create_task(autocura.vigiar())  # noqa: F841 - vive o processo
 
     # Pedido de FOTO: nasce aqui (a Vigilia ao assumir um alerta, e a acao
     # `fotografar` do contrato, que a IA estrategica pode escolher) e quem tem
@@ -854,7 +904,9 @@ async def principal() -> None:
     # barramento do Pi so entram comandos de COMPORTAMENTO (Repouso ao
     # assumir, Ronda varrendo), que sao raros - nao existe aqui a enxurrada
     # de 15 quadros/s que motivou a deduplicacao original.
-    ultimo_pan_tilt = {"ts": 0.0, "operador_ts": 0.0, "centrada": True}
+    ultimo_pan_tilt = {"ts": 0.0, "operador_ts": 0.0, "centrada": True, "pan": 0.0, "tilt": 0.0}
+    #: O UNICO que decide para onde a cabeca olha (2026-11-15).
+    dono_cabeca = DonoDaCabeca()
 
     #: Recentragem automatica da cabeca (2026-08-04), pedida pelo dono.
     #:
@@ -872,19 +924,8 @@ async def principal() -> None:
 
     # `maestro` ja nasceu como None la em cima, junto do servidor TCP.
 
-    #: Quem mexeu no joystick da cabeca fica DONO dela por este tempo, e os
-    #: comportamentos esperam a vez (2026-08-03).
-    #:
-    #: Sem isto o joystick "nao funcionava": `observar_ambiente` varre a cabeca
-    #: de -60 a +60 e o GOAP escolhe esse objetivo a cada ~30 s, entao o robo
-    #: tomava a cabeca de volta poucos segundos depois de o dono a virar - de
-    #: fora de casa isso e indistinguivel de defeito.
-    #:
-    #: A janela EXPIRA sozinha de proposito. Um "modo manual da cabeca" com
-    #: botao para ligar e desligar teria o defeito oposto: o robo pararia de
-    #: olhar em volta para sempre porque alguem esqueceu de devolver o
-    #: controle - e isso ninguem percebe ate precisar.
-    JANELA_DO_OPERADOR_S = 10.0
+    # A janela do joystick (10 s) mora em dono_cabeca.POSSE_S[OPERADOR] desde
+    # 2026-11-15, junto das outras regras de quem manda na cabeca.
 
     #: Limitador de taxa. Protege a serial de uma enxurrada de comandos (que
     #: atrasa os heartbeats, que e como o sistema detecta falha). Menor que o
@@ -895,67 +936,38 @@ async def principal() -> None:
     INTERVALO_MINIMO_S = 0.1
 
     async def _mover_servos_do_maestro(evento: Evento) -> None:
-        pan = float(evento.dados.get("pan", 0.0))
-        tilt = float(evento.dados.get("tilt", 0.0))
+        """O UNICO caminho ate os servos da cabeca (2026-11-15, dono: "a cabeca
+        tem que ser de um dono so"). Quem decide e o `DonoDaCabeca`; aqui so
+        se executa o que ele aceitou. Ver motion_core/behavior/dono_cabeca.py.
+        """
+        try:
+            pan = float(evento.dados.get("pan", 0.0))
+            tilt = float(evento.dados.get("tilt", 0.0))
+        except (TypeError, ValueError):
+            logger.warning("pedido de cabeca invalido: %r", evento.dados)
+            return
         agora = time.monotonic()
-        do_operador = evento.dados.get("origem") == ORIGEM_OPERADOR
-
-        da_varredura = evento.dados.get("origem") == ORIGEM_VARREDURA
-        if do_operador:
+        origem = dono_cabeca.origem_de(evento.dados)
+        antes = dono_cabeca.com_posse(agora)
+        decisao = dono_cabeca.decidir(
+            origem,
+            agora,
+            manual=maestro is not None and maestro.modo_controle == MODO_MANUAL,
+            varredura_ativa=varredura.ativa,
+        )
+        if not decisao.aceita:
+            logger.debug("cabeca: pedido de '%s' recusado - %s", origem, decisao.motivo)
+            await _contar_recusa_ao_notebook(origem, agora)
+            return
+        if origem != antes:
+            logger.info("cabeca: '%s' assume (antes: '%s')", origem, antes or "ninguem")
+        if origem == dono_cabeca_mod.OPERADOR:
             ultimo_pan_tilt["operador_ts"] = agora
-        elif varredura.ativa and not da_varredura:
-            # ANDANDO, A CABECA E DO CHAO (2026-11-14). Comportamento que
-            # quisesse olhar em volta agora tiraria a camera do caminho por
-            # onde o robo vai passar - e o LiDAR nao ve o que esta baixo.
-            logger.debug(
-                "pan/tilt de '%s' ignorado: varredura ao andar ativa",
-                evento.dados.get("origem"),
-            )
-            return
-        elif da_varredura and agora - ultimo_pan_tilt["operador_ts"] < JANELA_DO_OPERADOR_S:
-            # O dono acabou de mexer na cabeca pelo joystick: ele manda.
-            return
-        elif da_varredura:
-            # Passa INCLUSIVE em MANUAL: o Nav2 dirige pelo modo MANUAL (a
-            # ponte do cmd_vel pede o volante assim), e mapear a casa sem
-            # olhar o chao e justamente o que o dono pediu para nao acontecer.
-            pass
-        elif evento.dados.get("origem") == ORIGEM_RECENTRAGEM:
-            # A recentragem por ociosidade PASSA por cima de tudo, e e a unica
-            # que passa. Ver `_recentrar_cabeca_ociosa`: ela so dispara depois
-            # de 3 min sem NENHUM comando, entao nunca disputa a cabeca com
-            # ninguem - quando ela fala, nao ha mais ninguem falando.
-            pass
-        elif maestro is not None and maestro.modo_controle == MODO_MANUAL:
-            # EM MANUAL A CABECA E DO OPERADOR, E NAO POR 10 SEGUNDOS
-            # (2026-08-04).
-            #
-            # A janela de 10 s abaixo foi feita para o modo AUTONOMO, onde ela
-            # esta certa: o robo precisa voltar a olhar em volta sozinho, e um
-            # controle manual que nunca expira e um robo que para de vigiar
-            # porque alguem esqueceu de devolver a cabeca.
-            #
-            # Em MANUAL o raciocinio se inverte. O dono declarou que esta
-            # dirigindo; nao ha nada para o robo retomar. O que acontecia sem
-            # esta linha: o dono virava a cabeca, e 10 s depois o `Repouso`
-            # (que publica pan/tilt 0,0 ao assumir, para nivelar depois de um
-            # reset da placa) a puxava de volta ao centro. Da tela isso e
-            # exatamente *"eu aperto e volta"* - indistinguivel de defeito.
-            logger.debug(
-                "pan/tilt do maestro ignorado: modo MANUAL, a cabeca e do operador"
-            )
-            return
-        elif agora - ultimo_pan_tilt["operador_ts"] < JANELA_DO_OPERADOR_S:
-            # A cabeca esta na mao do dono. Em debug e nao em warning: isto e
-            # o funcionamento correto, nao uma falha - e um warning a cada
-            # varredura do maestro afogaria o log de verdade.
-            logger.debug(
-                "pan/tilt do maestro ignorado: cabeca com o operador (pan=%.1f tilt=%.1f)",
-                pan, tilt,
-            )
-            return
 
-        if agora - ultimo_pan_tilt["ts"] < INTERVALO_MINIMO_S and not da_varredura:
+        if (
+            agora - ultimo_pan_tilt["ts"] < INTERVALO_MINIMO_S
+            and origem != dono_cabeca_mod.VARREDURA
+        ):
             return
         ultimo_pan_tilt["ts"] = agora
         # Sai do centro? entao volta a haver o que recentrar. Sem esta linha a
@@ -965,8 +977,15 @@ async def principal() -> None:
         try:
             await comm.send(
                 "hardware_core",
-                {"comando": "SET_PAN_TILT", "pan_graus": pan, "tilt_graus": tilt},
+                {
+                    "comando": "SET_PAN_TILT",
+                    "pan_graus": pan,
+                    "tilt_graus": tilt,
+                    # sem a assinatura a portaria recusa - ver dono_cabeca
+                    "origem": dono_cabeca_mod.ASSINATURA,
+                },
             )
+            ultimo_pan_tilt["pan"], ultimo_pan_tilt["tilt"] = pan, tilt
             await _cabeca_movida(pan, tilt, evento.dados.get("origem"))
         except ErroComunicacao:
             # Mega ausente nao derruba o maestro (Cap 6 s.8), mas isto vai em
@@ -975,7 +994,37 @@ async def principal() -> None:
             # da visao - o servo nao se mexia e o log ficava limpo.
             logger.warning("nao consegui mover o pan/tilt (pan=%.1f tilt=%.1f)", pan, tilt)
 
+    async def _contar_recusa_ao_notebook(origem: str, agora: float) -> None:
+        """Pedido do Notebook recusado: ele precisa saber onde a cabeca ESTA.
+
+        A visao guarda a posicao em software e calcula a proxima correcao a
+        partir dela; se acha que se mexeu e nao se mexeu, a correcao seguinte
+        sai de uma base que nao existe - o "pan/tilt maluco" de 29/07. No
+        maximo uma vez por segundo: a visao pede varias vezes por segundo.
+        """
+        if origem not in (dono_cabeca_mod.VISAO, dono_cabeca_mod.CONVERSA):
+            return
+        if agora - ultimo_pan_tilt.get("recusa_avisada", float("-inf")) < 1.0:
+            return
+        ultimo_pan_tilt["recusa_avisada"] = agora
+        try:
+            await comm.publish(
+                "motion.pan_tilt",
+                {
+                    "pan": ultimo_pan_tilt.get("pan", 0.0),
+                    "tilt": ultimo_pan_tilt.get("tilt", 0.0),
+                    "origem": dono_cabeca_mod.ASSINATURA,
+                },
+                local=False,
+            )
+        except Exception:
+            logger.debug("falha ao contar a recusa da cabeca ao Notebook", exc_info=True)
+
     event_bus.subscribe("motion.pan_tilt", _mover_servos_do_maestro)
+    # O Notebook (visao, pedidos falados) PEDE por aqui - o mesmo arbitro. Nao
+    # e `motion.pan_tilt` de proposito: esse topico volta ao Notebook como o
+    # FATO da cabeca movida, e o mesmo nome nos dois sentidos faria eco.
+    event_bus.subscribe("motion.cabeca_pedido", _mover_servos_do_maestro)
 
     async def _cabeca_movida(pan: float, tilt: float, origem) -> None:
         """A cabeca FOI mandada para (pan, tilt) - o fato, nao o pedido.
@@ -999,6 +1048,8 @@ async def principal() -> None:
         """Comando que o Pi REPASSOU ao corpo (o Notebook move a cabeca direto)."""
         payload = mensagem.payload or {}
         if payload.get("comando") != "SET_PAN_TILT":
+            # rodas mandadas pelo Notebook: a autocura nao reinicia agora (B2)
+            autocura.corpo_comandado()
             return
         try:
             pan = float(payload.get("pan_graus", 0.0))
@@ -1100,7 +1151,7 @@ async def principal() -> None:
     maestro.registrar(Vigilia(event_bus, config.secao("behavior")["vigilia"]["duracao_alerta_s"]))
     maestro.registrar(AtenderGesto(event_bus))
     maestro.registrar(ControleManual(event_bus))
-    maestro.registrar(VigilanciaObstaculo(event_bus))
+    maestro.registrar(VigilanciaObstaculo(event_bus, ler_retrato=mundo.retrato))
 
     conf_ia_estrategica = config.secao("behavior")["ia_estrategica"]
     tarefa_ia_estrategica = None
@@ -1213,6 +1264,7 @@ async def principal() -> None:
     if memory_api is not None:
         # Agora sim: o banco existe, e o contexto da IA passa a ter o diario.
         diario_leitura = DiarioObservacoes(event_bus, memory_api, apenas_leitura=True)
+        memoria_experiencias = memory_api
         # O aprendizado por experiencia roda SO no Pi: os desfechos
         # navigation.* nascem neste barramento, e e daqui que o produtor
         # transforma o que aconteceu em experiencias buscaveis pelo portao.
@@ -1335,7 +1387,6 @@ async def principal() -> None:
         logger.warning("desligamento: STOP inicial falhou", exc_info=True)
     heartbeat.parar()
     tarefa_heartbeat.cancel()
-    tarefa_watchdog_trava.cancel()
     tarefa_varredura.cancel()
     tarefa_recentragem.cancel()
     if tarefa_ronda is not None:

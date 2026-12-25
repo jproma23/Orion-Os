@@ -238,9 +238,14 @@ chassi:
 motion:
   # 30 e nao 60 (EDR-0037, 01/11): bateu duas vezes no mesmo dia. Sobe so
   # depois do teste de frenagem medido com trena.
-  max_speed_percent: 30
-  # TETOS DUROS de movimento (auditoria geral 2026-12-15): aplicados no
-  # porteiro da trava a todo comando de roda, venha de onde vier.
+  # VELOCIDADE (dono, 22/11): "velocidade inicial 50% podendo chegar a 70%";
+  # a 40% ele ficava "preso, quase parado". A inicial e a dos movimentos da
+  # navegacao (EXPLORE, segmentos); a maxima e o teto (joystick da webui e a
+  # subida gradual pelo LiDAR, quando entrar).
+  velocidade_inicial_percent: 50
+  max_speed_percent: 70
+  # TETOS DUROS de movimento (auditoria geral 2026-12-15): aplicados a todo
+  # comando de roda, venha de onde vier. Nao dependem de obstaculo.
   tetos:
     distancia_max_cm: 300
     giro_max_graus: 720
@@ -249,19 +254,13 @@ motion:
   # TRAVA DO LIDAR (EDR-0037): porteiro de todo comando de roda + STOP no meio
   # do movimento + watchdog. Numeros do dono, 01/11.
   trava_lidar:
-    # false desde 2026-11-14, DECISAO DO DONO ("tudo que for trava serve para
-    # impedir"; ver project_orion_sem_travas_risco): a trava so AVISA no log
-    # ("LiDAR avisa (sem bloquear)") - nao recusa comando, nao para no meio,
-    # watchdog desligado. Contexto: preso num vao de ~1 m, ela recusava todo
-    # giro (canto a 37,5 cm) e ele ficava parado. RISCO ACEITO: foi esta trava
-    # que parou as batidas de 01/11 (EDR-0037). Ficam: velocidade 30%, o freio
-    # proprio do FOLLOW e o homem-morto do firmware. Voltar = true.
-    bloquear: false
-    distancia_cm: 50        # frente e tras, modo autonomo
-    piso_manual_cm: 25      # modo manual: obedece ate o raio de seguranca (25 cm do LiDAR; a re volta a travar)
-    meia_largura_cm: 25     # corredor: 39 cm de corpo / 2 + folga
-    raio_giro_cm: 37.5      # varredura do canto traseiro em volta do eixo dianteiro (dono, 10/11)
-    idade_max_s: 0.6        # LiDAR publica a cada 0,2 s: 3 varreduras perdidas = STOP
+    # TRAVA SAIU (passo 4, contrato v2, 12/12/2026): o LiDAR nao recusa nem para
+    # mais nada. Mede e informa; quem decide o movimento e a IA, com a camera.
+    # Ficam: velocidade 30%, o freio proprio do FOLLOW e o homem-morto do firmware.
+    # Historico: a trava parou as batidas de 01/11 (EDR-0037); 14/11 virou so aviso;
+    # 12/12 saiu. As chaves abaixo sao lidas pelo desvio de obstaculo.
+    distancia_cm: 23        # do centro do LiDAR: ponta do corpo (8 + 15: dono 22/11 18:46, +10 cm de afastamento)
+    meia_largura_cm: 24.5   # corredor: meia-largura do corpo (19,5) + margem 5 - passa em ~49 cm (dono 22/11)
   acceleration_percent: 40
   # PULSOS DE ENCODER POR METRO desde 2026-10-31 (o nome ficou de quando eram
   # passos de motor de passo). Derivado, nao digitado:
@@ -276,9 +275,15 @@ motion:
   # O encoder VOLTOU (motor DC com encoder, 2026-09-13) e conta os pulsos que
   # vao em passos_esquerda/passos_direita - a pose e MEDIDA da roda.
   odometry_correction_factor: 1.0  # calculado na autocalibracao (Cap 12 s.9)
+  # Bussola indo e voltando com o robo PARADO (2026-11-29): a orientacao fica
+  # so com o encoder ate ela estabilizar (FiltroBussola, fusao_sensores.py).
+  bussola_instavel:
+    limiar_graus: 6.0
+    amostras: 12
+    inversoes: 2                 # idas e voltas na janela para deixar de confiar
   autocalibrate_on_first_boot: true
-  min_front_distance_cm: 25      # parada reativa (Camada 1)
-  min_rear_distance_cm: 20
+  min_front_distance_cm: 23      # parada reativa (Camada 1); dono 13/12: voltou para 23 cm (funcionou ontem): ponta do corpo (8 + 15: dono 22/11 18:46, +10 cm de afastamento)
+  min_rear_distance_cm: 27       # traseira do corpo (22) + margem 5 - dono 22/11
   mission_timeout_s: 30
   wheel_base_m: 0.27             # bitola EFETIVA, medida girando com a bussola
   # calibrada (2026-10-31): a fita deu 0,36, mas o robo girava 1,35x o pedido.
@@ -306,6 +311,9 @@ navigation:
   # NINGUEM lia - o codigo usava 80 cm fixos, e 0,8 e o que rodou no teste do
   # dono em 08/11 (auditoria C6-07). Agora e lido por navigation_core.py.
   follow_distance_m: 0.8
+  # "Chegar perto" (2026-11-17): para a esta distancia da pessoa (m). Mais
+  # longe que o "me siga" de proposito: e para conversar, nao para escoltar.
+  chegar_perto_distancia_m: 1.0
   follow_lost_timeout_s: 10
   patrol_scan_before_segment: true
   obstacle_retry_max: 3
@@ -355,7 +363,7 @@ navigation:
   # [-60, 60] cobre os 120° a frente. `lidar_min_obstaculo_cm` e a menor
   # distancia em algum setor frontal que bloqueia o avanco.
   lidar_frontal_angulos_graus: [-60, 60]
-  lidar_min_obstaculo_cm: 25
+  lidar_min_obstaculo_cm: 23     # ponta do corpo (8 + 15: dono 22/11 18:46, +10 cm de afastamento)
 
 # O Nav2 (container Docker) LIGADO SO QUANDO PRECISA (2026-09-20).
 #
@@ -789,6 +797,10 @@ voice:
     no_speech_threshold: 0.6
     # Log-probabilidade media por token; abaixo disto ele esta adivinhando.
     log_prob_threshold: -1.0
+    # COM O NOME, MAIS FOLGA (2026-11-15): "Oi Atom!" saiu -1,14 e era jogado
+    # fora. Trecho com uma palavra do wake_word passa ate aqui. Sem o nome
+    # ele nao responde mesmo, entao o lixo sem nome continua sem efeito.
+    log_prob_threshold_com_nome: -1.3
     # Texto repetitivo em laco tem razao de compressao alta - assinatura
     # classica da alucinacao.
     compression_ratio_threshold: 2.4
@@ -854,6 +866,21 @@ voice:
     # novo? MECA antes de mexer aqui: o piso fixo nao acompanha a montagem.
     rms_minimo: 0.012
     janelas_de_historico: 30
+  # GRAVAR ATE O FIM DA FRASE (2026-11-17, dono: "responder mais rapido").
+  # Antes o pedido era gravado em janelas FIXAS de 5 s: "que horas sao?"
+  # (1,5 s) esperava 3,5 s de silencio antes do Whisper comecar, e a frase na
+  # virada de duas janelas saia cortada. Agora a gravacao acaba `silencio_s`
+  # depois de a pessoa parar (o VAD acima decide o que e som). So com os
+  # ouvidos do ESP32 e o VAD ligados; `habilitado: false` volta as janelas.
+  # O log diz por resposta: "tempo da resposta: transcrever X s, 1o som Y s".
+  fim_de_frase:
+    habilitado: true
+    # Silencio que fecha a frase. Curto demais corta quem pausa para pensar
+    # ("me leva ate a... cozinha"); longo demais e a espera de volta. Pausa
+    # entre palavras costuma ficar abaixo de 0,5 s.
+    silencio_s: 0.7
+    # Teto de uma frase (TV ou falatorio nao seguram a gravacao para sempre).
+    maximo_s: 12.0
   # IDENTIFICACAO DE LOCUTOR POR VOZ (2026-08-19, trazida do Notebook em
   # 2026-10-25): saber QUEM falou so pela voz, no nivel do reconhecimento
   # facial. O modelo (SpeechBrain ECAPA) roda no Notebook e compara a fala
@@ -921,6 +948,32 @@ ai:
   # resposta curta = falar logo (gerar + sintetizar demoram proporcional ao texto)
   resposta_max_tokens: 100
   system_prompt_file: "config/prompt_sistema.txt"
+  # A INTERNET (2026-11-15): clima pelo Open-Meteo, noticias por RSS, o resto
+  # pela Wikipedia e, se houver TAVILY_API_KEY em config/secrets.env, a busca
+  # geral (1.000 gratis por mes). A cidade e para "vai chover?" sem cidade -
+  # vazia, ele diz que nao sabe onde fica a casa em vez de chutar uma.
+  internet:
+    cidade_padrao: "Barreiras"
+    # Coordenadas da casa (graus decimais). Com elas "vai chover?" vai direto
+    # a previsao, sem a busca de cidade - que nao respondeu em 15/11 (duas
+    # vezes). Barreiras-BA, 12 09' S 44 59' O; a previsao devolveu altitude
+    # 467 m, que bate com a da cidade.
+    latitude: -12.1528
+    longitude: -44.99
+  # PUXAR CONVERSA (2026-11-17, dono: "buscar estar proximo das pessoas e
+  # conversar", "puxando conversas", "sempre com calma para dar tempo de
+  # ouvir"). orion/mission/iniciativa.py. Cada iniciativa e UMA chamada a IA
+  # (cota de 500/dia): com estes numeros, no maximo ~4 por hora.
+  iniciativa:
+    habilitado: true
+    # So com quem FICOU: visto sem parar ha este tempo (quem passa pela sala
+    # recebe a saudacao, nao uma conversa).
+    presenca_min_s: 20
+    # Nenhuma conversa nem saudacao ha este tempo antes de ele falar primeiro.
+    calma_s: 240
+    # No maximo uma iniciativa a cada isto, e uma por pessoa a cada por_pessoa_s.
+    intervalo_s: 900
+    por_pessoa_s: 2400
   # Modelo usado pelo Mentor de comportamento (behavior.mentor,
   # 2026-07-24) - mesmo base_url da conversa acima, so o modelo pode ser
   # diferente (aqui exige saida JSON estruturada: json_schema com enum).
@@ -1024,6 +1077,10 @@ familia:
   - nome: "Kamal"
     relacao: "irmao"
     descricao: "filho do João Paulo, e como um irmão para mim - tem 3 anos e ainda não escreve, então falo com ele por voz e gestos"
+    # Do que a pessoa gosta (2026-11-17, dono: "kamal gosta do transformers",
+    # "perguntar se o Kamal quer ver o Optimus Prime", "Peppa Pig"). A
+    # iniciativa de conversa (orion/mission/iniciativa.py) usa como assunto.
+    gostos: ["Transformers (o Optimus Prime)", "Peppa Pig"]
   - nome: "Marah"
     # Ela atende pelos tres (dito pelo dono em 2026-08-04). Sem esta lista, um
     # recado deixado para "Marisane" some: e guardado com um nome e procurado
@@ -1032,6 +1089,38 @@ familia:
     apelidos: ["Mara", "Marisane"]
     relacao: "mae"
     descricao: "como uma mãe para mim - cuidadora e zeladora da casa"
+
+# MUSICA E DESENHO (2026-11-17, dono: "abrir o youtube", "colocar uma
+# musica", "pular o anuncio", "bota um video desenho para o kamal").
+# orion/mission/midia.py decide o que toca; o rosto (orion/display/tocador.py)
+# toca com mpv + yt-dlp, sem o site do YouTube - por isso sem anuncio. Precisa
+# no Notebook: `sudo apt install mpv` e `yt-dlp` atualizado (pip, na .venv).
+midia:
+  habilitado: true
+  # Musica por busca no YouTube (5 resultados; "pula" vai para o proximo).
+  musica_busca_livre: true
+  volume: 70
+  # Enquanto alguem fala com ele ("Atom..."), a musica cai para isto.
+  volume_ouvindo: 15
+  # DESENHOS: SO OS QUE O DONO APROVAR. Uma busca solta no YouTube para uma
+  # crianca de 3 anos pode cair em qualquer coisa - quem escolhe e o pai. Cada
+  # item: nome (como o Kamal pede), apelidos, e o LINK de um canal oficial ou
+  # playlist que o dono conferiu. Vazio = o robo diz que ainda nao tem desenho
+  # liberado. Exemplo:
+  #   - nome: "Peppa Pig"
+  #     apelidos: ["Peppa", "Pepa"]
+  #     url: "https://www.youtube.com/playlist?list=..."
+  desenhos: []
+
+# AUTOCURA (EDR-0039). O robo le os proprios erros, escreve um conserto, testa
+# numa copia e - so se for um bug PEQUENO (1 arquivo, ate 15 linhas, e SO nas
+# pastas que nao movem o robo: `PEQUENO_SO_EM` em autocura/oficina.py) - aplica
+# sozinho, com o robo parado ha 1 min e o guarda instalado e observando. O resto (e toda melhoria) espera o dono aprovar no Pi:
+# `tools/autocura.py listar | ver <id> | aprovar <id>`.
+autocura:
+  # dono, 17/11: "corrija tudo inclusive auto atualizacao de pequenos bugs"
+  # 20/11: false na primeira noite, ate a autocura ser validada no robo (item C4 do plano)
+  aplicar_pequenos_sozinho: false
 
 # NAO IMPLEMENTADA (auditoria 12/11): NENHUM codigo le esta secao. Ela PARECE
 # proteger (usuarios autorizados, acoes restritas, perfil infantil) e nao
@@ -1189,7 +1278,10 @@ behavior:                        # Behavior Core / maestro (EDR-0020)
     # 08/11: sem `observar_ambiente` - era o radar de ultrassom, que saiu do
     # robo; 251 falhas e 0 sucessos no banco, e a IA o escolhia em laco parado.
     # O LiDAR ja da a frente o tempo todo (navigation_core._leituras_do_lidar).
-    acoes_permitidas: [explorar, seguir_pessoa, olhar_em_volta, parar, fotografar, acender_luz, apagar_luz, ligar_ventilador, desligar_ventilador]
+    # chegar_perto (2026-11-17): ir ate quem esta a vista e parar a ~1 m - a
+    # acao da `vontade_de_companhia` (impulsos.py). Sem estar AQUI a IA nunca a
+    # escolheria e o impulso cairia no vazio.
+    acoes_permitidas: [explorar, seguir_pessoa, chegar_perto, olhar_em_volta, parar, fotografar, acender_luz, apagar_luz, ligar_ventilador, desligar_ventilador]
     prioridade: 40
     # A CADENCIA TEM DE CABER NO ORCAMENTO DO PROVEDOR, e este numero mudou
     # de significado quando o provedor mudou.

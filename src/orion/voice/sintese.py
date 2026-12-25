@@ -30,12 +30,52 @@ from orion.voice.pronuncia import acentuar
 
 logger = logging.getLogger("orion.voice.sintese")
 
-#: Serializa o `sd.play()` da thread de fala com o `sd.stop()` do
-#: cancelamento (2026-11-10, achado C6-03). O stream do sounddevice e GLOBAL
-#: no processo, entao a trava tambem e global (e nao por instancia). Sem ela,
-#: um `sd.stop()` chamado do laco asyncio no meio de um `sd.play()` ainda
-#: abrindo o stream e a mesma corrida nativa que dava o SEGV de 05/08.
+#: Serializa a ABERTURA do stream de cada fala (C6-03 em 2026-11-10;
+#: reescrita em 2026-11-21, D12/D13). Global e nao por instancia porque o
+#: PortAudio e um so no processo. Desde 21/11 so a propria thread da fala
+#: toca no stream dela - ver `_tocar_cancelavel`.
 _trava_sd = threading.Lock()
+
+#: Pedaco de audio escrito por vez no stream da fala (2026-11-21, D12/D13).
+#: E de quanto em quanto a thread confere se cancelaram: 50 ms e curto o
+#: bastante para o "para" calar na hora e longo o bastante para nao picotar.
+BLOCO_REPRODUCAO_S = 0.05
+
+
+def _tocar_cancelavel(audio, taxa: int, dispositivo, cancelada: threading.Event, ao_comecar=None) -> None:
+    """Toca `audio` num stream SO DESTA FALA, aberto e fechado nesta thread.
+
+    POR QUE NAO `sd.play`/`sd.wait`/`sd.stop` (2026-11-21, D12 e D13): os tres
+    agem sobre o stream GLOBAL do sounddevice. Cancelar chamava `sd.stop()` do
+    laco asyncio - que faz `stream.stop()` + `stream.close()` - enquanto a
+    thread da fala, acordada justamente por essa parada, fechava o MESMO
+    stream no `finally` do `sd.wait()`. Dois `Pa_CloseStream` ao mesmo tempo:
+    `double free or corruption` (D12, aula nova por cima de outra) ou todas as
+    threads em futex (D13, "para" pelo chat no meio de uma fala). A
+    `_trava_sd` nao cobria, porque o `sd.wait()` fica fora dela.
+
+    Aqui quem cancela so levanta `cancelada`; o stream nunca sai desta thread.
+    """
+    with _trava_sd:
+        if cancelada.is_set():
+            return  # cancelaram durante a sintese: nem comeca a tocar
+        canais = 1 if audio.ndim == 1 else audio.shape[1]
+        stream = sd.OutputStream(
+            samplerate=taxa, channels=canais, dtype=audio.dtype.name, device=dispositivo
+        )
+    try:
+        stream.start()
+        if ao_comecar is not None:
+            ao_comecar()
+        bloco = max(1, int(taxa * BLOCO_REPRODUCAO_S))
+        for inicio in range(0, len(audio), bloco):
+            if cancelada.is_set():
+                stream.abort()  # descarta o que esta no buffer: cala ja
+                return
+            stream.write(audio[inicio : inicio + bloco])
+        stream.stop()  # espera o fim do buffer tocar
+    finally:
+        stream.close()
 
 
 def _recarregar_portaudio() -> None:
@@ -47,7 +87,7 @@ def _recarregar_portaudio() -> None:
     primeira fala levantava ValueError, derrubando conversa, camera e chat
     juntos (01/11 e 08/11). E o caminho que o proprio sounddevice indica para
     reler os dispositivos. Seguro aqui porque o unico stream do processo e o
-    `sd.play` desta classe, que roda sob `_trava_fala`.
+    stream de `_tocar_cancelavel`, que roda sob `_trava_fala`.
     """
     sd._terminate()
     sd._initialize()
@@ -110,10 +150,11 @@ class Sintetizador:
         #:
         #:   - `PiperVoice.synthesize_wav` - objeto C++/ONNX unico e
         #:     compartilhado, sem reentrancia;
-        #:   - `sd.play()`/`sd.wait()` - o sounddevice guarda UM stream
-        #:     global. A segunda `play` derruba o stream enquanto a primeira
-        #:     thread ainda esta dentro do `wait`, e a leitura do que ja foi
-        #:     liberado e o segfault.
+        #:   - a saida de audio - ate 21/11 era o stream GLOBAL do
+        #:     `sd.play()`/`sd.wait()`; a segunda `play` derrubava o stream com
+        #:     a primeira thread ainda no `wait` (o segfault). Hoje cada fala
+        #:     tem o seu (`_tocar_cancelavel`), mas duas ao mesmo tempo ainda
+        #:     seriam duas vozes por cima uma da outra.
         #:
         #: A trava serializa: a segunda fala espera a primeira terminar.
         #: Ela ATRASA, nunca descarta - era exatamente a ressalva escrita em
@@ -123,12 +164,20 @@ class Sintetizador:
         #: foi assim que o primeiro recado entregue da historia do projeto se
         #: perdeu, com a pessoa na frente ouvindo.
         self._trava_fala = asyncio.Lock()
+        #: SO O PIPER, sem a saida (2026-11-22, fala em esteira). A frase
+        #: seguinte e gerada (`preparar`) enquanto a atual toca: sao dois
+        #: recursos nativos diferentes, e cada um continua com UM usuario por
+        #: vez - o PiperVoice por esta trava, o stream pela `_trava_fala`.
+        #: threading, e nao asyncio: quem a segura e a thread da sintese.
+        self._trava_sintese = threading.Lock()
         #: QUANDO ele falou, para a escuta descartar o proprio eco por TEMPO
         #: (2026-11-01). `falando` cobre a fala em curso; `fim_ultima_fala` e
         #: o instante (time.monotonic) em que a ultima terminou. Mora aqui
         #: porque TODA fala passa por `falar` - resposta, saudacao, recado.
         self.falando = False
         self.fim_ultima_fala = float("-inf")
+        #: Quando o som da ultima fala comecou a tocar (monotonic) - ver `falar`.
+        self.inicio_ultimo_som = float("-inf")
         #: Chamado (DA THREAD de audio) logo antes de tocar, com o envelope da
         #: fala e o passo (2026-11-12): e o que faz a boca do rosto abrir no
         #: ritmo real da voz. Quem liga decide como levar ao barramento.
@@ -139,16 +188,30 @@ class Sintetizador:
         # Import tardio e tolerante: versoes antigas do piper nao tem
         # SynthesisConfig. Sem ele a voz sai no padrao, que e o que acontecia
         # ate hoje - nunca deixa de falar por causa de um ajuste de timbre.
+        self._voz_base = (length_scale, noise_scale, noise_w_scale)
+        self._config = self._montar_config(1.0)
+
+    def _montar_config(self, ritmo: float):
         try:
             from piper.config import SynthesisConfig
 
-            self._config = SynthesisConfig(
-                length_scale=length_scale,
+            length_scale, noise_scale, noise_w_scale = self._voz_base
+            return SynthesisConfig(
+                length_scale=length_scale * ritmo,
                 noise_scale=noise_scale,
                 noise_w_scale=noise_w_scale,
             )
         except Exception:
-            self._config = None
+            return None
+
+    def ajustar_ritmo(self, ritmo: float) -> None:
+        """O humor mexe no ritmo (2026-11-15): >1 fala mais devagar.
+
+        Multiplica o `length_scale` BASE, nunca o atual - senao dez mudancas
+        de humor seguidas acumulariam e a voz derivaria. Limitado a +-15%: a
+        voz tem que continuar sendo a mesma pessoa.
+        """
+        self._config = self._montar_config(max(0.85, min(1.15, float(ritmo))))
 
     def _sintetizar(self, texto: str) -> tuple[np.ndarray, int]:
         """Texto -> PCM 16-bit na taxa nativa do Piper, ja com o timbre."""
@@ -174,37 +237,72 @@ class Sintetizador:
             audio = _timbre.aquecer(audio, taxa)
         return audio, taxa
 
-    async def falar(self, texto: str) -> None:
-        #: Pedido de cancelamento vindo do laco asyncio (2026-11-10, C6-03).
-        #: A thread olha antes de tocar; se ja estiver tocando, o `sd.stop()`
-        #: do cancelamento interrompe o `sd.wait()`.
-        cancelada = threading.Event()
+    def calar(self) -> None:
+        """Corta a fala que está saindo AGORA (2026-11-22, pedido do dono).
 
-        def _sintetizar_e_reproduzir() -> None:
+        O "para" parava as rodas e a aula, e o robô seguia falando até o fim:
+        `interromper_fala` existia e ninguém a chamava. Só levanta a bandeira
+        da fala atual; a própria thread dela aborta o stream em até
+        BLOCO_REPRODUCAO_S (D12/D13). A fala seguinte na fila ("Parado.") sai
+        normalmente. Sem fala em andamento, não faz nada.
+        """
+        atual = getattr(self, "_cancelar_fala_atual", None)
+        if atual is not None:
+            atual.set()
+
+    def _preparar(self, texto: str) -> tuple[np.ndarray, int] | None:
+        """Texto -> audio pronto para a saida (sintese + taxa do dispositivo).
+
+        None = sem alto-falante: ele fica mudo nesta frase.
+        """
+        with self._trava_sintese:
             audio, taxa = self._sintetizar(texto)
 
-            # o dispositivo de saida pode nao suportar a taxa nativa do
-            # Piper (ex.: USB Audio Device so aceita 44100Hz) - reamostra
-            # em vez de deixar o PortAudio recusar com "Invalid sample rate".
+        # o dispositivo de saida pode nao suportar a taxa nativa do
+        # Piper (ex.: USB Audio Device so aceita 44100Hz) - reamostra
+        # em vez de deixar o PortAudio recusar com "Invalid sample rate".
+        try:
+            info = sd.query_devices(self._indice_dispositivo_saida)
+        except ValueError:
+            _recarregar_portaudio()
             try:
                 info = sd.query_devices(self._indice_dispositivo_saida)
             except ValueError:
-                _recarregar_portaudio()
-                try:
-                    info = sd.query_devices(self._indice_dispositivo_saida)
-                except ValueError:
-                    # Sem alto-falante ele fica mudo nesta frase, mas o resto
-                    # do robo continua de pe. A proxima fala tenta de novo.
-                    logger.warning(
-                        "saida de audio %r nao encontrada - frase nao falada: %r",
-                        self._indice_dispositivo_saida,
-                        texto[:60],
-                    )
-                    return
-            taxa_dispositivo = int(info["default_samplerate"])
-            if taxa_dispositivo != taxa:
-                audio = _reamostrar(audio, taxa, taxa_dispositivo)
-                taxa = taxa_dispositivo
+                # Sem alto-falante ele fica mudo nesta frase, mas o resto
+                # do robo continua de pe. A proxima fala tenta de novo.
+                logger.warning(
+                    "saida de audio %r nao encontrada - frase nao falada: %r",
+                    self._indice_dispositivo_saida,
+                    texto[:60],
+                )
+                return None
+        taxa_dispositivo = int(info["default_samplerate"])
+        if taxa_dispositivo != taxa:
+            audio = _reamostrar(audio, taxa, taxa_dispositivo)
+            taxa = taxa_dispositivo
+        return audio, taxa
+
+    async def preparar(self, texto: str) -> tuple[np.ndarray, int] | None:
+        """Gera a frase SEM tocar (2026-11-22, fala em esteira).
+
+        Quem fala por frases gera a proxima enquanto a atual toca e passa o
+        resultado para `falar(texto, pronta=...)`. Nao pega a `_trava_fala`:
+        pode correr junto de uma fala tocando, nunca junto de outra sintese.
+        """
+        return await asyncio.to_thread(self._preparar, texto)
+
+    async def falar(self, texto: str, pronta: tuple[np.ndarray, int] | None = None) -> None:
+        #: Pedido de cancelamento vindo do laco asyncio (2026-11-10, C6-03)
+        #: ou do `calar()`. A thread olha antes de tocar e a cada
+        #: BLOCO_REPRODUCAO_S tocando (`_tocar_cancelavel`); ninguem de fora
+        #: mexe no stream.
+        cancelada = threading.Event()
+
+        def _sintetizar_e_reproduzir() -> None:
+            preparada = pronta if pronta is not None else self._preparar(texto)
+            if preparada is None:
+                return
+            audio, taxa = preparada
 
             ao_tocar = getattr(self, "ao_comecar_a_tocar", None)
             if ao_tocar is not None and not cancelada.is_set():
@@ -213,17 +311,23 @@ class Sintetizador:
                 except Exception:  # noqa: BLE001
                     # rosto e enfeite: nunca impede a fala
                     logger.debug("envelope da fala falhou", exc_info=True)
-            with _trava_sd:
-                if cancelada.is_set():
-                    return  # cancelaram durante a sintese: nem comeca a tocar
-                sd.play(audio, samplerate=taxa, device=self._indice_dispositivo_saida)
-            sd.wait()
+            def _marcar_inicio() -> None:
+                # Quando o SOM comeca (2026-11-17): a voz mede "fim da fala da
+                # pessoa -> primeiro som" com isto, e a sintese do Piper fica
+                # dentro da conta - que e o que quem fala com ele sente.
+                self.inicio_ultimo_som = time.monotonic()
+
+            _tocar_cancelavel(audio, taxa, self._indice_dispositivo_saida, cancelada, _marcar_inicio)
 
         # A trava cobre a sintese E a reproducao: soltar depois do
-        # `synthesize_wav` deixaria dois `sd.play()` se cruzarem, que e a
-        # metade do problema que mata o processo. Ver `_trava_fala`.
+        # `synthesize_wav` deixaria duas falas tocando por cima uma da outra
+        # nos recursos nativos. Ver `_trava_fala`. (A sintese de uma frase
+        # PREPARADA ja aconteceu fora daqui, sob `_trava_sintese`.)
         async with self._trava_fala:
             self.falando = True
+            # Só a fala que TEM a trava é a "atual" do `calar()`: as que
+            # esperam na fila não são cortadas.
+            self._cancelar_fala_atual = cancelada
             tarefa = asyncio.ensure_future(asyncio.to_thread(_sintetizar_e_reproduzir))
             try:
                 # shield: cancelar `falar` NAO cancela a espera da thread.
@@ -235,12 +339,9 @@ class Sintetizador:
                 # e ouvia a propria voz).
                 await asyncio.shield(tarefa)
             except asyncio.CancelledError:
+                # So a bandeira: quem para o audio e a propria thread, em ate
+                # BLOCO_REPRODUCAO_S (D12/D13 - ver `_tocar_cancelavel`).
                 cancelada.set()
-                with _trava_sd:
-                    try:
-                        sd.stop()
-                    except Exception:
-                        logger.exception("sd.stop() falhou ao cancelar a fala")
                 # So solta a trava (e o `falando`) depois que a thread acabou
                 # de verdade. Outro cancel nesse meio-tempo nao encurta isso.
                 # (`asyncio.wait` nao cancela nem relanca o erro da tarefa.)
@@ -253,6 +354,7 @@ class Sintetizador:
                     logger.warning("fala cancelada terminou com erro: %r", tarefa.exception())
                 raise
             finally:
+                self._cancelar_fala_atual = None
                 self.falando = False
                 self.fim_ultima_fala = time.monotonic()
 

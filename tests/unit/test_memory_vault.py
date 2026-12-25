@@ -40,7 +40,7 @@ def test_titulo_vazio_apos_sanitizar_levanta_erro(tmp_path):
     vault = VaultConhecimento(tmp_path / "vault")
     try:
         vault.escrever_nota("???", "conteudo")
-        assert False, "deveria ter levantado ValueError"
+        raise AssertionError("deveria ter levantado ValueError")
     except ValueError:
         pass
 

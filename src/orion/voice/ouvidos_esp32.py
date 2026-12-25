@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 
 import numpy as np
 
@@ -52,6 +53,11 @@ BYTES_POR_AMOSTRA = 2
 #: é aparelho que sumiu. Não pode ser muito curto: derrubar a conexão por um
 #: engasgo de WiFi custaria uma janela de escuta a cada engasgo.
 SILENCIO_MAXIMO_S = 5.0
+
+#: Tamanho do pedaco que `gravar_frase` examina para achar o fim da fala.
+#: 100 ms: curto o bastante para o fim ser percebido logo, longo o bastante
+#: para o RMS de um pedaco nao oscilar a cada silaba.
+BLOCO_FRASE_S = 0.1
 
 
 class OuvidosESP32:
@@ -251,6 +257,78 @@ class OuvidosESP32:
             ) from erro
         janela = bytes(self._bruto[:necessario])
         del self._bruto[:necessario]
+        return self._converter(janela)
+
+    async def gravar_frase(
+        self,
+        maximo_s: float,
+        e_fala,
+        silencio_fim_s: float = 0.7,
+        esperar_inicio_s: float = 5.0,
+        continuar: bool = False,
+        ignorar_ate: float = 0.0,
+        relogio=time.monotonic,
+    ) -> np.ndarray:
+        """Grava ATE A PESSOA PARAR DE FALAR, e nao um tempo fixo (2026-11-17).
+
+        Dono: *"precisamos trabalhar uma forma dele responder mais rapido"*.
+        `gravar(5.0)` esperava os 5 s inteiros mesmo com a pessoa calada desde
+        o primeiro segundo - "que horas sao?" (1,5 s) pagava 3,5 s de silencio
+        antes de o Whisper comecar. E frase que caia na virada de duas janelas
+        saia cortada em duas.
+
+        Le em pedacos de `BLOCO_FRASE_S` e para quando:
+          - houve fala e depois `silencio_fim_s` de silencio (o fim da frase);
+          - chegou a `maximo_s` (teto, para falatorio e TV);
+          - NINGUEM comecou a falar em `esperar_inicio_s` - devolve o que tem, e
+            quem chamou ve silencio, como numa janela fixa vazia.
+
+        `e_fala(trecho)` decide o que e som (o VAD da voz, sem mexer no piso).
+        Pedacos que chegam antes de `ignorar_ate` (relogio monotonic) nao
+        contam como inicio de fala: e o rastro da PROPRIA voz do robo ainda
+        chegando pelo WiFi - sem isso o eco abriria a frase e o silencio
+        seguinte a fecharia, com a pessoa ainda nem tendo falado.
+        `continuar=True` nao joga fora o que chegou antes (ver `continuar`).
+        """
+        if not self._conectado:
+            raise ErroAudio(f"ouvidos do ESP32 indisponíveis ({self._host}:{self._porta})")
+        # O buffer e cortado pela FRENTE acima de 30 s (_limitar_buffer), o que
+        # deslocaria `lido` no meio da leitura.
+        maximo_s = min(maximo_s, _SEGUNDOS_MAXIMOS_BUFFER - 5.0)
+        if not continuar:
+            self._bruto.clear()
+        bloco = self._bytes_para(BLOCO_FRASE_S)
+        teto = self._bytes_para(maximo_s)
+        espera_inicio = self._bytes_para(esperar_inicio_s)
+        silencio_fim = self._bytes_para(silencio_fim_s)
+        lido = 0
+        falou = False
+        em_silencio = 0
+        limite_s = maximo_s * 2 + 2.0
+        try:
+            async with asyncio.timeout(limite_s):
+                while lido < teto:
+                    while len(self._bruto) < lido + bloco:
+                        self._chegou.clear()
+                        await self._chegou.wait()
+                    trecho = self._converter(bytes(self._bruto[lido : lido + bloco]))
+                    lido += bloco
+                    if relogio() >= ignorar_ate and e_fala(trecho):
+                        falou = True
+                        em_silencio = 0
+                    elif falou:
+                        em_silencio += bloco
+                        if em_silencio >= silencio_fim:
+                            break
+                    elif lido >= espera_inicio:
+                        break
+        except TimeoutError as erro:
+            raise ErroAudio(
+                f"ouvidos do ESP32 pararam de entregar áudio "
+                f"({len(self._bruto)} de {lido + bloco} bytes em {limite_s:.1f}s)"
+            ) from erro
+        janela = bytes(self._bruto[:lido])
+        del self._bruto[:lido]
         return self._converter(janela)
 
     def _converter(self, cru: bytes) -> np.ndarray:

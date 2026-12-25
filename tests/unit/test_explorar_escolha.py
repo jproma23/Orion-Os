@@ -69,3 +69,56 @@ def test_casa_toda_vista_acaba():
     g = np.full((40, 40), P, dtype=np.int16)
     g[1:39, 1:39] = L
     assert ee.escolher(g, RES, 0.0, 0.0, (1.0, 1.0), []) is None
+
+
+
+def test_sem_mapa_nao_e_completo():
+    # ANTES DA CORRECAO: nao existia essa distincao. "Sem mapa" saia como
+    # "exploracao COMPLETA".
+    assert ee.motivo_de_parada(None, RES, 0.0, 0.0, (2.0, 2.0), []) == "sem_dado"
+
+
+def test_casa_toda_vista_e_completa():
+    g = np.zeros((40, 40), dtype=np.int16)
+    g[0, :] = P
+    g[-1, :] = P
+    g[:, 0] = P
+    g[:, -1] = P
+    assert ee.motivo_de_parada(g, RES, 0.0, 0.0, (1.0, 1.0), []) == "completa"
+
+
+def test_fronteira_bloqueada_nao_e_completa():
+    # Ainda ha fronteira de verdade; so os alvos que falharam a bloqueiam.
+    # ANTES DA CORRECAO: o explorador dizia "COMPLETA" com ~20 m2 desconhecidos.
+    g = _sala_com_corredor()
+    pose = (2.0, 2.0)
+    bloqueados = [(x, y) for x, y, _n, _c in ee.grupos_de_fronteira(g, RES, 0.0, 0.0)]
+    assert bloqueados
+    assert ee.escolher(g, RES, 0.0, 0.0, pose, bloqueados) is None
+    assert ee.motivo_de_parada(g, RES, 0.0, 0.0, pose, bloqueados) == "bloqueada"
+
+
+def test_ponto_que_falha_uma_vez_pode_ser_tentado_de_novo():
+    # DECISAO DO DONO (13/12/2026): cobrir a casa toda. Um ponto que falha uma
+    # vez nao entra na lista negra. ANTES DA CORRECAO: qualquer falha ia direto
+    # para a lista negra, sem registro de tentativas.
+    falhas = []
+    esgotou = ee.registrar_falha(falhas, 2.0, 2.0)
+    assert esgotou is False
+    assert falhas == [[2.0, 2.0, 1]]
+
+
+def test_ponto_que_falha_duas_vezes_esgota_as_tentativas():
+    falhas = []
+    ee.registrar_falha(falhas, 2.0, 2.0)
+    esgotou = ee.registrar_falha(falhas, 2.0, 2.0)
+    assert esgotou is True
+
+
+def test_falha_perto_do_mesmo_ponto_conta_como_o_mesmo():
+    # A fronteira muda um pouco de uma rodada para outra: 0,2 m conta como o mesmo ponto.
+    falhas = []
+    ee.registrar_falha(falhas, 2.0, 2.0)
+    esgotou = ee.registrar_falha(falhas, 2.2, 2.0)
+    assert esgotou is True
+    assert len(falhas) == 1

@@ -14,9 +14,9 @@ import logging
 import math
 import time
 import unicodedata
+from collections.abc import Awaitable, Callable
 from enum import Enum
 from typing import Any
-from collections.abc import Awaitable, Callable
 
 from orion.kernel.event_bus import EventBus, Prioridade
 from orion.voice.captura_audio import ErroAudio, gravar_trecho
@@ -24,6 +24,10 @@ from orion.voice.sintese import Sintetizador
 from orion.voice.transcricao import Transcritor
 from orion.voice.vad import DetectorAtividadeSonora
 from orion.voice.wake_word import DetectorPalavraAtivacao
+
+#: Taxa do audio que chega ao Whisper (amostras/s). E a do ESP32 e a que o
+#: Whisper espera; serve para saber a DURACAO de uma gravacao de tamanho livre.
+TAXA_AUDIO = 16000
 
 logger = logging.getLogger("orion.voice.voice_core")
 
@@ -52,6 +56,17 @@ class EstadoVoz(str, Enum):
 #: Espera entre tentativas quando a entrada de audio esta fora (ver `executar`).
 PAUSA_COM_AUDIO_EM_FALHA_S = 2.0
 
+#: Janelas seguidas de fala MAL OUVIDA (descartada por confianca) que nao
+#: contam como silencio na sessao (D18, 2026-11-21). Acima disso a sessao
+#: volta a contar, para TV ou falatorio nao a segurarem aberta para sempre.
+MAL_OUVIDAS_SEGUIDAS_MAX = 3
+#: O MINIMO que uma janela sem fala soma nos 40 s da sessao (2026-11-26).
+#: Uma janela real nunca e menor (o fim de frase espera 0,6 s de silencio),
+#: mas uma fonte que devolve um pedaco minusculo - falha, reconexao - somava
+#: quase nada: com 10 amostras eram ~64 mil voltas, cada uma chamando o
+#: Whisper. Com 0,5 s a sessao fecha em no maximo 80.
+SILENCIO_MINIMO_POR_JANELA_S = 0.5
+
 
 class VoiceCore:
     def __init__(
@@ -71,12 +86,20 @@ class VoiceCore:
         transcritor_ativacao: Transcritor | None = None,
         detector_atividade: DetectorAtividadeSonora | None = None,
         assentamento_pos_fala_s: float = 0.9,
-        silencios_para_fechar_sessao: int = 2,
+        silencio_para_fechar_s: float = 40.0,
         identificador_locutor=None,
         exigir_palavra_ativacao: bool = True,
         comandos_aceitos_apos_convite: tuple[str, ...] = (),
+        gravar_frase=None,
+        silencio_fim_frase_s: float = 0.7,
+        maximo_frase_s: float = 12.0,
     ) -> None:
         self._event_bus = event_bus
+        #: GRAVAR ATE O FIM DA FRASE (2026-11-17) - ver `_gravar_fala`. None =
+        #: janelas de tempo fixo, como antes (o microfone local nao tem isto).
+        self._gravar_frase = gravar_frase
+        self._silencio_fim_frase_s = silencio_fim_frase_s
+        self._maximo_frase_s = maximo_frase_s
         #: Ver `_resgatar_comando_do_convite`.
         self._comandos_apos_convite = {_normalizar(c) for c in comandos_aceitos_apos_convite}
         self._indice_microfone = indice_microfone
@@ -130,7 +153,11 @@ class VoiceCore:
         #: bastante para o robo nao ficar escutando a casa inteira depois
         #: que a pessoa saiu, e longo o bastante para ela pensar antes de
         #: responder sem ser expulsa da conversa.
-        self._silencios_para_fechar_sessao = silencios_para_fechar_sessao
+        #: CONVERSA ABERTA 40 s (2026-11-22, dono: "falou Atom, ele deve
+        #: conversar ate 40 segundos+"). Antes eram 2 janelas sem fala (~10 s):
+        #: as 19:07 a sessao fechou e "Me siga!" foi ignorado. Conta o SILENCIO
+        #: em segundos de audio, nao em janelas (ver `_duracao_do_silencio`).
+        self._silencio_para_fechar_s = silencio_para_fechar_s
         #: Identifica QUEM esta falando pela voz (identificador_locutor.py).
         #: None = recurso desligado (comportamento de sempre). Quando ativo,
         #: publica `voice.person_recognized` ao achar uma voz da familia na
@@ -163,6 +190,19 @@ class VoiceCore:
         #: A ultima coisa que ELE disse, para reconhecer a propria voz quando
         #: ela volta pelo microfone - ver `_eh_eco_da_propria_fala`.
         self._ultima_fala = ""
+        #: Quando a ultima gravacao de fala ACABOU (monotonic), e se ela foi ate
+        #: o fim da frase ou uma janela fixa - para medir o tempo da resposta
+        #: (`_registrar_tempo_da_resposta`).
+        self._fim_gravacao: float | None = None
+        self._gravou_ate_o_fim_da_frase = False
+        #: Pedido de sessao SEM palavra de ativacao - ver `abrir_sessao`.
+        self._sessao_pedida = False
+
+    @property
+    def ultima_fala(self) -> str:
+        """A ultima coisa que ele disse (2026-11-17): o gesto so responde a uma
+        PERGUNTA dele - ver orion/mission/resposta_gesto.py."""
+        return self._ultima_fala
 
     @property
     def estado(self) -> EstadoVoz:
@@ -217,7 +257,7 @@ class VoiceCore:
         """
         await self._falar_com_protecao(texto)
 
-    async def _falar_com_protecao(self, texto: str) -> None:
+    async def _falar_com_protecao(self, texto: str, pronta=None, assentar: bool = True) -> None:
         """Fala `texto`, tolerando falha da saida de audio - mesma classe
         de problema ja corrigida hoje do lado da entrada (microfone) e da
         camera: hardware real falha as vezes (PortAudio transitorio,
@@ -232,12 +272,19 @@ class VoiceCore:
         # unico por onde TODAS as falas passam - resposta, saudacao, recado -,
         # entao uma linha so cobre todas.
         logger.info("falando: %.100s", texto)
+        # O ROSTO SABE O QUE ELE DISSE (2026-11-17): terminou em "?" e o "?"
+        # aparece no canto ate a resposta. Aqui e o ponto unico de toda fala
+        # (resposta, saudacao, recado, iniciativa) - um evento so cobre todas.
+        await self._event_bus.publish("voice.falando", {"texto": texto})
         # Guardado ANTES de falar: se a sintese falhar no meio, parte do audio
         # pode ter saido mesmo assim, e o eco desse pedaco tem que ser
         # reconhecido do mesmo jeito.
         self._ultima_fala = texto
         try:
-            await self._sintetizador.falar(texto)
+            if pronta is not None:
+                await self._sintetizador.falar(texto, pronta=pronta)
+            else:
+                await self._sintetizador.falar(texto)
         except Exception as erro:
             logger.exception("Falha ao falar (saida de audio)")
             await self._event_bus.publish(
@@ -267,7 +314,11 @@ class VoiceCore:
             # Isto piorou junto com a persona nova (b44d57e): antes o robo
             # terminava com ponto final, agora termina com PERGUNTA - e
             # pergunta e o que mais parece comando quando volta pelo microfone.
-            if self._assentamento_pos_fala_s > 0:
+            #
+            # `assentar=False` (2026-11-22, fala em esteira): no MEIO de uma
+            # resposta por frases a espera virava um buraco de 0,9 s entre
+            # todas as frases. Quem fala por frases assenta UMA vez, no fim.
+            if assentar and self._assentamento_pos_fala_s > 0:
                 await asyncio.sleep(self._assentamento_pos_fala_s)
 
     def _resgatar_comando_do_convite(self) -> str:
@@ -291,7 +342,53 @@ class VoiceCore:
                 return texto
         return ""
 
-    async def _gravar_sem_eco(self, duracao_s: float):
+    async def _gravar_fala(self, espera_s: float, continuar: bool = False):
+        """Grava a fala de quem conversa: ATE O FIM DA FRASE, quando da.
+
+        RESPONDER MAIS RAPIDO (2026-11-17, dono). A janela fixa de 5 s fazia
+        "que horas sao?" (1,5 s) esperar 3,5 s de silencio antes de o Whisper
+        comecar, e cortava em duas a frase que caia na virada de duas janelas.
+        Com a fonte que sabe (`OuvidosESP32.gravar_frase`) e o VAD ligado, a
+        gravacao acaba `silencio_fim_frase_s` depois de a pessoa parar.
+
+        `espera_s` e o tempo da janela antiga, e vira quanto se espera alguem
+        COMECAR a falar: sem fala nesse tempo o resultado e silencio, e a
+        sessao conta um silencio exatamente como antes. Sem fonte ou sem VAD,
+        tudo continua em janela fixa.
+        """
+        if self._gravar_frase is None or self._detector_atividade is None:
+            if continuar:
+                audio = await self._continuar_audio(espera_s)
+                self._fim_gravacao = time.monotonic()
+                self._gravou_ate_o_fim_da_frase = False
+                return audio
+            return await self._gravar_sem_eco(espera_s)
+
+        # O eco da propria voz (ainda chegando pelo WiFi) nao abre a frase.
+        fim_fala = getattr(self._sintetizador, "fim_ultima_fala", None)
+        ignorar_ate = (
+            fim_fala + self._rastro_eco_s if isinstance(fim_fala, (int, float)) else 0.0
+        )
+
+        async def _gravar():
+            return await self._gravar_frase(
+                maximo_s=self._maximo_frase_s,
+                e_fala=self._detector_atividade.e_fala,
+                silencio_fim_s=self._silencio_fim_frase_s,
+                esperar_inicio_s=espera_s,
+                continuar=continuar,
+                ignorar_ate=ignorar_ate,
+            )
+
+        if continuar:
+            # mesmo caminho de antes: logo depois da ativacao, sem fala dele no meio
+            audio = await _gravar()
+            self._fim_gravacao = time.monotonic()
+            self._gravou_ate_o_fim_da_frase = True
+            return audio
+        return await self._gravar_sem_eco(espera_s, gravar=_gravar)
+
+    async def _gravar_sem_eco(self, duracao_s: float, gravar=None):
         """Grava, e devolve SILENCIO se ele falou durante a janela (2026-11-01).
 
         O portao de eco por TEXTO (`_eh_eco_da_propria_fala`) falha quando o
@@ -307,7 +404,14 @@ class VoiceCore:
         VAD ve silencio, e sem VAD o Whisper devolve vazio.
         """
         inicio = time.monotonic()
-        audio = await self._gravar_audio(duracao_s)
+        if gravar is None:
+            audio = await self._gravar_audio(duracao_s)
+        else:
+            audio = await gravar()
+            # gravacao ate o fim da frase: o tamanho e o que veio, nao o pedido
+            duracao_s = len(audio) / TAXA_AUDIO
+        self._fim_gravacao = time.monotonic()
+        self._gravou_ate_o_fim_da_frase = gravar is not None
         falou_desde = getattr(self._sintetizador, "falou_desde", None)
         if falou_desde is None or not falou_desde(inicio, self._rastro_eco_s):
             return audio
@@ -331,6 +435,20 @@ class VoiceCore:
         logger.info("janela descartada: ele estava falando enquanto ela era gravada")
         return audio * 0
 
+    def abrir_sessao(self) -> None:
+        """Na proxima volta do ciclo, ESCUTA sem esperar o nome (2026-11-17).
+
+        Quem chama e quem acabou de falar COM alguem por iniciativa propria
+        (`mission/iniciativa.py`, "puxar conversa"): a pergunta dele termina
+        com a vez da pessoa, e exigir "Atom" antes da resposta seria pedir a
+        alguem que acabou de ser perguntado para chamar quem perguntou. A
+        sessao e a mesma de sempre: fecha sozinha no silencio.
+
+        So marca: a gravacao em curso (a vigilia do nome) termina e e
+        descartada como eco da propria fala, e a volta seguinte abre a sessao.
+        """
+        self._sessao_pedida = True
+
     async def ciclo_uma_vez(self) -> bool:
         """Um ciclo: escuta uma janela curta, verifica a palavra de
         ativacao e, se detectada, processa um comando completo ate falar a
@@ -340,6 +458,17 @@ class VoiceCore:
         Sem palavra de ativacao (`exigir_palavra_ativacao=False`), o ciclo e
         a propria sessao: escuta e responde ate o silencio, e o `executar()`
         abre outra em seguida. Retorna False, porque nao ha ativacao a contar."""
+        if self._sessao_pedida:
+            self._sessao_pedida = False
+            logger.info("sessao aberta por iniciativa propria - escutando sem o nome")
+            try:
+                await self._conversar_ate_o_silencio()
+                await self._definir_estado(EstadoVoz.IDLE)
+            finally:
+                # o mesmo fim de sempre: Atender, saudacao e iniciativa soltam
+                await self._event_bus.publish("voice.session_ended", {})
+            return False
+
         if not self._exigir_palavra_ativacao:
             await self._conversar_ate_o_silencio()
             await self._definir_estado(EstadoVoz.IDLE)
@@ -363,6 +492,17 @@ class VoiceCore:
 
         texto_janela = await self._transcritor_ativacao.transcrever(audio_janela)
         if not self._detector.verificar(texto_janela):
+            # COMANDO CURTO SEM O NOME (2026-11-22, dono: "para" e "me siga"
+            # valem a qualquer hora). So a frase IGUAL a um da lista curta
+            # (`comandos_aceitos_apos_convite`); qualquer outra continua
+            # precisando do nome - e o que segura TV e conversa ao lado (08/11).
+            if _normalizar(texto_janela) in self._comandos_apos_convite:
+                logger.info("comando curto sem o nome: %r", texto_janela)
+                await self._event_bus.publish("voice.command_received", {"texto": texto_janela})
+                await self._event_bus.publish("voice.transcription_ready", {"texto": texto_janela})
+                await self._responder(texto_janela)
+                await self._definir_estado(EstadoVoz.IDLE)
+                return True
             await self._definir_estado(EstadoVoz.IDLE)
             return False
 
@@ -393,7 +533,9 @@ class VoiceCore:
                 # ouve o que chegou em seguida. So se vier silencio e que ele diz
                 # "pode falar" e espera, como antes.
                 try:
-                    audio_seguinte = await self._continuar_audio(self._duracao_janela_escuta_s)
+                    audio_seguinte = await self._gravar_fala(
+                        self._duracao_janela_escuta_s, continuar=True
+                    )
                 except ErroAudio as erro:
                     await self._publicar_erro_audio(erro)
                     return False
@@ -410,7 +552,7 @@ class VoiceCore:
 
                 await self._definir_estado(EstadoVoz.TRANSCRIBING)
                 try:
-                    audio_comando = await self._gravar_sem_eco(self._duracao_comando_s)
+                    audio_comando = await self._gravar_fala(self._duracao_comando_s)
                 except ErroAudio as erro:
                     await self._publicar_erro_audio(erro)
                     return False
@@ -465,6 +607,7 @@ class VoiceCore:
         repetir isto sem repetir a deteccao da palavra de ativacao."""
         await self._definir_estado(EstadoVoz.THINKING)
         _t_pensar = time.monotonic()
+        self._pedido_pronto = time.monotonic()
         if self._processar_comando_em_frases is not None:
             await self._responder_falando_por_frases(texto_comando)
             logger.info("tempo: pensar+falar %.2fs", time.monotonic() - _t_pensar)
@@ -479,7 +622,43 @@ class VoiceCore:
         await self._definir_estado(EstadoVoz.SPEAKING)
         await self._event_bus.publish("voice.response_started", {"texto": resposta})
         await self._falar_com_protecao(resposta)
+        self._registrar_tempo_da_resposta()
         await self._event_bus.publish("voice.response_finished", {"texto": resposta})
+
+    def _registrar_tempo_da_resposta(self) -> None:
+        """Uma linha por resposta: quanto custou cada etapa (2026-11-17).
+
+        Dono: "responder mais rapido". Sem isto so dava para chutar onde o
+        tempo ia - e o chute de 31/10 (trocar o Whisper) quase custou o acerto
+        da transcricao. As etapas, a partir do fim da gravacao:
+
+            transcrever  fim da gravacao -> pedido em texto (Whisper + portoes)
+            1o som       pedido em texto -> primeiro som no alto-falante
+                         (IA ate a 1a frase + Piper sintetizando)
+
+        `fim de frase` e o silencio que a gravacao espera para saber que a
+        pessoa acabou - ele tambem e sentido por quem fala, e e um numero de
+        config, nao medido. Na janela fixa essa espera e desconhecida (ate a
+        janela inteira), e o log diz isso.
+        """
+        fim = self._fim_gravacao
+        pronto = getattr(self, "_pedido_pronto", None)
+        som = getattr(self._sintetizador, "inicio_ultimo_som", None)
+        self._fim_gravacao = None
+        if fim is None or pronto is None or not isinstance(som, (int, float)) or som < pronto:
+            return
+        espera = (
+            f"fim de frase {self._silencio_fim_frase_s:.1f} s"
+            if self._gravou_ate_o_fim_da_frase
+            else "janela fixa (espera desconhecida)"
+        )
+        logger.info(
+            "tempo da resposta: transcrever %.1f s, 1o som %.1f s, total %.1f s (+ %s)",
+            pronto - fim,
+            som - pronto,
+            som - fim,
+            espera,
+        )
 
     async def _identificar_falante(self, audio) -> None:
         """Publica `voice.person_recognized` se o audio pertencer a uma voz
@@ -529,11 +708,24 @@ class VoiceCore:
         propria resposta e conversar consigo mesmo em laco - que e exatamente
         o que aconteceu em 2026-08-02 antes daquele conserto.
         """
-        silencios = 0
-        while silencios < self._silencios_para_fechar_sessao:
+        # A SESSAO FECHAVA EM 2 s (2026-11-21, D18). Medido as 18:27:20: o
+        # "Oi? Pode falar!" abriu a sessao e ela fechou 2 s depois, sem uma
+        # transcricao no meio. Cada barulho curto abre a gravacao ate o fim da
+        # frase, que acaba 0,7 s depois; o `tem_som` da janela inteira diz que
+        # nao era fala e ela contava um silencio INTEIRO - dois barulhos
+        # queimavam as duas janelas de 5 s. E frase de gente mal transcrita
+        # (descartada por confianca) tambem contava como silencio.
+        #   - janela de barulho curta (menos da metade da espera) vale meio
+        #     silencio;
+        #   - janela em que o Whisper descartou fala por confianca NAO conta:
+        #     tem gente falando. No maximo MAL_OUVIDAS_SEGUIDAS_MAX seguidas,
+        #     para TV ou falatorio nao segurarem a sessao aberta para sempre.
+        silencio_s = 0.0
+        mal_ouvidas_seguidas = 0
+        while silencio_s < self._silencio_para_fechar_s:
             await self._definir_estado(EstadoVoz.LISTENING)
             try:
-                audio = await self._gravar_sem_eco(self._duracao_comando_s)
+                audio = await self._gravar_fala(self._duracao_comando_s)
             except ErroAudio as erro:
                 await self._publicar_erro_audio(erro)
                 return
@@ -541,7 +733,7 @@ class VoiceCore:
             if self._detector_atividade is not None and not self._detector_atividade.tem_som(
                 audio
             ):
-                silencios += 1
+                silencio_s += self._duracao_do_silencio(audio)
                 continue
 
             self.ultimo_audio = audio
@@ -565,7 +757,18 @@ class VoiceCore:
                 # alimentando o proprio laco.
                 if motivo == "eco":
                     logger.info("descartando eco da propria fala: %.60s...", texto)
-                silencios += 1
+                elif (
+                    motivo == "vazio"
+                    and getattr(self._transcritor, "descartados_por_confianca", None)
+                    and mal_ouvidas_seguidas < MAL_OUVIDAS_SEGUIDAS_MAX
+                ):
+                    mal_ouvidas_seguidas += 1
+                    logger.info(
+                        "sessao continua: alguem falou e eu nao entendi (%d/%d)",
+                        mal_ouvidas_seguidas, MAL_OUVIDAS_SEGUIDAS_MAX,
+                    )
+                    continue
+                silencio_s += self._duracao_do_silencio(audio)
                 continue
 
             logger.info(
@@ -576,12 +779,25 @@ class VoiceCore:
             await self._event_bus.publish("voice.command_received", {"texto": texto})
             await self._event_bus.publish("voice.transcription_ready", {"texto": texto})
             await self._responder(texto)
-            silencios = 0
+            silencio_s = 0.0
+            mal_ouvidas_seguidas = 0
 
         if self._exigir_palavra_ativacao:
             # Sem palavra de ativacao este fim nao muda nada (a proxima sessao
             # abre na hora), e o aviso viraria uma linha a cada silencio.
             logger.info("sessao encerrada por silencio - a palavra de ativacao volta a ser exigida")
+
+    def _duracao_do_silencio(self, audio) -> float:
+        """Segundos que uma janela sem fala aceita somam para fechar a sessao.
+
+        Substitui o "peso" do D18 (janela de barulho curta = meio silencio):
+        contando o tempo de audio, a janela curta ja soma pouco sozinha. Audio
+        sem tamanho (dubles, janela fixa antiga) vale a janela inteira.
+        """
+        try:
+            return max(len(audio) / TAXA_AUDIO, SILENCIO_MINIMO_POR_JANELA_S)
+        except TypeError:
+            return self._duracao_comando_s
 
     #: Quantas repeticoes da MESMA frase curta denunciam laco do Whisper.
     _REPETICOES_PARA_ALUCINACAO = 5
@@ -743,6 +959,26 @@ class VoiceCore:
         """
         self._interromper_fala.set()
 
+    def calar(self) -> None:
+        """O "para": descarta as frases que faltam E corta a que está saindo.
+
+        Ligado ao "para" do planner em 2026-11-22. Até ali o robô parava as
+        rodas e seguia falando a resposta inteira (`interromper_fala` existia
+        e ninguém chamava).
+
+        SÓ COM SOM NO AR. O "para" falado roda o planner DENTRO da geração da
+        própria resposta ("Parado."): interromper ali descartaria o "Parado."
+        e ele ficaria mudo. Pela voz ele está surdo enquanto fala, então o
+        "para" falado chega com ele calado e aqui não faz nada; pelo chat, no
+        meio de uma fala, há som no ar e ele corta.
+        """
+        if not getattr(self._sintetizador, "falando", False):
+            return
+        self.interromper_fala()
+        calar_som = getattr(self._sintetizador, "calar", None)
+        if calar_som is not None:
+            calar_som()
+
     async def _responder_falando_por_frases(self, texto_comando: str) -> None:
         """Fala a resposta conforme ela e gerada (T5.a, 2026-07-30).
 
@@ -756,16 +992,51 @@ class VoiceCore:
         consome esse evento e a legenda do avatar (avatar_server.py): ela passa
         a acompanhar a fala em vez de aparecer pronta no fim.
         `voice.response_finished` fecha com o texto completo, como antes.
+
+        EM ESTEIRA (2026-11-22, dono: "Piper gerando e ele ja falando"). Antes
+        cada frase era gerada, tocada, seguida dos 0,9 s de assentamento, e so
+        entao a proxima comecava a ser gerada: (0,9 s + sintese) de silencio
+        entre TODAS as frases - 1,2 s no simulador do teste. Agora um produtor
+        puxa as frases da IA e ja as gera (`Sintetizador.preparar`) enquanto a
+        atual toca, e o assentamento acontece uma vez, no fim da resposta. O
+        microfone segue fechado a resposta inteira, entao o eco nao muda.
         """
         self._interromper_fala.clear()
         partes: list[str] = []
         primeira = True
+        preparar = getattr(self._sintetizador, "preparar", None)
+        fila: asyncio.Queue = asyncio.Queue()
+        fim = object()
+        erro_da_ia: list[BaseException] = []
+
+        async def _produzir() -> None:
+            try:
+                async for frase in self._processar_comando_em_frases(texto_comando):
+                    pronta = None
+                    if preparar is not None:
+                        try:
+                            pronta = await preparar(frase)
+                        except Exception:
+                            # Sem a frase pronta, `falar` gera do jeito antigo.
+                            logger.warning("frase nao preparada: %.60s", frase, exc_info=True)
+                    fila.put_nowait((frase, pronta))
+            except Exception as erro:
+                erro_da_ia.append(erro)
+            finally:
+                fila.put_nowait(fim)
+
+        produtor = asyncio.ensure_future(_produzir())
+        falou_sem_assentar = False
         try:
-            async for frase in self._processar_comando_em_frases(texto_comando):
+            while True:
+                item = await fila.get()
+                if item is fim:
+                    break
+                frase, pronta = item
                 if self._interromper_fala.is_set():
                     logger.info(
                         "fala interrompida - descartando %d frase(s) nao ditas",
-                        1,
+                        1 + fila.qsize(),
                     )
                     break
                 if primeira:
@@ -773,7 +1044,12 @@ class VoiceCore:
                     await self._event_bus.publish("voice.response_started", {"texto": frase})
                     primeira = False
                 partes.append(frase)
-                await self._falar_com_protecao(frase)
+                falou_sem_assentar = True
+                await self._falar_com_protecao(frase, pronta=pronta, assentar=False)
+                if len(partes) == 1:
+                    self._registrar_tempo_da_resposta()
+            if erro_da_ia:
+                raise erro_da_ia[0]
         except Exception:
             logger.exception("Falha ao processar comando de voz (em frases)")
             if not partes:
@@ -786,6 +1062,17 @@ class VoiceCore:
                 await self._event_bus.publish("voice.response_started", {"texto": desculpa})
                 partes.append(desculpa)
                 await self._falar_com_protecao(desculpa)
+        finally:
+            # Interrompida: a IA e o Piper param de produzir frases que nao
+            # vao ser ditas.
+            if not produtor.done():
+                produtor.cancel()
+                # gather devolve o CancelledError DO PRODUTOR como resultado,
+                # mas deixa passar um cancelamento de quem chamou esta funcao.
+                await asyncio.gather(produtor, return_exceptions=True)
+            # O assentamento que saiu do meio da resposta, uma vez so.
+            if falou_sem_assentar and self._assentamento_pos_fala_s > 0:
+                await asyncio.sleep(self._assentamento_pos_fala_s)
 
         texto_completo = " ".join(partes)
         if primeira and not partes:
@@ -812,7 +1099,16 @@ class VoiceCore:
             # ah") ou pedaco de palavra. Exigir algo substancial evita mandar
             # lixo para a IA - e, pior, para o Mission Planner, que poderia
             # casar por acidente com um comando de movimento.
-            return resto if len(resto) >= 6 else None
+            if len(resto) >= 6:
+                return resto
+            # O NOME NO FIM DA PERGUNTA (2026-11-21, D19): "O que é o Atom?"
+            # nao deixava nada DEPOIS do nome e virava so um chamado - ele
+            # respondia "Oi? Pode falar!" e a pergunta se perdia. Com assunto
+            # ANTES do nome, a frase inteira e o pedido.
+            antes = " ".join(palavras[:i]).strip()
+            if len(antes) >= 6:
+                return " ".join(palavras).strip()
+            return None
         return None
 
     async def executar(self) -> None:

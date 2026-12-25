@@ -77,6 +77,7 @@ class TelemetryManager {
     destino["reta_fonte"] = _motores.fonteReta();
     destino["reta_desvio_graus"] = _motores.desvioRetaGraus();
     destino["roda_travada"] = _motores.rodaTravada();
+    destino["roda_travada_lado"] = _motores.rodaTravadaLado();  // 22/11: qual roda
   }
 
   void preencherPayload(JsonObject destino) {
@@ -138,6 +139,7 @@ class TelemetryManager {
     destino["reta_fonte"] = _motores.fonteReta();
     destino["reta_desvio_graus"] = _motores.desvioRetaGraus();
     destino["roda_travada"] = _motores.rodaTravada();
+    destino["roda_travada_lado"] = _motores.rodaTravadaLado();  // 22/11: qual roda
   }
 
  private:

@@ -33,14 +33,23 @@ from orion.kernel.config import ConfigurationManager  # noqa: E402
 from orion.kernel.event_bus import EventBus  # noqa: E402
 from orion.mission.ai_manager import AiManager  # noqa: E402
 from orion.mission.alivio_carga import AlivioCarga  # noqa: E402
+from orion.mission.aviso_seguir import ligar_aviso_seguir  # noqa: E402
 from orion.mission.conselheiro_comportamento import ConselheiroComportamento  # noqa: E402
+from orion.mission.corpo_agora import CorpoAgora  # noqa: E402
 from orion.mission.conselho_protocolo import (  # noqa: E402
     TOPICO_RESPOSTA,
     AtendenteConselhoIA,
 )
 from orion.mission.decisao_estrategica import PonteDecisao  # noqa: E402
 from orion.mission.diario import DiarioObservacoes  # noqa: E402
+from orion.mission.humor import SEM_HUMOR, Humor  # noqa: E402
+from orion.mission.iniciativa import PuxarConversa  # noqa: E402
+from orion.mission.lugares import Lugares  # noqa: E402
+from orion.mission.humor import acompanhar as acompanhar_humor  # noqa: E402
 from orion.mission.internet import ConsultaInternet  # noqa: E402
+from orion.mission.midia import ControleMidia  # noqa: E402
+from orion.mission.resposta_gesto import RespostaPorGesto  # noqa: E402
+from orion.mission.sistema import ControleSistema, PonteConserto  # noqa: E402
 from orion.mission.memory_client import MemoryClient  # noqa: E402
 from orion.mission.sentidos import LeitorEstadoPi, PainelSentidos
 from orion.mission.mission_planner import MissionPlanner  # noqa: E402
@@ -134,7 +143,7 @@ async def principal() -> None:
     # ouvir o lugar errado. O Voice Core so sobe quando os ouvidos I2S chegam.
     conf_ouvidos = secao_voz.get("ouvidos_esp32") or {}
     if not conf_ouvidos.get("habilitado"):
-        raise RuntimeError("ouvidos_esp32 precisa ficar habilitado em producao")
+        raise RuntimeError("ouvidos_esp32 precisa ficar habilitado em produção")
     ouvidos_esp32 = OuvidosESP32(conf_ouvidos["host"], conf_ouvidos["porta"])
     await ouvidos_esp32.iniciar()
     # ESPERA CURTA, NAO ETERNA (2026-11-08). Antes era `while not conectado`:
@@ -174,7 +183,11 @@ async def principal() -> None:
     # com o Pi sofria a mesma trava.
     logger.info("Carregando Whisper '%s' (a primeira vez demora)...", secao_voz["whisper_model"])
     transcritor = await asyncio.to_thread(
-        TranscritorComLog, modelo=secao_voz["whisper_model"], **conf_transcricao
+        TranscritorComLog,
+        modelo=secao_voz["whisper_model"],
+        # o nome que acorda o robo ganha a folga do portao de confianca
+        nomes=_palavras_ativacao(secao_voz),
+        **conf_transcricao,
     )
     # UM Whisper so quando os dois nomes sao iguais (dono, 08/11: "2 whisper?
     # nao pode"). Os dois eram o mesmo `base` carregado duas vezes - memoria
@@ -512,6 +525,17 @@ async def principal() -> None:
     # o payload leva o ACUMULADO, entao mensagem perdida nao vira giro perdido.
     bus.subscribe("vision.giro_visual", _repassar_ao_pi)
 
+    async def _guardar_experiencia(dados: dict) -> None:
+        """A reflexao (consciencia nivel 2): o desfecho MEDIDO vai a tabela
+        `experiencias` do Pi, e o `lembrar()` de la o devolve contado a esta
+        conversa e a IA estrategica ("virar_esquerda: falhou 4 de 4")."""
+        await MemoryClient(comm).remember("experiencias", dados)
+
+    corpo_agora = CorpoAgora(
+        f"http://{conf_raspberry['host']}:{conf_raspberry.get('webui_port', 8080)}/estado",
+        ao_conferir=_guardar_experiencia,
+    )
+
     async def enviar_comando_hardware(comando: str, parametros: dict | None = None) -> None:
         """Manda um COMMAND ao corpo pela cadeia TCP->serial e aguarda o ACK.
 
@@ -522,7 +546,18 @@ async def principal() -> None:
         corpo falso que aceitava qualquer coisa.
         """
         assert comm is not None
-        await comm.send("hardware_core", {"comando": comando, **(parametros or {})})
+
+        async def enviar() -> None:
+            await comm.send("hardware_core", {"comando": comando, **(parametros or {})})
+
+        # CONFERIDO (19/11): o ACK so diz que o ESP32 recebeu, nao que a roda
+        # andou. Ate aqui a conferencia (CorpoAgora) so estava ligada no
+        # ModuloMissao, que nao e o processo que roda - em producao nenhum
+        # movimento falado era medido. O desfecho vira experiencia no Pi.
+        if corpo_agora.e_movimento(comando):
+            await corpo_agora.conferir(comando, parametros or {}, enviar)
+        else:
+            await enviar()
         logger.info("Comando '%s' entregue ao Hardware Core (ACK recebido)", comando)
 
     async def comandar_navegacao(dados: dict) -> None:
@@ -535,30 +570,21 @@ async def principal() -> None:
         logger.info("navegacao pedida ao Pi: %s", dados)
 
     async def mover_cabeca(pan: float, tilt: float) -> None:
-        """Move os servos da cabeca a pedido de quem esta CONVERSANDO.
+        """PEDE ao dono da cabeca (o Pi) que olhe para (pan, tilt).
 
-        SAO DUAS COISAS, e omitir a segunda e o bug conhecido deste projeto.
-
-        1. `comm.send` move o servo de verdade.
-        2. `bus.publish` avisa a VISAO. Ela guarda uma estimativa em software
-           de onde a cabeca esta (`CalculadoraPanTilt`) e calcula a proxima
-           correcao do rastreamento a partir dela. Quem move a cabeca por fora
-           sem avisar deixa essa estimativa mentindo, e a correcao seguinte sai
-           de uma base que nao existe - e o "pan/tilt fica maluco depois de
-           horas funcionando bem". O `VisionCore` ja escuta este topico e
-           ressincroniza sozinho: basta a origem NAO ser a dele.
-
-        A ordem e essa de proposito: primeiro o mundo, depois quem o observa.
-        Se o `send` falhar, o servo nao se mexeu e a visao continua com a
-        estimativa antiga - que e a correta, justamente porque nada mudou.
+        UM DONO SO (2026-11-15, dono: "o outro pode solicitar ao dono que
+        mova para onde ele quiser"). Ate aqui isto mandava `SET_PAN_TILT`
+        direto ao corpo, por fora de qualquer regra do Pi, e avisava a visao
+        por conta propria. Agora e pedido: o Pi decide (motion_core/behavior/
+        dono_cabeca.py), e o que ele EXECUTAR volta para ca como
+        `motion.pan_tilt` - e e isso que ressincroniza a visao. Avisar a visao
+        daqui seria afirmar um movimento que o dono pode ter recusado.
         """
         assert comm is not None
-        await comm.send(
-            "hardware_core",
-            {"comando": "SET_PAN_TILT", "pan_graus": pan, "tilt_graus": tilt},
+        await comm.publish(
+            "motion.cabeca_pedido", {"pan": pan, "tilt": tilt, "origem": "conversa"}, local=False
         )
-        await bus.publish("motion.pan_tilt", {"pan": pan, "tilt": tilt, "origem": "conversa"})
-        logger.info("cabeca movida a pedido falado: pan=%.1f tilt=%.1f", pan, tilt)
+        logger.info("cabeca pedida ao Pi a pedido falado: pan=%.1f tilt=%.1f", pan, tilt)
 
     def _ram_livre_mb() -> int:
         """RAM disponivel do Notebook em MB, lida de /proc/meminfo
@@ -629,7 +655,50 @@ async def principal() -> None:
     # A internet como fonte sobre o MUNDO (2026-08-07). A acao `buscar` do
     # catalogo cai aqui; o achado ja vem com a fonte colada e vira a fala
     # direto, sem uma segunda chamada ao modelo para reescreve-lo.
-    consulta_internet = ConsultaInternet()
+    conf_internet = secao_ia.get("internet") or {}
+    secao_sistema = config.secao("system")
+    # MUSICA E DESENHO (2026-11-17, dono: "abrir o youtube", "colocar uma
+    # musica", "bota um video desenho para o kamal"). Aqui se decide o que
+    # toca; quem toca e o rosto (orion/display/tocador.py). Desenho so da
+    # lista do dono - ver `midia` no orion.yaml.
+    try:
+        conf_midia = config.secao("midia")
+    except Exception:
+        conf_midia = {}
+    controle_midia = (
+        ControleMidia(
+            bus,
+            desenhos=list(conf_midia.get("desenhos") or []),
+            musica_busca_livre=bool(conf_midia.get("musica_busca_livre", True)),
+            volume=int(conf_midia.get("volume", 70)),
+            volume_ouvindo=int(conf_midia.get("volume_ouvindo", 15)),
+        )
+        if conf_midia.get("habilitado", False)
+        else None
+    )
+    async def _mostrar_expressao(expressao: str) -> None:
+        await bus.publish("display.expressao", {"expressao": expressao})
+    #: O ControleSistema (autocura) precisa da voz para falar, e a voz nasce
+    #: depois do planner: o planner chama por aqui, preenchido adiante.
+    sistema = {"controle": None}
+
+    async def _pedir_ao_sistema(acao: str) -> str:
+        if sistema["controle"] is None:
+            return "Ainda estou ligando - pergunte de novo daqui a pouco."
+        return await sistema["controle"].executar(acao)
+
+    consulta_internet = ConsultaInternet(
+        # "pt-BR" -> "pt": o subdominio da Wikipedia e o idioma dos nomes de cidade
+        idioma=str(secao_sistema.get("language") or "pt").split("-")[0],
+        fuso=str(secao_sistema.get("timezone") or "auto"),
+        cidade_padrao=str(conf_internet.get("cidade_padrao") or ""),
+        casa=(
+            (float(conf_internet["latitude"]), float(conf_internet["longitude"]))
+            if conf_internet.get("latitude") is not None
+            and conf_internet.get("longitude") is not None
+            else None
+        ),
+    )
 
     # O PROFESSOR (2026-08-07). Da aula a partir do banco local, SEM chamar
     # modelo: pedido do dono depois de a cota diaria da IA acabar e o robo
@@ -682,7 +751,15 @@ async def principal() -> None:
         autoconhecimento=Autoconhecimento(caminho_padrao(_RAIZ_PROJETO)),
         ementas=responder_ementa,
         consultar_internet=consulta_internet.consultar,
+        controlar_midia=controle_midia,
+        # "fica bravo" -> o rosto mostra (2026-11-17)
+        mostrar_expressao=_mostrar_expressao,
+        # autocura (2026-11-17): o controle nasce depois da voz - ver abaixo
+        pedir_ao_sistema=_pedir_ao_sistema,
         enviar_comando_hardware=enviar_comando_hardware,
+        # so o "o que acabei de fazer, conferido" - o mapa em volta ja vem do
+        # retrato do Pi (registrar_retrato), e dois mapas seriam duas versoes
+        estado_corpo=corpo_agora.ultimo_movimento,
         memory_client=MemoryClient(comm),
         diario=diario,
         # A mesma `familia` que a saudacao e a IA estrategica usam - uma fonte
@@ -732,7 +809,7 @@ async def principal() -> None:
         # pelo Mission Planner (rapido, deterministico, chega ao Mega);
         # so a conversa livre vai para a IA.
         resposta = limpar_para_fala(await planner.processar(texto, quem_fala.pessoa_id()))
-        logger.info("Jarvis respondeu: %s", resposta)
+        logger.info("Atom respondeu: %s", resposta)
         return resposta
 
     async def processar_comando_em_frases(texto: str):
@@ -754,7 +831,7 @@ async def principal() -> None:
         async for frase in planner.responder_em_frases(texto, quem_fala.pessoa_id()):
             limpa = limpar_para_fala(frase)
             if limpa:
-                logger.info("Jarvis respondeu (frase): %s", limpa)
+                logger.info("Atom respondeu (frase): %s", limpa)
                 yield limpa
 
     conf_vad = secao_voz["vad"]
@@ -789,6 +866,7 @@ async def principal() -> None:
             conf_ident.get("limiar_cosseno", 0.5),
         )
 
+    conf_fim_de_frase = secao_voz.get("fim_de_frase") or {}
     voz = VoiceCore(
         event_bus=bus,
         indice_microfone=-1,  # callback do ESP32 e a unica entrada permitida
@@ -806,8 +884,62 @@ async def principal() -> None:
         gravar_audio=gravar_audio,
         continuar_audio=getattr(ouvidos_esp32, "continuar", None),
         identificador_locutor=identificador_locutor,
+        # Ate o fim da frase, e nao janela fixa (2026-11-17) - ver
+        # voice.fim_de_frase no orion.yaml.
+        gravar_frase=(
+            getattr(ouvidos_esp32, "gravar_frase", None)
+            if conf_fim_de_frase.get("habilitado", False)
+            else None
+        ),
+        silencio_fim_frase_s=float(conf_fim_de_frase.get("silencio_s", 0.7)),
+        maximo_frase_s=float(conf_fim_de_frase.get("maximo_s", 12.0)),
     )
     _voz_ref["voz"] = voz
+
+    # O GESTO VIRA RESPOSTA (2026-11-17, dono: "reconhecimento de gestos",
+    # "tchau, um, nao"). Joinha depois de uma PERGUNTA dele = "sim", e entra
+    # pelo mesmo caminho da fala; tchau ganha um tchau de volta. Ver
+    # orion/mission/resposta_gesto.py.
+    RespostaPorGesto(
+        bus,
+        responder=processar_comando,
+        falar=voz.falar,
+        ultima_fala=lambda: (voz.ultima_fala, sintetizador.fim_ultima_fala),
+        abrir_sessao=getattr(voz, "abrir_sessao", None),
+    )
+
+    # AUTOCURA (2026-11-17, dono: "quero lhe dar poderes sobre seus
+    # sistemas"). O Pi pede o conserto a IA daqui, e daqui ele fala os avisos.
+    # NADA aprova por aqui: aprovar e `tools/autocura.py` no Pi, por SSH (ou o
+    # bug pequeno, sozinho). Ver orion/mission/sistema.py e orion/autocura/.
+    PonteConserto(ia.completar, comm).registrar(bus)
+
+    async def _pedir_ao_pi(topico: str, dados: dict) -> None:
+        await comm.publish(topico, dados, local=False)
+
+    silencio_da_casa = config.secao("behavior").get("ia_estrategica", {}).get("horario_silencio")
+    sistema["controle"] = ControleSistema(
+        bus,
+        pedir_ao_pi=_pedir_ao_pi,
+        falar=voz.falar,
+        horario_silencio=tuple(silencio_da_casa) if silencio_da_casa else None,
+    )
+    # ONDE ESTOU (consciencia - espaco, 19/11): o comodo pelo que a camera ve;
+    # os lugares ensinados ("aqui e a cozinha") moram na tabela `ambientes` do Pi.
+    lugares = Lugares(
+        bus, (config.bruto().get("lugares") or None), memoria=MemoryClient(comm)
+    )
+    # Insiste como as vozes e os rostos: o enlace com o Pi sobe junto (D16).
+    disparar(
+        lugares.carregar(tentativas=MAX_TENTATIVAS_FAMILIA, intervalo_s=INTERVALO_RETENTATIVA_FAMILIA_S),
+        "lugares_carregar",
+    )
+    planner.registrar_lugares(lugares)
+    # A fala contra a medida (consciencia nivel 2, 19/11): "virei 90 graus" com
+    # a bussola medindo 25 vira a correcao, dita no lugar.
+    planner.registrar_ultimo_movimento(corpo_agora.ultimo_conferido)
+    # O que ele mediu de si vai a cada conversa (consciencia nivel 1, 19/11)
+    planner.registrar_autopercepcao(sistema["controle"].autopercepcao)
 
     # CHAT POR TEXTO (2026-08-03), pedido do dono: "vai q estou em outro lugar
     # e quero mandar ele ir na cozinha". A caixa de texto da aba Conversa (no
@@ -828,8 +960,14 @@ async def principal() -> None:
             disparar(voz.falar(resposta), "falar_resposta_do_chat")
         return resposta
 
+    # O "para" cala a fala (2026-11-22): antes ele parava as rodas e seguia
+    # falando. Aqui porque `voz` só existe a esta altura.
+    planner.registrar_calar(voz.calar)
+
     PonteConversa(atender_texto, comm).registrar(bus)
     logger.info("Chat por texto ativo (webui -> mission.conversa)")
+    # O "me siga" que desiste avisa (2026-11-22): o Pi repassa o target_lost.
+    ligar_aviso_seguir(bus, voz.falar)
 
     tarefa_saude = asyncio.create_task(reportar_saude_ao_pi())
 
@@ -917,11 +1055,11 @@ async def principal() -> None:
     painel_sentidos.registrar("camera", modulo_visao.motivo_cego)
     painel_sentidos.registrar(
         "microfones (ESP32 dos ouvidos)",
-        lambda: None if ouvidos_esp32.conectado else "o ESP32 dos ouvidos nao esta conectado",
+        lambda: None if ouvidos_esp32.conectado else "o ESP32 dos ouvidos não esta conectado",
     )
     painel_sentidos.registrar(
-        "ligacao com o Pi (corpo, LiDAR e memoria)",
-        lambda: None if link_pi["ok"] else "sem ligacao com o Raspberry Pi",
+        "ligação com o Pi (corpo, LiDAR e memória)",
+        lambda: None if link_pi["ok"] else "sem ligação com o Raspberry Pi",
     )
     # Corpo, LiDAR e bussola moram no Pi: o mesmo /estado da webui que a tela
     # do mapa usa, lido em segundo plano (o painel nao pode esperar HTTP).
@@ -935,6 +1073,64 @@ async def principal() -> None:
     planner.registrar_retrato(estado_pi.retrato)
     planner.registrar_sentidos(painel_sentidos)
     tarefa_sentidos = disparar(painel_sentidos.vigiar(), "painel_sentidos")
+
+    # O HUMOR (2026-11-15, dono: "interagir de forma emotiva, expressiva,
+    # falando e tudo"). Um humor so, com causa, vindo dos impulsos do Pi e de
+    # quem chega; o MESMO estado muda o rosto, o ritmo da voz e o tom da
+    # conversa. Ver orion/mission/humor.py.
+    humor_agora = {"estado": SEM_HUMOR}
+
+    async def _aplicar_humor(novo) -> None:
+        humor_agora["estado"] = novo
+        await bus.publish("display.humor", novo.como_dict())
+        sintetizador.ajustar_ritmo(novo.ritmo)
+        logger.info("humor: %s (%s)", novo.nome, novo.porque)
+
+    planner.registrar_humor(lambda: humor_agora["estado"])
+    tarefa_humor = disparar(  # noqa: F841 - vive o processo inteiro, como as outras
+        acompanhar_humor(bus, Humor(), _aplicar_humor, time.monotonic), "humor"
+    )
+
+    # PUXAR CONVERSA (2026-11-17, dono: "buscar estar proximo das pessoas e
+    # conversar", "puxando conversas", "sempre com calma para dar tempo de
+    # ouvir"). Quem ficou por perto em silencio ouve uma pergunta com motivo -
+    # internet, o dia, uma oferta do que ele sabe fazer - e ele escuta a
+    # resposta sem pedir o nome. Ver orion/mission/iniciativa.py.
+    conf_iniciativa = secao_ia.get("iniciativa") or {}
+    if conf_iniciativa.get("habilitado", False):
+        silencio_da_casa = (
+            config.secao("behavior").get("ia_estrategica", {}).get("horario_silencio")
+        )
+
+        async def _compor_iniciativa(pedido: str) -> str:
+            # SEM historico (revisao 17/11, P1): o pedido interno ("voce vai
+            # puxar conversa com...") entrava como fala de alguem, e a fala
+            # dele era registrada de novo logo depois (`registrar_no_historico`).
+            return await ia.responder(pedido, usar_historico=False)
+
+        iniciativa = PuxarConversa(
+            bus,
+            falar=voz.falar,
+            abrir_sessao=voz.abrir_sessao,
+            compor=_compor_iniciativa,
+            familia=familia_conf,
+            consultar_internet=consulta_internet.consultar,
+            observacoes=diario.observacoes_de_hoje,
+            ler_humor=lambda: humor_agora["estado"],
+            registrar_no_historico=ia.historico.registrar,
+            # So oferece o que ele CONSEGUE cumprir (revisao 17/11, P2), e nao
+            # fala por cima da musica ou do desenho que esta tocando.
+            pode_tocar_musica=bool(controle_midia and controle_midia.pode_tocar_musica),
+            pode_mostrar_video=bool(controle_midia and controle_midia.pode_mostrar_video),
+            som_ocupado=(lambda: controle_midia.ocupando_o_som) if controle_midia else None,
+            presenca_min_s=float(conf_iniciativa.get("presenca_min_s", 20.0)),
+            calma_s=float(conf_iniciativa.get("calma_s", 240.0)),
+            intervalo_s=float(conf_iniciativa.get("intervalo_s", 900.0)),
+            por_pessoa_s=float(conf_iniciativa.get("por_pessoa_s", 2400.0)),
+            horario_silencio=tuple(silencio_da_casa) if silencio_da_casa else None,
+        )
+        tarefa_iniciativa = disparar(iniciativa.vigiar(), "iniciativa")  # noqa: F841
+        logger.info("iniciativa de conversa ligada")
     # Snapshot na API (:8081/camera): ver de fora o que a camera ve, pelo
     # mesmo dono da camera (2026-11-01).
     set_camera(modulo_visao.foto_agora)
@@ -1017,7 +1213,7 @@ async def principal() -> None:
         if evitar:
             ja_ditas = "\n".join(f'- "{f}"' for f in evitar)
             proibicao = (
-                f"\n\nVoce JA disse estas frases a esta pessoa. Diga algo "
+                f"\n\nVoce JÁ disse estas frases a esta pessoa. Diga algo "
                 f"claramente DIFERENTE, com outras palavras e outra "
                 f"abertura:\n{ja_ditas}"
             )
@@ -1027,13 +1223,13 @@ async def principal() -> None:
             f"Cumprimente {quem}, que acabou de aparecer na sua frente.\n\n"
             f"O momento agora:\n{contexto}{proibicao}\n\n"
             f"Uma frase curta, calorosa e natural, como quem reencontra "
-            f"alguem de casa.\n\n"
-            f"O momento acima serve para voce ESCOLHER O TOM, nao para ser "
-            f"contado. NAO diga a hora, NAO recite esses dados e NAO comente "
-            f"quanto tempo passou - ninguem pede a hora ao ser cumprimentado. "
-            f"So deixe que eles mudem o jeito de falar, para o cumprimento nao "
-            f"sair sempre igual. NAO repita sempre a mesma abertura. "
-            f"Nao ofereca nem prometa nenhuma acao; so cumprimente. "
+            f"alguém de casa.\n\n"
+            f"O momento acima serve para você ESCOLHER O TOM, não para ser "
+            f"contado. NÃO diga a hora, NÃO recite esses dados e NÃO comente "
+            f"quanto tempo passou - ninguém pede a hora ao ser cumprimentado. "
+            f"Só deixe que eles mudem o jeito de falar, para o cumprimento não "
+            f"sair sempre igual. NÃO repita sempre a mesma abertura. "
+            f"Não ofereca nem prometa nenhuma ação; só cumprimente. "
             f"Responda apenas com a frase.",
         )
 

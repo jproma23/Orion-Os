@@ -108,6 +108,14 @@ _MODELO: dict[str, tuple[dict[str, bool], dict[str, bool]]] = {
         {"corpo_vivo": True, "pessoa_visivel": True, "bateria_ok": True},
         {},
     ),
+    # Chegar perto (2026-11-17): as mesmas condicoes de seguir - corpo vivo,
+    # bateria e alguem A VISTA (sem pessoa nao ha para onde ir). Efeito vazio
+    # como o de seguir: "estar perto" nao e um predicado que algum sensor
+    # meca, e predicado sem sensor nunca fica falso (nota de goap.PREDICADOS).
+    "chegar_perto": (
+        {"corpo_vivo": True, "pessoa_visivel": True, "bateria_ok": True},
+        {},
+    ),
     # `parar` nao exige nada: e a unica acao que continua valendo com o corpo
     # mudo. Uma acao sem precondicao alguma e o piso do planejador.
     #

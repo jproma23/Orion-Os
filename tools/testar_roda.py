@@ -56,7 +56,7 @@ def main() -> None:
             for sentido in (1, -1):
                 r = _comando(porta, dec, {"comando": "TEST_WHEEL", "lado": lado, "sentido": sentido,
                                           "potencia_percent": args.potencia, "duracao_ms": args.duracao_ms})
-                print(f"{lado} sentido {sentido:+d}: {json.dumps(r) if r else "SEM RESPOSTA"}")
+                print(f"{lado} sentido {sentido:+d}: {json.dumps(r) if r else 'SEM RESPOSTA'}")
                 time.sleep(0.8)
         _comando(porta, dec, {"comando": "STOP"}, espera_s=0.5)
 

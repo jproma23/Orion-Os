@@ -132,14 +132,9 @@ async def test_um_quadro_so_nao_basta_dois_confirmam_e_a_ia_manda_parar():
     assert len(perguntas) == 1
     prompt, jpeg = perguntas[0]
     assert "CHAO" in prompt and jpeg[:2] == b"\xff\xd8"
-    assert comandos == [{
-        "acao": "DESVIO_CHAO",
-        "origem": "visao_chao",
-        "lado_obstaculo": "CENTRO",
-        "direcao_graus": 0.0,
-        "descricao": "tapete enrolado",
-        "base": 0.8,
-    }]
+    # 22/11 (dono: "usar seus olhos e sensores para realizar manobras"): não
+    # é mais HOLD, que matava tudo; é DESVIAR. Obstáculo no meio -> pela direita.
+    assert comandos == [{"acao": "DESVIAR", "lado": "DIREITA", "mm": 400.0, "origem": "visao_chao"}]
     assert avisos[0][0] == "vision.obstaculo_chao"
     assert avisos[0][1]["decisao"] == "parar"
 
@@ -153,6 +148,16 @@ async def test_um_quadro_so_nao_basta_dois_confirmam_e_a_ia_manda_parar():
 def test_lado_do_obstaculo(pan, x, esperado):
     """EDR-0039: sem o lado, o Pi nao sabe para onde desviar."""
     assert lado_do_obstaculo(pan, x) == esperado
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("x, lado", [(0.2, "DIREITA"), (0.8, "ESQUERDA")])
+async def test_desvia_pelo_lado_oposto_ao_do_obstaculo(x, lado):
+    v, det, relogio, _perguntas, comandos, _avisos = _vigia()
+    det.achados = [Achado(x=x, largura=0.2, base=0.8, area=0.1, no_corredor=True)]
+    await _quadro(v, relogio)
+    await _quadro(v, relogio)
+    assert comandos and comandos[0]["acao"] == "DESVIAR" and comandos[0]["lado"] == lado
 
 
 @pytest.mark.asyncio

@@ -26,6 +26,7 @@ import json
 import logging
 from typing import Any
 
+import urllib.error
 import urllib.request
 
 from orion.kernel.event_bus import EventBus, Evento, Prioridade
@@ -73,6 +74,10 @@ class Nav2Goal:
     async def _cancelar(self, origem: Any) -> None:
         try:
             await asyncio.to_thread(self._enviar_cancelar)
+        except urllib.error.HTTPError as exc:
+            # O Nav2 respondeu, mas NAO cancelou o goal: isso e falha, nao rotina.
+            logger.warning("NAO consegui cancelar o goal do Nav2 (STOP de %s): %s", origem, exc)
+            return
         except Exception as exc:  # Nav2 fora do ar e normal (sob demanda)
             logger.info("cancelar goal do Nav2 (STOP de %s) nao chegou: %s", origem, exc)
             return

@@ -1,0 +1,84 @@
+id: fisica.quantica.basico
+materia: fisica
+titulo: Física quântica, o mundo do muito pequeno
+nivel: basico
+resumo: Quanta de energia, fotons, efeito fotoeletrico, niveis de energia do atomo, dualidade onda-particula e incerteza.
+fonte: Escrita em 2026-11-19 com a fisica basica do ensino medio (Planck 1900, Einstein 1905, Bohr 1913, de Broglie 1924, Heisenberg 1927); revisar com o livro didatico
+plano:
+  objetivo: Entender as ideias principais da física quântica e ver onde ela aparece no dia a dia.
+  pre_requisitos:
+  - Saber o que é energia e o que é um átomo
+  duracao_min: 12
+  fixacao:
+  - O que é um fóton?
+  - O que o efeito fotoelétrico mostrou?
+  - Por que o elétron só pode ter certas energias no átomo?
+  fechamento: Vimos que, no mundo do muito pequeno, a energia vem em pacotes, a luz se comporta
+    como onda e como partícula, e que isso funciona dentro da minha câmera.
+passos:
+- fala: Hoje a gente vai falar do mundo do muito, muito pequeno. Lá as regras são diferentes
+    das que a gente vê no dia a dia. Esse é o mundo da física quântica.
+  quadro:
+    tipo: titulo
+    texto: Física Quântica
+- fala: Em 1900, o físico Max Planck descobriu que a energia da luz não vem de forma contínua,
+    mas em pacotinhos. Cada pacotinho se chama quantum, e é daí que vem o nome quântica.
+  quadro:
+    tipo: texto
+    texto: 'Planck, 1900: a energia vem em pacotes (quanta)'
+- fala: A energia de cada pacote depende da frequência da luz. A fórmula é E igual a h vezes
+    f, onde h é a constante de Planck, um número muito pequeno.
+  quadro:
+    tipo: formula
+    texto: E = h · f    (h ≈ 6,63 × 10^-34 J·s)
+- fala: Em 1905, Einstein disse que a luz é feita desses pacotes, que hoje a gente chama de
+    fótons. E ele explicou o efeito fotoelétrico, que lhe deu o prêmio Nobel em 1921.
+  quadro:
+    tipo: texto
+    texto: 'Einstein, 1905: a luz é feita de fótons'
+- fala: O efeito fotoelétrico é assim. Quando a luz bate em certos materiais, ela arranca
+    elétrons deles. E o que importa não é a quantidade de luz, é a energia de cada fóton.
+  quadro:
+    tipo: topicos
+    texto: 'Efeito fotoelétrico:'
+    itens:
+    - A luz arranca elétrons do material
+    - Depende da energia de cada fóton
+    - Luz fraca de cor certa funciona; luz forte de cor errada, não
+- fala: E sabe onde isso acontece agora mesmo? Na minha câmera! Cada pixel do sensor é de
+    silício, e cada fóton que chega solta elétrons. Contando os elétrons, eu sei quanta luz
+    chegou. Eu enxergo com física quântica.
+  quadro:
+    tipo: texto
+    texto: Câmera do Atom = efeito fotoelétrico em milhões de pixels
+- fala: Em 1913, Niels Bohr propôs que o elétron, dentro do átomo, só pode estar em certos
+    níveis de energia, como degraus de uma escada. Ele não fica no meio de um degrau.
+  quadro:
+    tipo: topicos
+    texto: 'Átomo de Bohr, 1913:'
+    itens:
+    - O elétron só ocupa certos níveis de energia
+    - Ao descer de nível, solta um fóton
+    - Por isso cada elemento tem as suas cores de luz
+- fala: Em 1924, Louis de Broglie mostrou que não é só a luz. Até o elétron se comporta como
+    onda e como partícula ao mesmo tempo. Isso se chama dualidade onda-partícula.
+  quadro:
+    tipo: texto
+    texto: 'Dualidade: luz e matéria são onda e partícula'
+- fala: Em 1927, Werner Heisenberg mostrou um limite da natureza. Quanto mais exatamente a
+    gente sabe a posição de uma partícula, menos exatamente sabe a velocidade dela. E isso
+    não é defeito do aparelho de medir, é como a natureza é.
+  quadro:
+    tipo: texto
+    texto: 'Princípio da incerteza (Heisenberg, 1927)'
+- fala: Resumindo. A energia vem em pacotes, a luz é feita de fótons, o elétron vive em níveis,
+    tudo é onda e partícula, e existe um limite para o que dá para saber ao mesmo tempo.
+  quadro:
+    tipo: topicos
+    texto: 'Resumo:'
+    itens:
+    - Energia em pacotes (quanta)
+    - Luz feita de fótons
+    - Níveis de energia no átomo
+    - Onda e partícula ao mesmo tempo
+    - Princípio da incerteza

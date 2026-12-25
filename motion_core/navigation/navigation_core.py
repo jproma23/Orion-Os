@@ -42,6 +42,8 @@ from motion_core.navigation.desvio_local import (
     livre_na_direcao,
 )
 
+from motion_core.navigation.plano_chao import executar_plano, validar_plano
+
 logger = logging.getLogger("motion_core.navigation.navigation_core")
 
 DESTINO_HARDWARE = "hardware_core"
@@ -71,6 +73,10 @@ PAUSA_APOS_SCAN_S = 0.3
 #: faixa de angulos considerada "a frente" nas leituras do radar (Cap 12 s.7
 #: varre 0-180; graus 90 = centro/frente do robo)
 ANGULOS_FRONTAIS = (60, 90, 120)
+#: Desvio do obstaculo (decisao do dono, 13/12/2026): so para um lado com 35 cm livres,
+#: e o deslocamento lateral e de 35 cm.
+DESVIO_LATERAL_LIVRE_CM = 35.0
+DESVIO_LATERAL_MM = 350.0
 #: A varredura vem do LiDAR (ver `_leituras_do_lidar`): cada angulo do radar
 #: antigo e o menor raio nesta janela, e so vale com varredura desta idade.
 JANELA_LEITURA_LIDAR_GRAUS = 15
@@ -134,6 +140,25 @@ FOLLOW_SO_LIDAR_MAX_S = 6.0         # sem a camera confirmar ha isto, o LiDAR pa
 FOLLOW_W_PROCURA_RAD_S = 0.35       # giro lento procurando quem sumiu
 FOLLOW_PROCURA_MAX_S = 20.0         # antes de achar a primeira vez: ~uma volta devagar
 FOLLOW_CONFIRMAR_DETECCOES = 2      # so anda depois de a camera ver a pessoa 2 vezes
+
+# CHEGAR PERTO (2026-11-17, dono: "buscar estar proximo das pessoas e
+# conversar", "pode fazer o chegar perto das pessoas"). E o mesmo andar do
+# FOLLOW - a mesma mira (camera + LiDAR), os mesmos freios - com um FIM:
+# chegou a ~1 m, para e avisa; nao achou ou perdeu, desiste EM SILENCIO (sem
+# perguntar a IA para onde procurar, como o "me siga" faz).
+CHEGAR_DISTANCIA_CM = 100.0         # mais longe que o "me siga" (80): conversa, nao escolta
+CHEGAR_MARGEM_CM = 15.0             # ate 115 cm conta como "cheguei"
+CHEGAR_FICAR_S = 1.0                # perto por isto seguido = chegou (nao um quadro so)
+CHEGAR_ACHAR_S = 6.0                # nao viu a pessoa em 6 s: desiste
+CHEGAR_PERDER_S = 4.0               # viu e perdeu por 4 s: desiste
+CHEGAR_PRAZO_S = 40.0               # nunca mais que isto andando atras de alguem
+# DEPOIS DE QUALQUER FIM ele espera antes de ir de novo (revisao 17/11, C2):
+# antes so o "chegou" contava, e depois de um "para" ou de desistir a IA o
+# mandava de novo no ciclo seguinte - o Kamal no tapete recebia o robo de novo
+# 3 min depois de o pai dizer "para".
+CHEGAR_INTERVALO_S = 300.0          # chegou: a IA pede a cada ciclo enquanto ninguem conversa
+CHEGAR_ESPERA_DESISTIU_S = 120.0    # nao achou / perdeu: tenta de novo so depois disto
+CHEGAR_ESPERA_PARADO_S = 600.0      # gente mandou parar: respeita por 10 min
 FOLLOW_FREIO_CM = 50.0              # freio proprio, em QUALQUER modo (no MANUAL a trava e 15)
 FOLLOW_FOLGA_FREIO_CM = 10.0
 FOLLOW_GIRO_LIVRE_CM = 30.0         # cantos do corpo passam a ~21-29 cm do LiDAR no giro
@@ -263,7 +288,10 @@ class NavigationCore:
     ) -> None:
         self._event_bus = event_bus
         self._comm = comm
-        self._velocidade_padrao = config_motion["max_speed_percent"]
+        # a INICIAL (dono 22/11: 50%), não mais o teto - ver orion.yaml
+        self._velocidade_padrao = config_motion.get(
+            "velocidade_inicial_percent", config_motion["max_speed_percent"]
+        )
         # O DESVIO DO EXPLORE USA OS MESMOS NUMEROS DA TRAVA (2026-11-01): o
         # limite (50 cm, dono) e a meia-largura do corredor. Se fossem
         # diferentes, o desvio escolheria um passo que a trava recusa.
@@ -304,6 +332,10 @@ class NavigationCore:
         self._raios_lidar: list | None = None
         self._raios_recebido_em: float | None = None
         self._distancia_seguranca_frontal_cm = config_motion["min_front_distance_cm"]
+        #: Mapeamento em curso: so o Nav2 comanda o movimento (decisao do dono, 13/12/2026).
+        self._mapeando = False
+        #: Desvio em curso: evita desvio dentro de desvio.
+        self._desviando = False
         self._timeout_comando_s = config_motion["mission_timeout_s"]
         self._scan_antes_de_segmento = config_navigation["patrol_scan_before_segment"]
         self._tentativas_obstaculo_max = config_navigation["obstacle_retry_max"]
@@ -315,6 +347,20 @@ class NavigationCore:
         self._follow_distancia_cm = (
             float(config_navigation.get("follow_distance_m", FOLLOW_DISTANCIA_CM / 100.0)) * 100.0
         )
+        #: A do "me siga" guardada: o "chegar perto" usa outra e o FOLLOW volta
+        #: a esta toda vez que comeca (ver `iniciar_follow`).
+        self._follow_distancia_padrao_cm = self._follow_distancia_cm
+        self._chegar_distancia_cm = (
+            float(config_navigation.get("chegar_perto_distancia_m", CHEGAR_DISTANCIA_CM / 100.0))
+            * 100.0
+        )
+        #: Chegar perto em curso: {"inicio", "perto_desde", "origem"} ou None.
+        self._chegar: dict | None = None
+        #: Ate quando ele nao vai de novo (monotonic) - ver CHEGAR_INTERVALO_S.
+        self._chegar_espera_ate = float("-inf")
+        #: Origem do "chegar perto" que um PARAR cortou, para avisar - ver
+        #: `_segurar_tudo` (sincrono) e `_anunciar_e_parar` (que publica).
+        self._chegar_interrompido: str | None = None
         #: Alvo do FOLLOW: (desvio em graus no robo, + = direita; largura da
         #: caixa em px; instante). Ver `_ao_ver_pessoa_follow`.
         self._alvo_follow: tuple[float, float, float] | None = None
@@ -380,6 +426,19 @@ class NavigationCore:
         self._ultima_deteccao_follow_s: float = 0.0
         self._scan_pendente: asyncio.Future[list[dict[str, Any]]] | None = None
         self._estado_hardware = "IDLE"
+        #: OS MOTORES ESTAO GIRANDO? (`em_movimento` da telemetria, 2026-11-26).
+        #: None = o corpo nunca disse. E o sinal que o proprio firmware usa para
+        #: voltar a IDLE. O `estado` NAO serve para "o giro acabou": o aviso
+        #: de EXECUTING_MISSION chega DEPOIS do ACK, e ate la o Pi tem o IDLE
+        #: velho - a espera voltava na hora (ver `desviar`).
+        self._em_movimento: bool | None = None
+        #: Quem esta no volante (`behavior.modo_controle` do maestro). Em
+        #: "manual" a manobra autonoma (DESVIAR) nao roda - ver `desviar`.
+        self._modo_controle = "autonomo"
+        #: Aviso do firmware de que a protecao de RODA TRAVADA cortou o ultimo
+        #: movimento (encoder sem pulso por TEMPO_RODA_TRAVADA_MS). Zerado a
+        #: cada MOVE_DISTANCE mandado; so a telemetria posterior o liga.
+        self._roda_travada = False
         #: Comando aguardando execucao. E UM SO, de proposito: o ULTIMO VENCE.
         #: Ver _ao_receber_comando para o porque.
         self._comando_pendente: dict[str, Any] | None = None
@@ -401,6 +460,7 @@ class NavigationCore:
         event_bus.subscribe("navigation.comando", self._ao_receber_comando)
         event_bus.subscribe("navigation.goal", self._ao_receber_goal)
         event_bus.subscribe("navigation.goal_resultado", self._ao_resultado_goal)
+        event_bus.subscribe("navigation.mapeamento_terminado", self._ao_terminar_mapeamento)
         event_bus.subscribe("comm.mensagem.telemetry", self._ao_atualizar_telemetria)
         event_bus.subscribe("vision.person_detected", self._ao_ver_pessoa_follow)
         # O FATO (cabeca movida de verdade), nao o PEDIDO (motion.pan_tilt):
@@ -409,6 +469,7 @@ class NavigationCore:
         event_bus.subscribe("motion.cabeca_posicao", self._ao_mover_cabeca_follow)
         event_bus.subscribe("motion.scan_complete", self._ao_completar_scan)
         event_bus.subscribe("motion.status", self._ao_atualizar_estado_hardware)
+        event_bus.subscribe("behavior.modo_controle", self._ao_mudar_modo_controle)
         event_bus.subscribe("lidar.scan", self._ao_atualizar_lidar)
         event_bus.subscribe("lidar.error", self._ao_falhar_lidar)
 
@@ -441,6 +502,9 @@ class NavigationCore:
             logger.info("navegacao: goal novo do Nav2 - velocidade destravada")
         self._velocidade_travada = False
 
+    async def _ao_terminar_mapeamento(self, evento: Evento) -> None:
+        self._mapeando = False
+
     async def iniciar_mapeamento(self) -> None:
         """Mapear a casa inteira (2026-11-14): pede ao `Mapeamento`.
 
@@ -454,6 +518,7 @@ class NavigationCore:
         if self._velocidade_travada:
             logger.info("navegacao: mapeamento pedido - velocidade destravada")
         self._velocidade_travada = False
+        self._mapeando = True
         await self._event_bus.publish("navigation.mapear", {}, prioridade=Prioridade.ALTA)
 
     async def _ao_resultado_goal(self, evento: Evento) -> None:
@@ -509,6 +574,23 @@ class NavigationCore:
         estado = payload.get("estado")
         if estado:
             self._estado_hardware = estado
+        if "em_movimento" in payload:
+            self._em_movimento = bool(payload["em_movimento"])
+
+        # RODA TRAVADA CHEGAVA E NINGUEM LIA (2026-11-21, D14). O firmware
+        # publica `roda_travada` em todo pacote desde a protecao de 1,5 s, e o
+        # Pi tratava o movimento cortado como "trecho concluido": com o
+        # encoder esquerdo mudo, o robo nao saia do lugar e gravava "mover -
+        # funcionou". O mesmo "publicar no vazio" que ja mordeu outras vezes.
+        if "roda_travada" in payload:
+            travada = bool(payload["roda_travada"])
+            if travada and not self._roda_travada:
+                lado = {"esq": "ESQUERDA", "dir": "DIREITA"}.get(str(payload.get("roda_travada_lado") or ""), "?")
+                logger.warning(
+                    "corpo: RODA TRAVADA (%s) - o firmware cortou o movimento (encoder sem "
+                    "pulso por 1,5 s mesmo com o arranque)", lado,
+                )
+            self._roda_travada = travada
 
         # A DISTANCIA FRONTAL NAO VEM MAIS DAQUI (2026-09-19).
         #
@@ -758,7 +840,12 @@ class NavigationCore:
         if estado:
             self._estado_hardware = estado
 
-    async def _aguardar_movimento_terminar(self) -> None:
+    async def _ao_mudar_modo_controle(self, evento: Evento) -> None:
+        modo = (evento.dados or {}).get("modo")
+        if modo:
+            self._modo_controle = str(modo)
+
+    async def _aguardar_movimento_terminar(self) -> bool:
         """Espera o movimento recem-mandado COMECAR e depois TERMINAR.
 
         `_aguardar_ocioso` sozinho nao basta logo apos um envio: o corpo ainda
@@ -766,16 +853,47 @@ class NavigationCore:
         estado sair de IDLE (ate ESPERA_INICIO_MOVIMENTO_S - um giro ou avanco
         muito curto pode acabar antes de ser visto, e tudo bem), depois que
         ele volte.
+
+        PELOS MOTORES QUANDO O CORPO DIZ (2026-11-26). O aviso de
+        EXECUTING_MISSION chega depois do ACK, e um estado que nao e
+        EXECUTING_MISSION (o command_executor.h deixa o TURN fora dele quando
+        ha parada ativa) faz a espera voltar na hora. No desvio, o
+        MOVE_DISTANCE seguinte saia por cima do giro e virava 40 cm PARA A
+        FRENTE (22/11).
+        `em_movimento` e o que o firmware usa para voltar a IDLE; sem ele
+        (corpo que nunca o mandou) vale a espera antiga, pelo estado.
         """
+        if self._em_movimento is None:
+            esperado = 0.0
+            while (
+                self._estado_hardware != "EXECUTING_MISSION"
+                and esperado < ESPERA_INICIO_MOVIMENTO_S
+            ):
+                await asyncio.sleep(INTERVALO_CHECAGEM_OCIOSO_S)
+                esperado += INTERVALO_CHECAGEM_OCIOSO_S
+            return await self._aguardar_ocioso()
+
         esperado = 0.0
-        while self._estado_hardware != "EXECUTING_MISSION" and esperado < ESPERA_INICIO_MOVIMENTO_S:
+        while not self._em_movimento and esperado < ESPERA_INICIO_MOVIMENTO_S:
             await asyncio.sleep(INTERVALO_CHECAGEM_OCIOSO_S)
             esperado += INTERVALO_CHECAGEM_OCIOSO_S
-        await self._aguardar_ocioso()
+        esperado = 0.0
+        while self._em_movimento and esperado < TIMEOUT_AGUARDAR_OCIOSO_S:
+            await asyncio.sleep(INTERVALO_CHECAGEM_OCIOSO_S)
+            esperado += INTERVALO_CHECAGEM_OCIOSO_S
+        if self._em_movimento:
+            logger.warning(
+                "corpo ainda em movimento apos %.1fs - prosseguindo mesmo assim",
+                TIMEOUT_AGUARDAR_OCIOSO_S,
+            )
+            return False
+        return True
 
-    async def _aguardar_ocioso(self) -> None:
+    async def _aguardar_ocioso(self) -> bool:
         """Espera o Hardware Core sair de EXECUTING_MISSION antes de mandar
-        o proximo comando de movimento (ver INTERVALO_CHECAGEM_OCIOSO_S)."""
+        o proximo comando de movimento (ver INTERVALO_CHECAGEM_OCIOSO_S).
+
+        Devolve False se o prazo acabou com o corpo ainda executando."""
         tempo_esperado_s = 0.0
         while self._estado_hardware == "EXECUTING_MISSION" and tempo_esperado_s < TIMEOUT_AGUARDAR_OCIOSO_S:
             await asyncio.sleep(INTERVALO_CHECAGEM_OCIOSO_S)
@@ -785,6 +903,20 @@ class NavigationCore:
                 "Hardware Core continua EXECUTING_MISSION apos %.1fs - prosseguindo mesmo assim",
                 TIMEOUT_AGUARDAR_OCIOSO_S,
             )
+            return False
+        return True
+
+    def _desfecho_movimento(self, terminou: bool) -> dict[str, str]:
+        """O que o corpo disse do MOVE_DISTANCE que acabou de esperar.
+
+        "funcionou" so quando ele voltou a ocioso SEM o aviso de roda travada.
+        Nao diz que andou a distancia pedida (isso e o encoder/LiDAR); diz que
+        o corpo nao confessou falha."""
+        if self._roda_travada:
+            return {"resultado": "falhou", "motivo": "roda travada (encoder sem pulso)"}
+        if not terminou:
+            return {"resultado": "falhou", "motivo": "o corpo nao terminou o movimento no prazo"}
+        return {"resultado": "funcionou", "motivo": ""}
 
     def _obstaculo_na_varredura(self, leituras: list[dict[str, Any]]) -> bool:
         distancias_validas = [
@@ -1004,6 +1136,11 @@ class NavigationCore:
         # isso nenhum STOP fica pendente para ser sobrescrito.
         dados = evento.dados
         acao = dados.get("acao")
+        if acao == "PARADA_REFLEXO":
+            # Parada de reflexo (contrato v2, passo 3): entra pela porta da fila, como o
+            # HOLD, mas NAO trava o modo: o plano que a IA calcular roda depois.
+            self.parada_reflexo_ja(str(dados.get("origem") or "visao_chao"))
+            return
         if acao == "HOLD":
             self.parar_ja(str(dados.get("origem") or "hold"))
             return
@@ -1078,6 +1215,7 @@ class NavigationCore:
                     dados["comando"],
                     dados.get("velocidade_percent"),
                     dados.get("distancia_cm"),
+                    dados.get("graus"),
                 )
             elif acao == "VELOCIDADE":
                 await self.definir_velocidade(dados["v_m_s"], dados["w_rad_s"])
@@ -1099,10 +1237,22 @@ class NavigationCore:
                 await self.executar_patrol(dados["rota"])
             elif acao == "FOLLOW":
                 await self.iniciar_follow()
+            elif acao == "CHEGAR_PERTO":
+                await self.iniciar_chegar_perto(origem=str(dados.get("origem") or ""))
+            elif acao == "PLANO_CHAO":
+                await self.executar_plano_chao(dados.get("passos"))
             elif acao == "EXPLORE":
                 await self.executar_explore()
             elif acao == "MAPEAR":
                 await self.iniciar_mapeamento()
+            elif acao == "SEGMENTO":
+                # DECISAO DO DONO (13/12/2026): andar pedido pela IA passa pela trava
+                # de 25 cm (a distancia FINAL), no mesmo caminho do explorador.
+                await self._executar_segmento(
+                    float(dados.get("graus", 0.0)),
+                    float(dados["distancia_cm"]),
+                    dados.get("velocidade_percent"),
+                )
             elif acao == "SCAN_FRONT":
                 # Varredura avulsa (sem andar): a Ronda e o comando de voz
                 # "varredura" pedem isto. O motion.scan_complete resultante
@@ -1119,6 +1269,22 @@ class NavigationCore:
     async def _mudar_modo(self, novo_modo: ModoNavegacao) -> None:
         if novo_modo == self._modo:
             return
+        if self._chegar is not None and novo_modo != ModoNavegacao.FOLLOW:
+            # Alguem interrompeu o "chegar perto" (um "para", o joystick): o
+            # FOLLOW volta a sua distancia e quem esperava o fim (o gesto
+            # "vem") nao fica pendurado ate o prazo.
+            origem = self._chegar.get("origem", "")
+            self._chegar = None
+            self._chegar_espera_ate = time.monotonic() + CHEGAR_ESPERA_PARADO_S
+            self._follow_distancia_cm = self._follow_distancia_padrao_cm
+            await self._event_bus.publish(
+                "navigation.chegou_perto",
+                {
+                    "resultado": "interrompido",
+                    "motivo": f"modo {novo_modo.value}",
+                    "origem": origem,
+                },
+            )
         # Sair de FOLLOW tem que MATAR o vigia de perda de alvo por QUALQUER
         # caminho, nao so pelo HOLD. Ate 2026-07-28 so o definir_modo_hold
         # cancelava, e isso passava despercebido porque nenhum outro modo era
@@ -1169,6 +1335,12 @@ class NavigationCore:
                 tarefa.cancel()
             if tarefa is not atual:
                 setattr(self, nome, None)
+        if self._chegar is not None:
+            # o "chegar perto" acaba aqui tambem; o aviso sai em _anunciar_e_parar
+            self._chegar_interrompido = self._chegar.get("origem", "")
+            self._chegar = None
+            self._chegar_espera_ate = time.monotonic() + CHEGAR_ESPERA_PARADO_S
+            self._follow_distancia_cm = self._follow_distancia_padrao_cm
         anterior = self._modo
         # O modo muda ANTES do envio: o estado interno da navegacao nao pode
         # depender de o corpo estar plugado. Antes, se o send falhasse, o
@@ -1204,6 +1376,16 @@ class NavigationCore:
                     "estado": EstadoPatrulha.ENCERRADA.value,
                     "anterior": estado_anterior.value,
                     "motivo": f"parada ({origem})",
+                },
+            )
+        if (quem_pediu := self._chegar_interrompido) is not None:
+            self._chegar_interrompido = None
+            await self._event_bus.publish(
+                "navigation.chegou_perto",
+                {
+                    "resultado": "interrompido",
+                    "motivo": f"parado por {origem}",
+                    "origem": quem_pediu,
                 },
             )
         if anterior is not ModoNavegacao.HOLD:
@@ -1250,6 +1432,7 @@ class NavigationCore:
         comando: str,
         velocidade_percent: float | None = None,
         distancia_cm: float | None = None,
+        graus: float | None = None,
     ) -> None:
         """Repassa um comando direto do usuario ao Hardware Core (Cap 12 s.3).
 
@@ -1299,6 +1482,8 @@ class NavigationCore:
             await self._aguardar_ocioso()  # nao empilha comando de movimento sobre outro em andamento
         if comando == "MOVE_DISTANCE" and distancia_cm is not None:
             payload["distancia_cm"] = distancia_cm
+        if comando in ("TURN_LEFT", "TURN_RIGHT") and graus is not None:
+            payload["graus"] = max(0.0, min(float(graus), 360.0))
         await self._comm.send(DESTINO_HARDWARE, payload)
 
     # ---------- GIRAR (primitiva de manobra) ----------
@@ -1377,6 +1562,62 @@ class NavigationCore:
 
     # ---------- GOTO / segmentos (base tambem usada pelo PATROL) ----------
 
+    def parada_reflexo_ja(self, origem: str) -> None:
+        """Parada de reflexo (contrato v2, passo 3): para o que anda AGORA.
+
+        Diferente do HOLD: nao muda o modo, entao o plano que a IA calcular depois
+        roda em seguida. Sincrono, como `_segurar_tudo`: apaga o proximo comando da
+        fila e cancela o movimento em curso antes de qualquer outro.
+        """
+        if origem == "visao_chao" and not self.frente_desconhecida() and not self._obstaculo_a_frente():
+            # DECISAO DO DONO (13/12/2026, 17:03): obstaculo so no chao e LiDAR com a
+            # frente confirmada livre -> desviar devagar, sem parar. O movimento segue.
+            logger.info("navegacao: chao com frente livre (LiDAR) - sem parada, segue o movimento")
+            return
+        self._comando_pendente = None
+        for nome in ("_tarefa_comando", "_tarefa_follow"):
+            tarefa = getattr(self, nome)
+            if tarefa is not None and not tarefa.done():
+                tarefa.cancel()
+            setattr(self, nome, None)
+        logger.warning("navegacao: PARADA DE REFLEXO (origem=%s) - movimento cancelado, modo mantido", origem)
+        asyncio.create_task(self._anunciar_parada_reflexo(origem))
+
+    async def _anunciar_parada_reflexo(self, origem: str) -> None:
+        """A parte que espera: avisa o Nav2 para cancelar o goal e manda STOP ao corpo."""
+        await self._event_bus.publish(
+            "navigation.parar", {"origem": origem, "humana": False}, prioridade=Prioridade.ALTA
+        )
+        try:
+            await self._comm.send(DESTINO_HARDWARE, {"comando": "STOP"})
+        except ErroComunicacao as erro:
+            logger.warning("navegacao: STOP do reflexo nao chegou ao corpo (origem=%s): %s", origem, erro)
+
+    async def executar_plano_chao(self, passos) -> bool:
+        """Plano de saida do obstaculo no chao (contrato v2): confere e executa.
+
+        O Notebook ja conferiu; o Pi confere de novo, porque nao confia em quem
+        manda. O giro usa `girar` (manobra da navegacao) e o andar usa
+        `executar_goto` (segmento autonomo, com checagem de frente antes).
+        Nao roda com o robo em HOLD: parado de proposito, por alguem.
+        """
+        plano = validar_plano(passos)
+        if plano is None:
+            logger.warning("navegacao: plano do chao RECUSADO (fora dos limites): %r", passos)
+            return False
+
+        async def andar(cm: int) -> bool:
+            return await self.executar_goto(graus=0.0, distancia_cm=float(cm))
+
+        concluido = await executar_plano(
+            plano,
+            girar=lambda graus, sentido: self.girar(graus, sentido),
+            andar=andar,
+            parado=lambda: self._modo is ModoNavegacao.HOLD,
+        )
+        logger.info("navegacao: plano do chao %s", "concluido" if concluido else "interrompido")
+        return concluido
+
     async def desviar(self, lado: str, mm: float) -> bool:
         """Desloca o robo `mm` milimetros para o lado e volta ao rumo (2026-11-01).
 
@@ -1389,11 +1630,43 @@ class NavigationCore:
         if lado not in SENTIDOS_DE_GIRO:
             raise ErroNavegacao(f"lado de desvio desconhecido: {lado!r}")
         volta = "DIREITA" if lado == "ESQUERDA" else "ESQUERDA"
+
+        # O VOLANTE E DO OPERADOR NO MANUAL (2026-11-26). A camera do chao
+        # pede o desvio direto aqui, por fora do maestro - e o PARAR humano
+        # poe o maestro em MANUAL. Em 22/11 18:44 o desvio saiu assim,
+        # depois de varios PARAR do dono.
+        if self._modo_controle == "manual":
+            logger.warning(
+                "desvio pela %s NAO feito: modo manual, o volante e do operador", lado.lower()
+            )
+            return await self._fim_do_desvio(lado, mm, False, "modo manual")
+
+        # CADA PASSO CONFERE O ANTERIOR (2026-11-26). O trecho reto so faz
+        # sentido DEPOIS do giro: mandado com o robo ainda girando (a espera
+        # antiga, pelo estado, voltava antes do aviso do corpo chegar), o
+        # firmware troca o giro pelo avanco, e giro que falhou (roda travada) deixa o
+        # robo de frente para o que ele desviava. Nos dois casos os 40 cm
+        # saiam PARA A FRENTE (22/11).
+        self._roda_travada = False
         await self.girar(90.0, lado)
+        desfecho = self._desfecho_movimento(await self._aguardar_movimento_terminar())
+        if desfecho["resultado"] != "funcionou":
+            logger.warning(
+                "desvio pela %s: o giro nao se completou (%s) - nao ando o trecho reto",
+                lado.lower(), desfecho["motivo"],
+            )
+            await self._comm.send(DESTINO_HARDWARE, {"comando": "STOP"})
+            return await self._fim_do_desvio(lado, mm, False, f"giro: {desfecho['motivo']}")
+
         completou = await self.executar_goto(graus=0.0, distancia_cm=abs(mm) / 10.0)
         await self.girar(90.0, volta)
+        await self._aguardar_movimento_terminar()
+        return await self._fim_do_desvio(lado, mm, completou, "" if completou else "trecho reto")
+
+    async def _fim_do_desvio(self, lado: str, mm: float, completou: bool, motivo: str) -> bool:
         await self._event_bus.publish(
-            "navigation.desvio", {"lado": lado, "mm": abs(mm), "completou": completou}
+            "navigation.desvio",
+            {"lado": lado, "mm": abs(mm), "completou": completou, "motivo": motivo},
         )
         return completou
 
@@ -1409,9 +1682,74 @@ class NavigationCore:
         )
         return await self._executar_segmento(graus, distancia_cm, velocidade_percent)
 
+    def _lado_mais_livre(self) -> str | None:
+        """Lado com mais espaco livre para desviar (>= 35 cm), ou None."""
+        if not self._setores_lidar:
+            return None
+
+        def medida(centro_alvo: float) -> float | None:
+            medidas = []
+            for setor in self._setores_lidar:
+                distancia = setor.get("distancia_cm")
+                if distancia is None:
+                    continue
+                centro = (float(setor.get("inicio_graus", 0.0))
+                          + float(setor.get("fim_graus", 0.0))) / 2.0
+                if abs(centro - centro_alvo) <= 45.0:
+                    medidas.append(float(distancia))
+            return min(medidas) if medidas else None
+
+        livres = {}
+        esquerda = medida(0.0)
+        direita = medida(180.0)
+        if esquerda is not None and esquerda >= DESVIO_LATERAL_LIVRE_CM:
+            livres["ESQUERDA"] = esquerda
+        if direita is not None and direita >= DESVIO_LATERAL_LIVRE_CM:
+            livres["DIREITA"] = direita
+        if not livres:
+            return None
+        return max(livres, key=livres.get)
+
+    def _frente_apos_segmento_bloqueada(self, distancia_cm: float) -> bool:
+        """True se andar `distancia_cm` deixaria a parada final abaixo do limite.
+
+        DECISAO DO DONO (13/12/2026): a trava vale para a parada FINAL, nao so para a
+        distancia de agora (o caso de 17:34: 35,7 cm com segmento de 15 cm)."""
+        return (self._distancia_frontal_atual_cm - distancia_cm) < self._distancia_seguranca_frontal_cm
+
     async def _executar_segmento(
         self, graus: float, distancia_cm: float, velocidade_percent: float | None
     ) -> bool:
+        # DECISOES DO DONO (13/12/2026): durante o mapeamento so o Nav2 comanda o
+        # movimento, e nunca avancar com obstaculo a menos de min_front_distance_cm.
+        if self._mapeando:
+            logger.info("segmento: recusado - mapeamento em curso (so o Nav2 anda)")
+            return False
+        if distancia_cm > 0 and not self.frente_desconhecida() and self._frente_apos_segmento_bloqueada(distancia_cm):
+            logger.warning("segmento: recusado - obstaculo a %.0f cm na frente",
+                           self._distancia_frontal_atual_cm)
+            await self._comm.send(DESTINO_HARDWARE, {"comando": "STOP"})
+            await self._publicar_obstaculo(
+                contexto="segmento", motivo="obstaculo_frontal",
+                distancia_cm=self._distancia_frontal_atual_cm,
+            )
+            await self._event_bus.publish(
+                "navigation.movimento_recusado",
+                {"motivo": "obstaculo_frontal",
+                 "distancia_frente_cm": self._distancia_frontal_atual_cm,
+                 "distancia_pedida_cm": distancia_cm},
+                prioridade=Prioridade.ALTA,
+            )
+            # DECISAO DO DONO (13/12/2026): desviar, nao so parar. Vai para o lado
+            # mais livre (>= 35 cm); sem lado livre, a IA decide.
+            lado = self._lado_mais_livre()
+            if lado is not None and not self._desviando:
+                self._desviando = True
+                try:
+                    await self.desviar(lado=lado, mm=DESVIO_LATERAL_MM)
+                finally:
+                    self._desviando = False
+            return False
         velocidade = velocidade_percent or self._velocidade_padrao
         await self._event_bus.publish(
             "navigation.segment_started", {"graus": graus, "distancia_cm": distancia_cm}
@@ -1467,6 +1805,7 @@ class NavigationCore:
         logger.info(
             "segmento: mandando MOVE_DISTANCE %.0f cm a %s%%", distancia_cm, velocidade
         )
+        self._roda_travada = False
         await self._comm.send(
             DESTINO_HARDWARE,
             {"comando": "MOVE_DISTANCE", "distancia_cm": distancia_cm, "velocidade_percent": velocidade},
@@ -1487,9 +1826,10 @@ class NavigationCore:
         # qualquer jeito (`_escanear_a_frente` espera ficar ocioso desde hoje),
         # e o PATROL ja esperava no inicio do segmento seguinte. A espera so
         # mudou de lugar - e agora o evento sai na hora certa.
-        await self._aguardar_ocioso()
+        terminou = await self._aguardar_ocioso()
         await self._event_bus.publish(
-            "navigation.segment_completed", {"graus": graus, "distancia_cm": distancia_cm}
+            "navigation.segment_completed",
+            {"graus": graus, "distancia_cm": distancia_cm, **self._desfecho_movimento(terminou)},
         )
         return True
 
@@ -1587,7 +1927,19 @@ class NavigationCore:
         await self._mudar_modo(ModoNavegacao.FOLLOW)
         #: Sessao do siga-me: resposta da IA de sessao velha nao vale.
         self._sessao_follow = getattr(self, "_sessao_follow", 0) + 1
-        self._pan_follow_graus = 0.0
+        if self._chegar is not None:
+            # um "me siga" (ou outro "chegar perto") tomou o lugar: quem
+            # esperava o fim deste (o gesto "vem") nao fica preso ate o prazo
+            await self._event_bus.publish(
+                "navigation.chegou_perto",
+                {
+                    "resultado": "substituido",
+                    "motivo": "outro pedido de seguir",
+                    "origem": self._chegar.get("origem", ""),
+                },
+            )
+        self._follow_distancia_cm = self._follow_distancia_padrao_cm
+        self._chegar = None
         self._ultima_deteccao_follow_s = time.monotonic()
         self._alvo_follow = None
         self._alvo_lidar = None
@@ -1613,10 +1965,104 @@ class NavigationCore:
         # e a cabeca nivelada, quem esta em pe perto do robo e so canela e pe -
         # o YOLO nao achou pessoa nenhuma em 10 s e ele desistiu. O tronco de
         # alguem a 1-2 m fica uns 20-30 graus acima.
+        # O PAN FICA ONDE ESTA (2026-11-22 19:38): com a visao olhando a
+        # pessoa, o pan 0 daqui a tirava do quadro - "cabeca: 'navegacao'
+        # assume (antes: 'visao')" e 20 s procurando. So o tilt muda.
         await self._event_bus.publish(
-            "motion.pan_tilt", {"pan": 0.0, "tilt": FOLLOW_TILT_GRAUS, "origem": "navegacao"}
+            "motion.pan_tilt",
+            {"pan": self._pan_follow_graus, "tilt": FOLLOW_TILT_GRAUS, "origem": "navegacao"},
         )
         logger.info("follow: comecando - sigo a pessoa mais perto a %.0f cm", self._follow_distancia_cm)
+
+    async def iniciar_chegar_perto(self, origem: str = "") -> None:
+        """Vai ate a pessoa que esta vendo e para a ~1 m (2026-11-17).
+
+        Pedido do dono: "buscar estar proximo das pessoas e conversar". Quem
+        pede: a IA ou a vontade de companhia (`impulsos.py`), e o gesto "vem
+        ca" (`AtenderGesto`), que ate aqui andava 8 s as cegas para frente.
+        """
+        agora = time.monotonic()
+        de_gente = origem == "gesto"
+        if not de_gente and self._modo == ModoNavegacao.FOLLOW and self._chegar is None:
+            # UM "ME SIGA" PEDIDO POR GENTE NAO E ATROPELADO pela IA (revisao
+            # 17/11, C3): virar "chegar perto" o faria parar a 1 m e ir a HOLD.
+            logger.info("chegar perto: estou seguindo alguem (me siga) - nao troco")
+            await self._event_bus.publish(
+                "navigation.chegou_perto",
+                {"resultado": "ocupado", "motivo": "estou seguindo alguem", "origem": origem},
+            )
+            return
+        if not de_gente and agora < self._chegar_espera_ate:
+            # A IA decide a cada ciclo e a vontade continua alta ate alguem
+            # conversar: sem isto ele iria de novo a cada decisao.
+            logger.info(
+                "chegar perto: espero mais %.0f s antes de ir de novo",
+                self._chegar_espera_ate - agora,
+            )
+            await self._event_bus.publish(
+                "navigation.chegou_perto",
+                {"resultado": "recente", "motivo": "fui ha pouco", "origem": origem},
+            )
+            return
+        await self.iniciar_follow()
+        self._follow_distancia_cm = self._chegar_distancia_cm
+        self._chegar = {"inicio": agora, "perto_desde": None, "origem": origem}
+        logger.info(
+            "chegar perto: indo ate a pessoa (para a %.0f cm; pedido por %s)",
+            self._chegar_distancia_cm, origem or "?",
+        )
+
+    def _avaliar_chegar(self) -> tuple[str, str] | None:
+        """(resultado, motivo) se o "chegar perto" acabou agora; senao None."""
+        chegar = self._chegar
+        if chegar is None:
+            return None
+        agora = time.monotonic()
+        if agora - chegar["inicio"] > CHEGAR_PRAZO_S:
+            return "desistiu", "demorei demais para chegar"
+        if self._camera_viu_em is None:
+            if agora - chegar["inicio"] > CHEGAR_ACHAR_S:
+                return "desistiu", "nao achei a pessoa"
+            return None
+        alvo = self._direcao_follow()
+        if alvo is None:
+            if agora - self._camera_viu_em > CHEGAR_PERDER_S:
+                return "desistiu", "perdi a pessoa de vista"
+            return None
+        distancia = alvo[1]
+        if distancia is not None and distancia <= self._chegar_distancia_cm + CHEGAR_MARGEM_CM:
+            chegar["perto_desde"] = chegar["perto_desde"] or agora
+            if agora - chegar["perto_desde"] >= CHEGAR_FICAR_S:
+                return "chegou", f"estou a {distancia:.0f} cm"
+        else:
+            chegar["perto_desde"] = None
+        return None
+
+    async def _encerrar_chegar(self, resultado: str, motivo: str) -> None:
+        chegar = self._chegar or {}
+        alvo = self._direcao_follow()
+        self._chegar = None
+        self._follow_distancia_cm = self._follow_distancia_padrao_cm
+        self._chegar_espera_ate = time.monotonic() + (
+            CHEGAR_INTERVALO_S if resultado == "chegou" else CHEGAR_ESPERA_DESISTIU_S
+        )
+        logger.info("chegar perto: %s (%s)", resultado, motivo)
+        try:
+            await self._comm.send(DESTINO_HARDWARE, {"comando": "STOP"})
+        except Exception:
+            logger.exception("chegar perto: STOP nao chegou ao corpo - saindo do modo mesmo assim")
+        finally:
+            await self._event_bus.publish(
+                "navigation.chegou_perto",
+                {
+                    "resultado": resultado,
+                    "motivo": motivo,
+                    "origem": chegar.get("origem", ""),
+                    "distancia_cm": None if alvo is None or alvo[1] is None else round(alvo[1]),
+                    "segundos": round(time.monotonic() - chegar.get("inicio", time.monotonic()), 1),
+                },
+            )
+            await self._mudar_modo(ModoNavegacao.HOLD)
 
     async def _ao_mover_cabeca_follow(self, evento: Evento) -> None:
         try:
@@ -1802,6 +2248,9 @@ class NavigationCore:
     async def _laco_follow(self) -> None:
         try:
             while self._modo == ModoNavegacao.FOLLOW:
+                if (fim := self._avaliar_chegar()) is not None:
+                    await self._encerrar_chegar(*fim)
+                    return
                 # Ainda procurando a primeira vez: mais paciencia (uma volta
                 # devagar); depois de achada, o timeout normal de perda.
                 limite = (
@@ -1810,7 +2259,7 @@ class NavigationCore:
                 if time.monotonic() - self._ultima_deteccao_follow_s > limite:
                     await self._perdi_o_alvo_follow()
                     return
-                if self._direcao_follow() is None:
+                if self._direcao_follow() is None and self._chegar is None:
                     agora = time.monotonic()
                     decisao = self._decisao_follow
                     if decisao is not None and decisao[0] == "desistir":
@@ -1849,13 +2298,19 @@ class NavigationCore:
                         await self._comm.send(
                             DESTINO_HARDWARE, {"comando": "CMD_VEL", "v_m_s": 0.0, "w_rad_s": w}
                         )
-                    except ErroComunicacao:
-                        pass
+                    except ErroComunicacao as erro_giro:
+                        # Sem este aviso o robo segue com o ultimo comando e ninguem sabe.
+                        logger.warning("follow: giro/parada NAO chegou ao corpo (%s)", erro_giro)
                 await asyncio.sleep(FOLLOW_PERIODO_S)
         except asyncio.CancelledError:
             pass
 
     async def _perdi_o_alvo_follow(self) -> None:
+        if self._chegar is not None:
+            # "chegar perto" que perdeu a pessoa desiste calado - sem o
+            # target_lost do "me siga" (que vira experiencia de seguir)
+            await self._encerrar_chegar("desistiu", "perdi a pessoa de vista")
+            return
         logger.info("follow: perdi a pessoa ha %.0f s - parando", self._follow_lost_timeout_s)
         try:
             await self._comm.send(DESTINO_HARDWARE, {"comando": "STOP"})
@@ -1864,7 +2319,13 @@ class NavigationCore:
             # sozinho sem CMD_VEL em 0,5 s).
             logger.exception("follow: STOP nao chegou ao perder o alvo - saindo do modo mesmo assim")
         finally:
-            await self._event_bus.publish("navigation.target_lost", self._resumo_para_experiencia())
+            # Perder a pessoa e o FIM do "me siga": o desfecho e falha, mesmo que
+            # ela tenha sido vista antes (2026-12-12 21:29:41 saiu "funcionou").
+            # A regra de `funcionou` do resumo vale so para a escolha da IA.
+            resumo = self._resumo_para_experiencia()
+            if resumo:
+                resumo["funcionou"] = False
+            await self._event_bus.publish("navigation.target_lost", resumo)
             await self._mudar_modo(ModoNavegacao.HOLD)
 
     def _contexto_follow(self, experiencias: list[dict]) -> str:
@@ -2415,6 +2876,7 @@ class NavigationCore:
         logger.info(
             "explore: mandando MOVE_DISTANCE %.0f cm a %s%%", distancia_cm, self._velocidade_padrao
         )
+        self._roda_travada = False
         try:
             await self._comm.send(
                 DESTINO_HARDWARE,
@@ -2429,8 +2891,9 @@ class NavigationCore:
             # decisao e o envio. Nao insiste - devolve a decisao.
             logger.warning("explore: avanco recusado/nao entregue: %s", erro)
             return False
-        await self._aguardar_movimento_terminar()
+        terminou = await self._aguardar_movimento_terminar()
         await self._event_bus.publish(
-            "navigation.segment_completed", {"graus": 0.0, "distancia_cm": distancia_cm}
+            "navigation.segment_completed",
+            {"graus": 0.0, "distancia_cm": distancia_cm, **self._desfecho_movimento(terminou)},
         )
         return True

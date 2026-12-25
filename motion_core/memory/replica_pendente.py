@@ -22,7 +22,7 @@ import os
 from pathlib import Path
 
 from orion.communication.service import ComunicacaoService
-from orion.kernel.event_bus import EventBus, Evento, Prioridade
+from orion.kernel.event_bus import EventBus, Evento
 
 from motion_core.memory.replica import replicar_backup
 

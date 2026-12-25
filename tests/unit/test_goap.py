@@ -160,7 +160,7 @@ def test_frente_desconhecida_nunca_conta_como_livre():
 
 
 def test_obstaculo_perto_e_conhecido_mas_nao_livre():
-    estado = estado_de(RetratoFalso(obstaculo_frente_cm=30.0))
+    estado = estado_de(RetratoFalso(obstaculo_frente_cm=10.0))  # < 13: o corpo (22/11)
     assert estado["frente_conhecida"] is True
     assert estado["frente_livre"] is False
 

@@ -585,6 +585,18 @@ class WebUIServer:
         # (o SafetyManager so olha o sensor frontal), entao cada pedido anda
         # um pedaco curto e precisa ser repetido - soltar o joystick
         # simplesmente para de repetir, e o robo para sozinho.
+        # Giro por graus (2026-12-19, Sol): sem isto o TURN girava so o
+        # passo padrao do firmware (~20 graus medidos no encoder), e pedir
+        # 90/360 nao fazia efeito. Teto 360 por pedido.
+        if comando in ("TURN_LEFT", "TURN_RIGHT") and "graus" in corpo:
+            try:
+                graus = float(corpo["graus"])
+            except (TypeError, ValueError):
+                return web.json_response({"erro": "graus invalido"}, status=400)
+            if graus <= 0:
+                return web.json_response({"erro": "graus precisa ser positivo"}, status=400)
+            payload["graus"] = min(graus, 360.0)
+
         if comando == "MOVE_DISTANCE":
             try:
                 distancia = float(corpo.get("distancia_cm", 0.0))
@@ -683,6 +695,11 @@ class WebUIServer:
         return web.FileResponse(DIRETORIO_ESTATICO / "conversa.html")
 
     async def _handler_conversa_mensagem(self, request: web.Request) -> web.Response:
+        # 2026-12-19: conversa e com a Sol por voz ("Oi Sol"); o caminho
+        # antigo chamava IA por API (Gemini) e foi desligado por ordem do dono.
+        return web.json_response(
+            {"erro": "conversa agora e com a Sol por voz: diga Oi Sol"}, status=410
+        )
         """Chat por texto (2026-08-03): o que o dono digita chega a IA.
 
         Pedido dele: *"vai q estou em outro lugar e quero mandar ele ir na

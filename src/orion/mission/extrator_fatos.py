@@ -71,24 +71,24 @@ NADA = "NADA"
 #: atencioso, use o que a pessoa te contou") empurrava na direcao oposta e
 #: ganhava. Extrair nao e conversar, e o prompt tem que dizer isso.
 PROMPT_SISTEMA = (
-    "Voce e um extrator de fatos. Nao conversa, nao cumprimenta, nao opina, "
-    "nao ajuda. Le um trecho de conversa e devolve apenas o formato pedido. "
-    "Na duvida, devolve NADA - perder um fato e barato, inventar um nao e."
+    "Você e um extrator de fatos. Não conversa, não cumprimenta, não opina, "
+    "não ajuda. Le um trecho de conversa e devolve apenas o formato pedido. "
+    "Na duvida, devolve NADA - perder um fato e barato, inventar um não e."
 )
 
-INSTRUCAO = """Voce le um trecho de conversa e extrai FATOS DURAVEIS sobre a
+INSTRUCAO = """Você le um trecho de conversa e extrai FATOS DURAVEIS sobre a
 pessoa - coisas que continuarao verdadeiras amanha.
 
 REGRAS:
-- So o que A PESSOA afirmou sobre ela mesma. O que o robo disse NAO conta.
+- Só o que A PESSOA afirmou sobre ela mesma. O que o robo disse NÃO conta.
 - Nada temporario ("estou com sono", "hoje choveu").
-- Nada deduzido. Se nao foi dito com todas as letras, nao existe.
-- Na duvida, responda NADA. E o normal: a maioria das conversas nao produz
+- Nada deduzido. Se não foi dito com todas as letras, não existe.
+- Na duvida, responda NADA. E o normal: a maioria das conversas não produz
   fato nenhum, e inventar um e pior que perder dez.
 
 FORMATO: uma linha por fato, `chave: valor`, no maximo 3 linhas.
-A chave e uma palavra curta e sem espacos (cafe, alergia, trabalho, musica).
-Se nao houver nenhum fato, responda exatamente: NADA
+A chave e uma palavra curta e sem espacos (cafe, alergia, trabalho, música).
+Se não houver nenhum fato, responda exatamente: NADA
 
 CONVERSA:
 {conversa}

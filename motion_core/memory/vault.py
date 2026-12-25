@@ -38,7 +38,7 @@ _PALAVRAS_VAZIAS = frozenset(
         "para", "pelo", "pela", "como", "quando", "onde", "isso", "isto",
         "aquilo", "esse", "essa", "este", "esta", "voce", "vocie", "jarvis",
         "meu", "minha", "seu", "sua", "nosso", "nossa", "sobre", "entao",
-        "mais", "menos", "muito", "pouco", "aqui", "sabe", "tem", "esta",
+        "mais", "menos", "muito", "pouco", "aqui", "sabe", "tem",
         "estao", "sera", "foi", "era", "sao", "com", "sem", "dos", "das",
         "nos", "nas", "num", "numa", "pra", "por", "que", "mas", "porque",
     }

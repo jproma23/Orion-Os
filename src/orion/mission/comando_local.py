@@ -59,6 +59,43 @@ GATILHOS: dict[str, tuple[str, ...]] = {
         "abre o karaoke", "abrir o karaoke", "quero cantar",
         "vamos cantar", "toca uma musica para eu cantar",
     ),
+    # MUSICA E DESENHO (2026-11-17, dono: "colocar uma musica", "pular o
+    # anuncio", "bota um video desenho para o kamal"). Ver orion/mission/midia.py.
+    "tocar_musica": (
+        "toca uma musica", "coloca uma musica", "bota uma musica", "poe uma musica",
+        "quero ouvir uma musica", "quero ouvir musica", "toca um som",
+    ),
+    "mostrar_desenho": (
+        "bota um desenho", "coloca um desenho", "poe um desenho", "mostra um desenho",
+        "quero ver um desenho", "quero ver desenho",
+    ),
+    "pular_midia": (
+        "pula essa", "pula essa musica", "pula a musica", "proxima musica",
+        "outra musica", "pula o anuncio", "pular o anuncio", "pula o video",
+        "proximo video",
+    ),
+    "parar_midia": (
+        "para a musica", "desliga a musica", "tira a musica", "chega de musica",
+        "para o video", "desliga o video", "para o desenho", "desliga o desenho",
+    ),
+    # AUTOCURA (2026-11-17). Funcionam sem IA: e justamente quando a IA cai
+    # que mais se quer saber como ele esta por dentro.
+    "ver_meus_sistemas": (
+        "como voce esta por dentro", "como estao seus sistemas", "como estao os seus sistemas",
+        "olha seus sistemas", "verifica seus sistemas", "faz um inventario",
+    ),
+    "tentar_se_consertar": (
+        "tenta se consertar", "tente se consertar", "conserta seus erros",
+        "conserte seus erros", "se conserta", "faz uma autocura", "faca uma autocura",
+    ),
+    "contar_o_que_sei_fazer": (
+        "o que voce sabe fazer", "o que voce consegue fazer", "o que voce faz",
+        "quais sao suas habilidades", "do que voce e capaz",
+    ),
+    "tentar_se_melhorar": (
+        "tenta se melhorar", "tente se melhorar", "se melhora", "melhora a si mesmo",
+        "melhore a si mesmo",
+    ),
     "me_siga": (
         "me siga", "me segue", "segue eu", "siga me", "segue me", "vem comigo",
         "venha comigo", "me acompanha", "me acompanhe", "vem atras de mim",
@@ -154,6 +191,27 @@ GATILHOS_COM_ASSUNTO: dict[str, tuple[str, ...]] = {
     # "karaoke jingle bells" toca a musica; "karaoke lista" mostra a lista.
     "karaoke": ("karaoke",),
     "cadastrar_voz": ("grava a voz de", "grava a voz do", "grava a voz da", "cadastra a voz de"),
+    # MUSICA E DESENHO (2026-11-17). O desenho so por gatilho que diz
+    # "desenho": "quero ver voce dancar" nao pode virar pedido de video. "Quero
+    # ver o Optimus Prime" vai pela IA, que conhece a acao pelo catalogo.
+    "tocar_musica": (
+        "toca a musica", "toca as musicas", "toca musica de", "toca musica do",
+        "toca musica da", "toca uma musica de", "toca uma musica do",
+        "toca uma musica da", "coloca a musica", "coloca musica de",
+        "bota a musica", "bota musica de", "quero ouvir a musica",
+    ),
+    "mostrar_desenho": (
+        "bota o desenho", "bota o desenho do", "bota o desenho da",
+        "coloca o desenho", "coloca o desenho do", "coloca o desenho da",
+        "mostra o desenho", "quero ver o desenho", "liga o desenho",
+    ),
+    # A CARA (2026-11-17, dono: "quando mandar ele ficar bravo ou feliz").
+    # "Fica bravo" vai pela IA: "fica" sozinho e generico demais ("fica
+    # quieto", "fica ai") para virar comando sem modelo.
+    "fazer_cara": (
+        "faz cara de", "faca cara de", "faz uma cara de", "faca uma cara de",
+        "mostra cara de", "mostra uma cara de", "fica com cara de",
+    ),
     "buscar": (
         "busca sobre", "buscar sobre", "pesquisa sobre", "pesquisar sobre",
         "procura sobre", "procurar sobre", "busca na internet sobre",
@@ -178,7 +236,10 @@ GATILHOS_COM_ASSUNTO: dict[str, tuple[str, ...]] = {
 #: aviso") sobre um recado que ninguem vai receber. O modulo de recados nasceu
 #: justamente de uma promessa dessas. Sem modelo, e melhor dizer que nao
 #: consegue agora.
-SEM_GATILHO_DE_PROPOSITO = frozenset({"deixar_recado", "guardar_conhecimento"})
+#:
+#: `nomear_lugar` (19/11) pelo mesmo motivo: "aqui e o Joao Paulo" apresenta
+#: uma PESSOA, e um gatilho "aqui e o" guardaria um comodo chamado Joao Paulo.
+SEM_GATILHO_DE_PROPOSITO = frozenset({"deixar_recado", "guardar_conhecimento", "nomear_lugar"})
 
 #: Palavras que ANULAM o comando quando aparecem logo antes dele. "nao acende
 #: a luz" nao pode acender a luz - e a frase existe, ninguem so pede o que
@@ -322,9 +383,19 @@ _VAZIAS = frozenset({
 })
 
 
+#: Palavras de DUAS letras que dizem o assunto inteiro (2026-11-15). Sem isto
+#: "da uma re" e "mais re" nunca casavam com andar_para_tras: o corte de 3
+#: letras jogava o "re" fora, e a confirmacao "Recuando" saia como narracao
+#: nao pedida - sobrava so a piada, e quem pediu nao sabia se ele obedeceu.
+_CURTAS_COM_SENTIDO = frozenset({"re"})
+
+
 def _conteudo(frase: str) -> set[str]:
     """As palavras de uma frase que dizem alguma coisa."""
-    return {p for p in frase.split() if p not in _VAZIAS and len(p) >= 3}
+    return {
+        p for p in frase.split()
+        if p not in _VAZIAS and (len(p) >= 3 or p in _CURTAS_COM_SENTIDO)
+    }
 
 
 #: O vocabulario de cada acao, tirado dos proprios gatilhos dela.

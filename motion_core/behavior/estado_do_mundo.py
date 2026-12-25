@@ -65,7 +65,6 @@ PERTO_OBJETO_CM = 150.0
 PRESSA_POR_CLASSE_S = 60.0
 PRESSA_MINIMA_S = 20.0
 TOPICO_RECONSIDERAR = "behavior.reconsiderar"
-VALIDADE_VOZ_S = 30.0
 #: Por quanto tempo "andei sem medida confiavel" continua sendo noticia para
 #: quem decide. 30s cobre alguns segmentos de movimento; passado isso, o fato
 #: envelheceu e o silencio volta a ser a resposta honesta.
@@ -288,6 +287,8 @@ class RetratoDoMundo:
     estado_patrulha: str | None = None
     modo_navegacao: str | None = None
     quem_falou: str | None = None
+    #: Ultima recusa do movimento pela trava (motivo, distancia, ha_s). None = nenhuma.
+    ultima_recusa: dict | None = None
 
     def resumo(self) -> str:
         """Uma linha legível - útil em log e para explicar decisão."""
@@ -317,6 +318,7 @@ class EstadoDoMundo:
         self._bus = event_bus
         #: Carcaca em volta do LiDAR - as distancias do retrato sao da LATARIA.
         self._corpo = (float(corpo_frente_cm), float(corpo_tras_cm), float(corpo_meia_largura_cm))
+        self._ultima_recusa: dict | None = None
 
         self._telemetria = _Campo()
         self._lidar = _Campo()
@@ -391,6 +393,7 @@ class EstadoDoMundo:
         # `NavigationCore`, que roda NESTE processo e neste mesmo barramento -
         # não precisa de encaminhamento e não vira órfão.
         event_bus.subscribe("navigation.risco_assumido", self._ao_assumir_risco)
+        event_bus.subscribe("navigation.movimento_recusado", self._ao_recusar_movimento)
         # Interação por voz.
         event_bus.subscribe("voice.wake_detected", self._ao_acordar_voz)
         event_bus.subscribe("voice.response_finished", self._ao_terminar_voz)
@@ -637,6 +640,14 @@ class EstadoDoMundo:
 
     # ----- leitura -----
 
+    async def _ao_recusar_movimento(self, evento) -> None:
+        """Guarda a ultima recusa da trava (decisao do dono, 13/12/2026)."""
+        self._ultima_recusa = {
+            "motivo": evento.dados.get("motivo"),
+            "distancia_frente_cm": evento.dados.get("distancia_frente_cm"),
+            "quando": time.monotonic(),
+        }
+
     def retrato(self) -> RetratoDoMundo:
         """Monta a foto do mundo agora, já descartando o que venceu."""
         agora = time.monotonic()
@@ -692,6 +703,15 @@ class EstadoDoMundo:
             desvio_frontal=(
                 desvio_frontal(raios, MEIA_LARGURA_CORPO_CM, corpo_frente_cm=self._corpo[0])
                 if raios
+                else None
+            ),
+            ultima_recusa=(
+                {
+                    "motivo": self._ultima_recusa["motivo"],
+                    "distancia_frente_cm": self._ultima_recusa["distancia_frente_cm"],
+                    "ha_s": round(time.monotonic() - self._ultima_recusa["quando"], 1),
+                }
+                if self._ultima_recusa is not None
                 else None
             ),
             livre_por_direcao=(

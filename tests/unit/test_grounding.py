@@ -45,7 +45,8 @@ def test_corpo_com_dados_mostra_valores() -> None:
     )
     # 34 cm com limiar de 25 e caminho livre, e o texto tem que dizer isso -
     # ate 2026-07-29 saia como "obstáculo à frente: 34.0 cm" e a IA parava.
-    assert "espaço CURTO, 34 cm" in texto  # 25 < 34 < 60: da para andar pouco
+    # 22/11: o limite é o corpo (13 cm) - 34 cm é caminho livre, sem faixa "curta"
+    assert "CAMINHO LIVRE por 34 cm" in texto
     assert "atrás de mim: OBSTÁCULO a 21 cm" in texto  # 21 < 25: perto demais
     assert SEM_DADO not in texto
 
@@ -299,3 +300,21 @@ def test_linha_de_desvio_em_mm():
     )
     assert "OBSTÁCULO no meu caminho a 450 mm" in texto
     assert "400 mm para a ESQUERDA ou 250 mm para a DIREITA" in texto
+
+
+def test_recusa_recente_entra_no_contexto_da_ia():
+    # DECISAO DO DONO (13/12/2026): a IA precisa saber que o andar foi recusado,
+    # para escolher outra manobra. ANTES DA CORRECAO: o contexto nao dizia nada sobre recusa.
+    from orion.mission.grounding import bloco_corpo
+
+    retrato = {"ultima_recusa": {"motivo": "obstaculo_frontal",
+                                 "distancia_frente_cm": 22.0, "ha_s": 3.0}}
+    texto = bloco_corpo(retrato)
+    assert "recus" in texto.lower()
+    assert "22 cm" in texto
+
+
+def test_sem_recusa_o_contexto_nao_fala_de_recusa():
+    from orion.mission.grounding import bloco_corpo
+
+    assert "recus" not in bloco_corpo({})

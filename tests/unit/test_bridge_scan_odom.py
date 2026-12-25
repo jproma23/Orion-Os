@@ -294,3 +294,16 @@ def test_cadeia_do_gerenciador_ao_scan(bridge):
     perto = [i for i, r in enumerate(scan.ranges) if r < 2.0]
     assert perto
     assert all(abs(_angulo_ros_graus(scan, i) + 25.0) <= 1.0 for i in perto)
+
+
+def test_motion_core_fora_avisa_uma_vez_so(bridge, monkeypatch):
+    # ANTES DA CORRECAO (N2-1): cada ciclo, 10 por segundo, gravava um aviso.
+    def fora(*args, **kwargs):
+        raise OSError("Connection refused")
+
+    monkeypatch.setattr(bridge.urllib.request, "urlopen", fora)
+    ponte = bridge.PonteScanOdom()
+    for _ in range(50):  # 50 ciclos = 5 s no ritmo do timer (0,1 s)
+        ponte._ciclo()
+    avisos = [m for nivel, m in ponte._logger.mensagens if nivel == "warning"]
+    assert len(avisos) == 1

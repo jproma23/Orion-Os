@@ -47,7 +47,7 @@ logger = logging.getLogger("orion.mission.ai_manager")
 #: NAO entra no historico. E um aviso do sistema, nao um turno: guardado, ele
 #: viraria "assunto anterior" e a proxima resposta sairia comentando a propria
 #: falha.
-SEM_IA = "Agora eu nao consigo pensar - fiquei sem acesso a minha IA."
+SEM_IA = "Agora eu não consigo pensar - fiquei sem acesso a minha IA."
 
 
 #: Prazo de UMA chamada a IA (2026-11-10). Coerente com quem espera do outro
@@ -302,9 +302,16 @@ class AiManager:
         )
 
         acumulado = ""
+        #: POR QUE A IA PAROU (2026-11-22): o robô disse só "Doming" e parou,
+        #: sem erro no log - o stream simplesmente acabou. Sem o motivo, cada
+        #: corte vira suposição. Guardado aqui e registrado no fim.
+        motivo_fim = None
+        total = ""
         for pedaco in fluxo:
             if not pedaco.choices:
                 continue
+            motivo_fim = pedaco.choices[0].finish_reason or motivo_fim
+            total += pedaco.choices[0].delta.content or ""
             acumulado += pedaco.choices[0].delta.content or ""
             # CORTE POR INDICE, e nao por `endswith` (2026-07-30, medido).
             #
@@ -322,6 +329,14 @@ class AiManager:
                 frase, acumulado = acumulado[:corte].strip(), acumulado[corte:]
                 if frase:
                     yield frase
+        cortada = motivo_fim not in ("stop", None) or (
+            total.strip() and total.strip()[-1] not in ".!?…\"'”)"
+        )
+        if cortada:
+            logger.warning(
+                "IA terminou CORTADA: finish_reason=%s, %d caracteres, fim: %r",
+                motivo_fim, len(total), total[-60:],
+            )
         if acumulado.strip():
             yield acumulado.strip()
 
@@ -367,6 +382,36 @@ class AiManager:
         )
         return resposta.choices[0].message.content
 
+    async def completar(
+        self, prompt_sistema: str, texto: str, max_tokens: int = 3000, temperatura: float = 0.1
+    ) -> str:
+        """Um TRABALHO para o modelo, e nao conversa (2026-11-17, autocura).
+
+        Sem a persona, sem o historico e sem o teto de `resposta_max_tokens`
+        (100, feito para fala curta): um conserto de codigo e um diff, e um
+        diff cortado no meio nao se aplica. Temperatura baixa: aqui se quer o
+        mesmo conserto toda vez, nao criatividade. Levanta se a IA falhar -
+        quem pediu decide o que fazer.
+        """
+        if not self._openai_api_key:
+            raise RuntimeError("sem chave de IA configurada")
+        mensagens = [
+            {"role": "system", "content": prompt_sistema},
+            {"role": "user", "content": texto},
+        ]
+
+        def _chamar() -> str:
+            self._garantir_cliente()
+            resposta = self._cliente_openai.chat.completions.create(
+                model=self._openai_model,
+                messages=mensagens,
+                temperature=temperatura,
+                max_tokens=max_tokens,
+            )
+            return resposta.choices[0].message.content or ""
+
+        return await asyncio.to_thread(_chamar)
+
     async def decidir(self, estado: dict, acoes_validas: list[str]) -> str | None:
         """Pede uma decisao de acao ao maestro a partir de um vocabulario
         FECHADO (EDR-0022) - a IA nunca aciona hardware direto, so escolhe
@@ -374,9 +419,9 @@ class AiManager:
         None se a resposta vier fora do vocabulario ou a chamada falhar
         (Cap 6 s.8 - quem chama trata None como "sem decisao agora")."""
         prompt = (
-            "Voce e o Atom, um robo cuidador do lar e da familia. Decida o "
-            "proximo comportamento pensando no bem-estar e na seguranca de "
-            "quem mora na casa. Escolha APENAS UMA destas acoes e responda so "
+            "Você e o Atom, um robo cuidador do lar e da família. Decida o "
+            "próximo comportamento pensando no bem-estar e na seguranca de "
+            "quem mora na casa. Escolha APENAS UMA destas ações e responda só "
             f"com a palavra exata, sem mais nada: {', '.join(acoes_validas)}.\n\n"
             f"Estado atual do robo: {estado}"
         )
@@ -434,6 +479,9 @@ class AiManager:
             retrato=contexto.get("retrato"),
             familia=familia,
             observacoes=contexto.get("observacoes"),
+            diario_ilegivel=bool(contexto.get("diario_ilegivel")),
+            tempo=contexto.get("tempo"),
+            espaco=contexto.get("espaco"),
             conversas_recentes=contexto.get("conversas_recentes"),
             visao_agora=contexto.get("visao_agora"),
             sentidos=contexto.get("sentidos"),
@@ -441,27 +489,44 @@ class AiManager:
 
         partes = [self._prompt_sistema]
         if pessoa.get("nome"):
-            partes.append(f"Voce esta falando com {pessoa['nome']}.")
+            partes.append(f"Você esta falando com {pessoa['nome']}.")
         partes.append(bloco)
 
         conhecimento = contexto.get("conhecimento_relevante") or []
         if conhecimento:
             fatos = "\n".join(f"- {c['chave']}: {c['valor']}" for c in conhecimento[:5])
-            partes.append(f"FATOS QUE EU JA SEI:\n{fatos}")
+            partes.append(f"FATOS QUE EU JÁ SEI:\n{fatos}")
+
+        # A EXPERIENCIA (2026-11-15): vem pronta do Pi (`MemoryAPI.context`),
+        # com o mesmo texto que a IA estrategica recebe - um fato, uma versao.
+        if experiencias := (contexto.get("experiencias") or "").strip():
+            partes.append(experiencias)
+
+        # OUTRO DIA (2026-11-19): o que ficou registrado - ou o "nao me lembro".
+        if lembranca := (contexto.get("lembranca") or "").strip():
+            partes.append(lembranca)
+
+        # O QUE ELE MEDIU DE SI (2026-11-19): ver ControleSistema.autopercepcao.
+        if autopercepcao := (contexto.get("autopercepcao") or "").strip():
+            partes.append(autopercepcao)
+
+        # O HUMOR (2026-11-15): uma linha, com a causa - ver mission/humor.py.
+        if humor := (contexto.get("humor") or "").strip():
+            partes.append(humor)
 
         acervo = contexto.get("acervo") or []
         if acervo:
             fichas = "\n".join(f"- {titulo}: {corpo}" for titulo, corpo in acervo)
             partes.append(
-                "O QUE EU APRENDI E GUARDEI (achado pela busca; pode nao ter a ver "
-                "com a pergunta - se nao tiver, ignore. Se tiver, responda com as "
+                "O QUE EU APRENDI E GUARDEI (achado pela busca; pode não ter a ver "
+                "com a pergunta - se não tiver, ignore. Se tiver, responda com as "
                 "suas palavras, curto, sem ler o texto):\n" + fichas
             )
 
         notas = contexto.get("notas_relevantes") or []
         if notas:
             resumo = "\n".join(f"- {n['titulo']}: {n['trecho']}" for n in notas[:5])
-            partes.append(f"Notas relevantes da sua memoria de longo prazo:\n{resumo}")
+            partes.append(f"Notas relevantes da sua memória de longo prazo:\n{resumo}")
 
         # O QUE ELE SABE FAZER vai por ULTIMO, e isso e escolha e nao acaso:
         # e a unica parte do prompt que pede um FORMATO de resposta, e formato

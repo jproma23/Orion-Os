@@ -158,7 +158,7 @@ def test_pi_fora_do_ar_aparece_no_corpo_e_nao_duplica_na_bussola():
 def test_bussola_desconectada():
     leitor, _ = _leitor({"r": _estado(bussola=False)})
     leitor.atualizar()
-    assert "bussola" in leitor.bussola()
+    assert "bússola" in leitor.bussola()
 
 
 # ------------------------------------------------- o corpo no prompt da conversa

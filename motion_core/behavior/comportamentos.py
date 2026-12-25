@@ -57,8 +57,13 @@ class Repouso(Comportamento):
         # (que acontece a cada reconexão serial) os servos ficam no padrão do
         # firmware - apontando para baixo - e nada os traz de volta, porque
         # o repouso não comandava pan/tilt. Prontidão é com a cabeça no nível.
-        await self._event_bus.publish("motion.pan_tilt", {"pan": 0, "tilt": 0})
-        logger.info("maestro: em repouso (prontidão), cabeça nivelada")
+        # Pede como REPOUSO (2026-11-15): o dono da cabeca so nivela com ela
+        # parada ha um tempo - senao era o "vai ao centro e volta" quando a
+        # visao perdia o rosto por um instante.
+        await self._event_bus.publish(
+            "motion.pan_tilt", {"pan": 0, "tilt": 0, "origem": "repouso"}
+        )
+        logger.info("maestro: em repouso (prontidão), pedi a cabeça nivelada")
         while True:
             await asyncio.sleep(1.0)
 
@@ -388,6 +393,10 @@ class Vigilia(Comportamento):
         self._reavaliar()
 
 
+#: Quanto a IA espera para decidir de novo depois de ser interrompida (s).
+REDECIDIR_APOS_PREEMPCAO_S = 60.0
+
+
 class IaEstrategica(Comportamento):
     """A IA do Jarvis no comando (prio 40) - EDR-0022 + EDR-0026.
 
@@ -524,6 +533,9 @@ class IaEstrategica(Comportamento):
         #: Atalho para NÃO esperar o ciclo inteiro quando o mundo muda de um
         #: jeito que exige decisão agora (hoje: obstáculo à frente).
         self._reconsiderar = asyncio.Event()
+        #: O "decida de novo em 60 s" pendente depois de uma preempcao - UM so.
+        #: Ver o `except CancelledError` de `executar`.
+        self._redecidir_agendado: asyncio.TimerHandle | None = None
         event_bus.subscribe(TOPICO_RECONSIDERAR, self._ao_pedirem_reconsideracao)
         #: Modo da navegacao (navigation.mode_changed). Em FOLLOW quem pediu foi
         #: uma pessoa ("Jarvis, me siga") - ver `_consultar`.
@@ -569,15 +581,50 @@ class IaEstrategica(Comportamento):
 
     def parar(self) -> None:
         self._executando = False
+        self._cancelar_redecisao()
         # Solta a espera na hora: sem isto, `parar()` só teria efeito depois
         # de o sleep do ciclo inteiro vencer, e o desligamento ficaria
         # pendurado por até `intervalo_s` segundos.
         self._reconsiderar.set()
 
+    async def _anunciar_sentindo(self, medidos) -> None:
+        """O impulso mais forte vira `behavior.sentindo` - o HUMOR do robo.
+
+        Ate 2026-11-15 o que ele sentia so ia para o prompt desta IA: o rosto
+        e a voz, no Notebook, nunca souberam. Quem transforma isto em rosto,
+        ritmo de voz e tom da conversa e `orion/mission/humor.py`. So publica
+        quando MUDA (impulso ou urgencia em decimos), como o log logo acima.
+        Sem impulso nenhum vai familia vazia: o humor de impulso acaba ali.
+        """
+        fortes = [m for m in medidos if m.urgencia > 0.0]
+        mais_forte = max(fortes, key=lambda m: m.urgencia, default=None)
+        dados = (
+            {
+                "familia": mais_forte.familia,
+                "nome": mais_forte.nome,
+                "urgencia": round(mais_forte.urgencia, 2),
+                "descricao": mais_forte.impulso.descricao,
+            }
+            if mais_forte is not None
+            else {"familia": "", "nome": "", "urgencia": 0.0, "descricao": ""}
+        )
+        chave = (dados["nome"], round(dados["urgencia"], 1))
+        if chave == getattr(self, "_ultimo_sentindo_anunciado", None):
+            return
+        self._ultimo_sentindo_anunciado = chave
+        try:
+            await self._event_bus.publish("behavior.sentindo", dados)
+        except Exception:
+            logger.debug("falha ao anunciar o que sinto", exc_info=True)
+
     async def _loop_consulta(self) -> None:
         if self._espera_inicial_s > 0:
             await asyncio.sleep(self._espera_inicial_s)
         while self._executando:
+            # Vai consultar agora: um "decida de novo" pendente ja nao tem o
+            # que pedir. Sem isto ele dispararia logo depois, numa chamada a
+            # mais a cota.
+            self._cancelar_redecisao()
             # Limpar ANTES de consultar: um `reconsiderar` que chega DURANTE
             # a consulta (ate 25 s) e pedido para a PROXIMA decisao. Com o
             # clear depois, ele era apagado e a urgencia esperava o ciclo
@@ -598,6 +645,15 @@ class IaEstrategica(Comportamento):
                     await asyncio.sleep(restante)
             except TimeoutError:
                 pass
+
+    def _cancelar_redecisao(self) -> None:
+        if self._redecidir_agendado is not None:
+            self._redecidir_agendado.cancel()
+            self._redecidir_agendado = None
+
+    def _redecidir(self) -> None:
+        self._redecidir_agendado = None
+        self._reconsiderar.set()
 
     async def _ao_mudar_modo_navegacao(self, evento: Evento) -> None:
         self._modo_navegacao = str(evento.dados.get("modo") or "") or None
@@ -674,10 +730,10 @@ class IaEstrategica(Comportamento):
             try:
                 retrato_agora = self._ler_retrato()
                 estado_goap = goap.estado_de(retrato_agora)
-                sentindo = self._impulsos.bloco_para_prompt(
-                    self._impulsos.avaliar(retrato_agora, estado_goap)
-                )
+                medidos = self._impulsos.avaliar(retrato_agora, estado_goap)
+                sentindo = self._impulsos.bloco_para_prompt(medidos)
                 partes.append(sentindo)
+                await self._anunciar_sentindo(medidos)
                 # O log do contexto e escrito ANTES deste bloco entrar
                 # (_contexto_para_ia): sem esta linha nao da para ver ao vivo
                 # o que ele sente. So quando muda, como o resto do maestro.
@@ -708,14 +764,35 @@ class IaEstrategica(Comportamento):
         em_goap = self._retrato is not None
         opcoes = list(self._objetivos_validos if em_goap else self._acoes_validas)
         try:
+            pedido = {
+                "comando": "behavior.aconselhar",
+                "contexto": estado,
+                "opcoes": opcoes,
+                "seguranca_ativa": seguranca_ativa,
+            }
+            # DECISAO DO DONO (13/12/2026): o frame vai junto com esta decisao, so
+            # quando o robo anda e passou 6 s desde o ultimo frame (sem chamada extra).
+            from motion_core.behavior.cadencia_frames import (
+                buscar_frame,
+                deve_pedir_frame,
+                esta_andando,
+                pedido_com_frame_se_andando,
+            )
+
+            agora = time.monotonic()
+            ultimo = getattr(self, "_ultimo_frame_s", -1e9)
+            andando = esta_andando(getattr(retrato_agora, "estado_hardware", None))
+            frame = None
+            if andando and deve_pedir_frame(True, ultimo, agora):
+                frame = await asyncio.to_thread(buscar_frame)
+            pedido, self._ultimo_frame_s = pedido_com_frame_se_andando(
+                pedido, andando, ultimo, agora, frame
+            )
+            if frame is not None:
+                logger.info("IA: frame anexado a decisao (%d bytes, robo andando)", len(frame))
             resposta = await self._comm.request(
                 "mission_core",
-                {
-                    "comando": "behavior.aconselhar",
-                    "contexto": estado,
-                    "opcoes": opcoes,
-                    "seguranca_ativa": seguranca_ativa,
-                },
+                pedido,
                 timeout_s=25.0,
             )
             ok = resposta.payload.get("ok")
@@ -1018,7 +1095,29 @@ class IaEstrategica(Comportamento):
             while True:
                 await asyncio.sleep(1.0)
         except asyncio.CancelledError:
-            logger.info("maestro: IA preemptada")
+            # DECISAO INTERROMPIDA NAO VOLTA SOZINHA (2026-11-15). Antes, quem a
+            # preemptava (quase sempre `acompanhar_pessoa`) soltava a vez e esta
+            # IA reassumia republicando a MESMA ordem: com gente entrando e
+            # saindo do quadro, "explorar" era republicado a cada 10-30 s, a
+            # cabeca ia ao chao, subia para a pessoa e descia de novo - o dono
+            # viu o pan/tilt "ainda alucinando". Se alguem a interrompeu, o
+            # mundo mudou: ela decide de novo, com o contexto de agora, mas so
+            # depois de `REDECIDIR_APOS_PREEMPCAO_S` (uma chamada por minuto no
+            # maximo, de olho na cota).
+            #
+            # UM AGENDAMENTO SO (revisao de 15/11): cada preempcao criava um
+            # timer novo e nenhum era cancelado. Com preempcao a cada 10-30 s,
+            # cada timer virava uma consulta - a IA voltava a decidir a cada
+            # ~30 s em vez de 600, o ritmo que em agosto zerava a cota em 3h30.
+            # Ja ha um pendente? ele vale; o prazo nao e empurrado para frente.
+            self._acao_atual = None
+            if self._redecidir_agendado is None:
+                self._redecidir_agendado = asyncio.get_running_loop().call_later(
+                    REDECIDIR_APOS_PREEMPCAO_S, self._redecidir
+                )
+            logger.info(
+                "maestro: IA preemptada - decido de novo em %.0f s", REDECIDIR_APOS_PREEMPCAO_S
+            )
             raise
 
 
@@ -1032,8 +1131,8 @@ class AtenderGesto(Comportamento):
 
     Vocabulario (definido pelo dono):
 
-    - **vem** (mao aberta balancando) -> o robo VAI ate quem chamou, entrando
-      em FOLLOW. E o unico gesto com consequencia motora.
+    - **vem** (mao aberta balancando) -> o robo VAI ate quem chamou e PARA a
+      ~1 m (CHEGAR_PERTO, 2026-11-17). E o unico gesto com consequencia motora.
     - **sim** (joinha) -> confirmacao. Hoje nao ha nada pendente para
       confirmar, entao so registra e avisa: quando existir uma pergunta em
       aberto ("posso ir ate ai?"), e aqui que ela sera respondida.
@@ -1047,20 +1146,22 @@ class AtenderGesto(Comportamento):
     nome = "atender_gesto"
     prioridade = 70
 
-    #: Desvio do centro do quadro a partir do qual vale a pena girar antes
-    #: de andar. Abaixo disso a pessoa ja esta praticamente a frente, e
-    #: girar so faria o robo bambear.
-    LIMIAR_CENTRO = 0.12
-    #: Tempo dado ao giro antes de mandar avancar. O firmware para sozinho
-    #: em 5s (TIMEOUT_COMANDO_MS), entao isto e uma pausa, nao um freio.
-    PAUSA_GIRO_S = 0.8
+    #: Quanto se espera o "chegar perto" terminar (s). Um pouco mais que o
+    #: prazo da navegacao (CHEGAR_PRAZO_S, 40 s), que acaba antes sozinha.
+    ESPERA_CHEGAR_S = 45.0
 
     def __init__(self, event_bus: EventBus, duracao_s: float = 8.0) -> None:
         super().__init__(event_bus)
         self._duracao_s = duracao_s
         self._gesto: str | None = None
         self._centro_x: float = 0.5
+        self._chegou = asyncio.Event()
         event_bus.subscribe("gesto.detectado", self._ao_ver_gesto)
+        event_bus.subscribe("navigation.chegou_perto", self._ao_chegar)
+
+    async def _ao_chegar(self, evento: Evento) -> None:
+        if (evento.dados or {}).get("origem") == "gesto":
+            self._chegou.set()
 
     async def _ao_ver_gesto(self, evento: Evento) -> None:
         tipo = evento.dados.get("tipo")
@@ -1086,31 +1187,29 @@ class AtenderGesto(Comportamento):
         try:
             if gesto == "vem":
                 moveu = True
-                # Chamou: o robo VAI. Nao serve mandar FOLLOW aqui - o modo
-                # FOLLOW so GIRA para centralizar quem ele reconhece
-                # (_ao_reconhecer_pessoa manda TURN_LEFT/TURN_RIGHT e mais
-                # nada) e NUNCA anda em direcao a pessoa. Foi o erro da
-                # primeira versao deste comportamento: o gesto chegava e as
-                # rodas nao ligavam.
+                # Chamou: o robo VAI ATE A PESSOA E PARA PERTO (2026-11-17).
                 #
-                # Entao: gira para quem chamou e avanca. Malha aberta, com a
-                # posicao que veio no proprio gesto - o robo nao tem
-                # realimentacao continua da mao. A camada tatica checa
-                # obstaculo antes de avancar e o freia perto da pessoa.
-                desvio = self._centro_x - 0.5
-                if abs(desvio) >= self.LIMIAR_CENTRO:
-                    await self._event_bus.publish(
-                        "navigation.comando",
-                        {
-                            "acao": "MANUAL",
-                            "comando": "TURN_RIGHT" if desvio > 0 else "TURN_LEFT",
-                        },
-                    )
-                    await asyncio.sleep(self.PAUSA_GIRO_S)
+                # Ate aqui era malha aberta: girava para o lado do gesto e
+                # mandava MOVE_FORWARD por 8 s - o FOLLOW de julho so girava, e
+                # o de 08/11 nao para nunca. Andava as cegas, dependia so da
+                # trava para nao bater e nao parava perto de quem chamou.
+                # Agora e o CHEGAR_PERTO: a mira (camera + LiDAR) e os freios
+                # do "me siga", com fim a ~1 m - ver
+                # NavigationCore.iniciar_chegar_perto. Espera o fim la; o HOLD
+                # do `finally` so sai se ele NAO terminou (prazo).
+                self._chegou.clear()
                 await self._event_bus.publish(
-                    "navigation.comando", {"acao": "MANUAL", "comando": "MOVE_FORWARD"}
+                    "navigation.comando", {"acao": "CHEGAR_PERTO", "origem": "gesto"}
                 )
-            await asyncio.sleep(self._duracao_s)
+                try:
+                    await asyncio.wait_for(self._chegou.wait(), timeout=self.ESPERA_CHEGAR_S)
+                    moveu = False  # a navegacao ja parou e voltou ao HOLD
+                except TimeoutError:
+                    logger.warning(
+                        "maestro: o 'vem' nao terminou em %.0f s - parando", self.ESPERA_CHEGAR_S
+                    )
+            else:
+                await asyncio.sleep(self._duracao_s)
         finally:
             # Solta o controle mesmo se preemptado no meio, senao o gesto
             # ficaria pendurado pedindo a vez para sempre.
@@ -1143,6 +1242,14 @@ class AtenderGesto(Comportamento):
 #: Quem decide agora é a IA, e os parâmetros da manobra dela vêm do
 #: `contrato.py` - não daqui. Deixar as constantes de pé seria deixar pista
 #: falsa de que ainda existe um desvio automático neste módulo.
+
+
+#: A frente so "libera" com esta folga acima do limite (cm) - ver
+#: `VigilanciaObstaculo._ao_receber_lidar`.
+FOLGA_SAIDA_OBSTACULO_CM = 10.0
+#: Intervalo minimo entre dois pedidos de pressa por obstaculo (s). O mesmo da
+#: pressa por objeto do EstadoDoMundo (PRESSA_MINIMA_S).
+PRESSA_MINIMA_OBSTACULO_S = 20.0
 
 
 class VigilanciaObstaculo(Comportamento):
@@ -1184,30 +1291,76 @@ class VigilanciaObstaculo(Comportamento):
     nome = "vigilancia_obstaculo"
     prioridade = 100
 
-    def __init__(self, event_bus: EventBus) -> None:
+    def __init__(self, event_bus: EventBus, ler_retrato=None, relogio=time.monotonic) -> None:
         super().__init__(event_bus)
         self._obstaculo = False
-        event_bus.subscribe("motion.status", self._ao_mudar_estado)
+        self._ler_retrato = ler_retrato
+        self._relogio = relogio
+        self._ultima_pressa = float("-inf")
+        # O OBSTACULO VEM DO LIDAR (revisao de 15/11). Ate aqui ela escutava
+        # `motion.status` em OBSTACLE_DETECTED, que so o firmware serial
+        # antigo publicava: com o corpo WebSocket (20/09) o topico morreu e
+        # ela ficou muda - o ultimo "vigilancia: obstaculo" no log do Pi e de
+        # 14/08. Agora le a frente do MESMO retrato que a IA e o impulso de
+        # protecao leem, a cada varredura (2,5 Hz). Assina como BAIXA para ser
+        # chamada DEPOIS do handler de `lidar.scan` do EstadoDoMundo (NORMAL),
+        # que e quem guarda a varredura - senao leria a anterior.
+        if ler_retrato is not None:
+            event_bus.subscribe("lidar.scan", self._ao_receber_lidar, Prioridade.BAIXA)
 
-    async def _ao_mudar_estado(self, evento: Evento) -> None:
-        obstaculo_agora = evento.dados.get("estado") == "OBSTACLE_DETECTED"
+    async def _ao_receber_lidar(self, evento: Evento) -> None:
+        try:
+            retrato = self._ler_retrato()
+            frente = retrato.obstaculo_frente_cm
+        except Exception:
+            logger.debug("vigilancia: falha ao ler o retrato", exc_info=True)
+            return
+        # DECISAO DO DONO (13/12/2026): parado (IDLE) nao ha aviso de obstaculo.
+        # A distancia de desvio so vale com o robo andando.
+        from motion_core.behavior.cadencia_frames import esta_andando
+
+        if not esta_andando(getattr(retrato, "estado_hardware", None)):
+            self._obstaculo = False
+            return
+        if frente is None:
+            # Sem medida nao e obstaculo nem caminho livre: quem cuida de
+            # "nao sei o que ha na frente" e o impulso de protecao.
+            return
+        # Mesmo limite do GOAP (`frente_livre`), para "bloqueado" querer dizer
+        # a mesma coisa em todo lugar; a folga na saida evita piscar quando a
+        # medida oscila em cima do limite.
+        if self._obstaculo:
+            obstaculo_agora = frente <= goap.FRENTE_LIVRE_CM + FOLGA_SAIDA_OBSTACULO_CM
+        else:
+            obstaculo_agora = frente <= goap.FRENTE_LIVRE_CM
+        await self._mudar(obstaculo_agora, frente)
+
+    async def _mudar(self, obstaculo_agora: bool, frente_cm: float) -> None:
         if obstaculo_agora == self._obstaculo:
             return
         self._obstaculo = obstaculo_agora
         if not obstaculo_agora:
-            logger.info("vigilancia: a frente liberou")
+            logger.info("vigilancia: a frente liberou (%.0f cm)", frente_cm)
             return
+        agora = self._relogio()
+        if agora - self._ultima_pressa < PRESSA_MINIMA_OBSTACULO_S:
+            # Pressa custa uma chamada a IA. Andando perto de moveis o robo
+            # entra e sai do limite varias vezes por minuto; a IA ja recebe a
+            # frente no ciclo normal, a pressa e so para o PRIMEIRO aviso.
+            logger.info("vigilancia: obstaculo a %.0f cm (pressa ja pedida ha pouco)", frente_cm)
+            return
+        self._ultima_pressa = agora
         # INFORMA e PEDE DECISÃO - não comanda. O dado em si já chega a quem
-        # decide por dois fios que existem: a distância vai na telemetria, e o
-        # `OBSTACLE_DETECTED` entra no retrato do mundo como "estado do corpo".
-        # O que faltava era URGÊNCIA: no ciclo normal de 30s o robô ficaria
-        # paradão na frente do obstáculo esperando a próxima consulta.
+        # decide: a distância do LiDAR está no retrato do mundo. O que faltava
+        # era URGÊNCIA: no ciclo normal (hoje 600 s) o robô ficaria paradão na
+        # frente do obstáculo esperando a próxima consulta.
         logger.warning(
-            "vigilancia: obstaculo a frente - informando e pedindo manobra a quem decide"
+            "vigilancia: obstaculo a frente (%.0f cm) - informando e pedindo manobra a quem decide",
+            frente_cm,
         )
         await self._event_bus.publish(
             TOPICO_RECONSIDERAR,
-            {"origem": self.nome, "motivo": "obstaculo_frontal"},
+            {"origem": self.nome, "motivo": f"obstaculo_frontal a {frente_cm:.0f} cm"},
             prioridade=Prioridade.ALTA,
         )
 

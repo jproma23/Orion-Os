@@ -55,9 +55,6 @@ PASTA_EMENTAS = RAIZ / "content" / "ementas"
 PASTA_RASCUNHOS = RAIZ / "content" / "rascunhos"
 PASTA_AULAS = RAIZ / "content" / "aulas"
 
-#: Quantos trechos do artigo viram passo. Mais que isto vira leitura de
-#: enciclopedia; menos nao da uma aula.
-MAXIMO_PASSOS = 8
 
 #: Tamanho de cada trecho falado. O Piper fala ~15 palavras em 6 segundos, e
 #: um paragrafo longo demais no quadro nao e lido de longe.
@@ -178,12 +175,6 @@ def _palavras_peso(texto: str) -> set[str]:
         p for p in re.findall(r"\w+", limpo)
         if len(p) > 3 and p not in _LIGACAO
     }
-
-
-def _parecidos(termo: str, titulo: str) -> bool:
-    """O titulo achado divide alguma palavra de peso com o que se procurou?"""
-    procuradas = _palavras_peso(termo)
-    return bool(procuradas & _palavras_peso(titulo)) if procuradas else False
 
 
 def _titulo_adequado(termo: str, contexto: str, titulo: str) -> bool:

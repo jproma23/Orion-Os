@@ -9887,3 +9887,654 @@ compila sem avisos (83% da memoria de programa, fora do PlatformIO;
 rodar pio run no Pi antes de gravar). Corrigidos corpo_ws, que nao
 compilava desde 10/11, e corrente.svg malformado. Configuracoes sem
 efeito e painel sem senha seguem decisao do dono.
+
+## 15/11 (noite, máquinas desligadas) — personalidade, memória que decide, internet e humor, num branch
+
+Pedido do dono, com as máquinas carregando: *"o robô está excelente, vamos proteger o estado atual"*, depois *"precisamos de inteligência, memória e aprendizado"*, *"buscas na internet"*, *"interagir com o meio de forma emotiva, expressiva, falando e tudo"*, *"sarcástico e intelectual... a mesma personalidade do Jarvis original"* e o método: *"branch, vamos criar tudo lá, depois atualizamos"*. Tudo foi feito no **backup do Windows** (`C:\Users\jproma\ORION_backup\repo`), no branch `plano-inteligencia-2026-11-15`, que sai da etiqueta **`estavel-2026-11-15` (`17de5a6`)**. **Nada disso está no robô.** O plano é `docs/PLANO_INTELIGENCIA_MEMORIA.md`.
+
+- `bc17cef` **Personalidade**: a seção "SEU JEITO" do `prompt_sistema.txt` foi **substituída** (não somada): culto, ironia seca por atenuação, leal, "senhor" com o dono. O sarcasmo sai com tristeza, perigo, "para", criança ou erro dele. O nome continua Atom.
+- `cc67540` **Experiência para quem decide**: `MemoryAPI.lembrar()` conta falhas e acertos por situação; `bloco_experiencias()` é o mesmo texto para a conversa (vem dentro do `memory.context`, sem ida a mais ao Pi) e para a IA estratégica (`_contexto_para_ia`). As 5 consultas da conversa ao Pi passaram de uma-por-vez para `asyncio.gather` (teste: 5×0,2 s levam ~0,2 s).
+- `eb1ae46` **O cache aprende o resultado**: o bloco da experiência entra na assinatura do `memoria_decisoes`; falha nova = situação nova = a IA é perguntada de novo. O recorte para antes dos impulsos (urgência muda a cada ciclo e mataria o cache).
+- `cd29a27` **Internet**: o `buscar` virou roteador — clima no Open-Meteo (a casa por latitude/longitude, porque a busca de cidade deles não respondeu em 20 s e a previsão sim em 0,7 s), notícias por RSS (Agência Brasil, g1), Wikipédia, e Tavily só com `TAVILY_API_KEY`. Conferido ao vivo do Windows. A busca do Google pelo Gemini não existe no plano gratuito.
+- `eaee375` **Humor**: `orion/mission/humor.py` junta o impulso mais forte (o Pi agora publica `behavior.sentindo` e repassa) e quem chega; o mesmo humor muda o fundo do rosto (expressão nova CURIOSO), o ritmo do Piper (±15%) e uma linha de TOM no prompt. Humor sem causa não entra.
+
+**Achados:** `motion.obstacle_front` não tem quem publique — o susto do rosto nunca disparou. Passou a escutar `motion.status`, que **também não é repassado ao Notebook**: conferir no deploy. A Fase 4 do plano (lições) ficou absorvida pela contagem do `lembrar()`: uma tabela de lições repetiria o mesmo número em outro lugar.
+
+**Testes (Windows, venv no scratchpad):** 1676 passam; 8 falham, todas de ambiente — pty/serial e travas de arquivo que só existem no Linux, e `test_conversas_voltam_mesmo_sem_pessoa_identificada`, que falha 3 em 6 **também na etiqueta estável** (empate de relógio no Windows).
+
+**Erros meus:** o heredoc do Git Bash comeu barras invertidas três vezes (`\n` virou quebra de linha real, `\b` virou backspace) — pegos pelo ruff e pela leitura do arquivo; daqui em diante, edição com barra invertida vai pelo editor. Uma chamada de teste ao Nominatim foi barrada pela permissão e não foi refeita por outro caminho.
+
+**Para o deploy:** (1) backup do `orion.db` e etiqueta nas duas máquinas; (2) levar o branch por git; (3) suíte nas duas máquinas com o robô fora do ar; (4) o dono preencher `ai.internet` (cidade, latitude, longitude) e, se quiser, `TAVILY_API_KEY` no `secrets.env`; (5) conferir no log: `contexto da IA` com "O QUE A EXPERIENCIA ME MOSTROU", `humor:` mudando e `behavior.sentindo` chegando ao Notebook; (6) conversar e ouvir a personalidade.
+
+## 15/11 (20:19–21:00) — deploy do branch, e a cabeça ganha um dono só
+
+**Deploy.** Pi (10.20.20.110) e Notebook com o branch `plano-inteligencia-2026-11-15` em checkout (não merge); a etiqueta `estavel-2026-11-15` (`478ddb2`) está nas três cópias. Banco guardado antes (`orion_antes_plano_2026-11-15.db`, no SSD e no Windows; 2329 conversas, 348 experiências, íntegro). **Linha de base:** 266 de 295 falhas (90%) se repetem na mesma situação em até 1 h. Visto ao vivo: "Tudo em ordem por aqui, senhor", o clima de Barreiras, e o humor "alerta" vindo do Pi e voltando a sereno. Chat: 1,0–1,2 s de ponta a ponta com o flash-lite.
+
+**Erro meu:** as 6 mensagens de teste pelo chat foram FALADAS em voz alta, com a família na sala; das 20:32 às 20:35 o microfone descartou tudo e o dono achou que ele não ouvia. Teste pelo chat, só com o dono avisado.
+
+**A cabeça (`4eea781`).** Dono: *"o servo ficou mais louco"*, *"a cabeça tem que ser de um dono só"*, *"o outro pode solicitar ao dono que mova para onde ele quiser"*. Às 20:36 o log mostrava visão → repouso → ronda → explorar → vigília em 30 s, e a visão e a conversa mandando `SET_PAN_TILT` direto ao corpo. Agora o Pi é o dono (`motion_core/behavior/dono_cabeca.py`, prioridade + posse); os outros pedem (`motion.pan_tilt`, `motion.cabeca_pedido`); a portaria recusa a cabeça sem a assinatura do dono; o repouso só nivela com a cabeça parada há 15 s. Suíte: Pi 1790, Notebook 1824, nada falhando. Medido depois: o repouso foi recusado 2 vezes e a visão segurou a cabeça sozinha. **O dono confirmou: "sim, cabeça ficou boa".**
+
+**Aberto:** a IA decide várias vezes por minuto (câmera+LiDAR pedem "reconsidere" a cada móvel; seguir pessoa preempta a IA) — cota; respostas mais longas com a personalidade nova = mais tempo surdo; o log ainda diz "Jarvis respondeu"; `carregar_vozes_da_familia` corre antes do enlace no boot.
+
+## 17/11 (robô desligado) — ele esperava a janela acabar para começar a ouvir o que você disse
+
+Pedido do dono: *"precisamos trabalhar uma forma dele responder mais rapido"*, e a ideia dele: *"talvez trocar o modelo e bota ele pra ler enquanto transcreve"*. Feito no branch **`resposta-rapida`** (base `553f6c9`), no backup do Windows. **Nada no robô.**
+
+**O que se achou lendo o `voice_core.py`:** a fala da pessoa era gravada em **janelas de tempo fixo**: 5 s para o pedido e para cada fala da conversa aberta, mais 3 s fixos depois do "Atom, ..." dito num fôlego só. "Que horas são?" (1,5 s) esperava **3,5 s de silêncio** antes de o Whisper sequer começar, e a frase que caía na virada de duas janelas saía **cortada em duas**. Esse atraso vem antes da transcrição, e trocar o modelo não o tiraria.
+
+**O conserto:** `OuvidosESP32.gravar_frase` lê em pedaços de 100 ms e para **0,7 s depois de a pessoa parar de falar** (`voice.fim_de_frase.silencio_s`), com teto de 12 s. O que é som é decidido pelo VAD que já existia (`DetectorAtividadeSonora.e_fala`, que **não** mexe no piso de ruído, senão a fala subiria o piso). O tempo da janela antiga virou quanto se espera alguém **começar** a falar: sem fala, é silêncio, e a sessão fecha igual a antes. O eco da própria voz chegando pelo Wi-Fi não abre a frase (`ignorar_ate` = fim da última fala + 1 s de rastro). Sem os ouvidos do ESP32 ou sem VAD, tudo continua em janela fixa; `fim_de_frase.habilitado: false` desfaz.
+
+**A medida que faltava:** uma linha por resposta, `tempo da resposta: transcrever X s, 1o som Y s, total Z s (+ fim de frase 0.7 s)`. O "1º som" vem do instante em que o `sd.play` começa (`Sintetizador.inicio_ultimo_som`), então inclui a IA até a 1ª frase **e** o Piper. É com esse número, medido no robô, que se decide o próximo passo (transcrever enquanto a pessoa fala, ou trocar o modelo).
+
+**Testes (Windows):** 10 novos (`test_fim_de_frase.py`), e conferido que falham sem o conserto (sem o "parar no silêncio" e com a voz em janela fixa, um falha em cada caso). 476 passam nos 36 arquivos que encostam na voz ou na config. No Windows eles só rodam com `sounddevice` instalado e um `piper` de mentira no `PYTHONPATH` (o `onnxruntime` não carrega aqui); antes eram **pulados** e eu já tinha contado pulado como rodado (14/11). `test_socket_mudo_e_tratado_como_queda_e_reconecta` trava no Windows **também no código original**: é do ambiente. **Falta rodar no Notebook**, que é onde a voz vive.
+
+**Não feito ainda:** a janela de vigília do nome (3 s fixos) continua fixa; transcrever em pedaços enquanto a pessoa fala; os números reais no robô.
+## 17/11 (robô desligado, depois) — ele puxa conversa: com calma, com motivo, e escuta a resposta
+
+Pedidos do dono, um atrás do outro: *"o robo tem q buscar alegria, tem q ser emotivo e empatia, tem buscar estar proximo das pessoas e conversar"*, *"puxando conversas"*, *"mais sempre com calma para dar tempo ouvir"*, *"precisa acessar a internet"*, *"ele tem usar tudo q pode para entreter"*, *"ele deve perguntar se a pessoa deseja ouvir uma musica ou algo do tipo"*, *"kamal gosta do transformers"*, *"perguntar se o Kamal quer ver o Optimus Prime"*, *"Peppa Pig"*. Feito no branch **`puxar-conversa`** (base `553f6c9`). **Nada no robô.**
+
+**O que faltava:** a saudação fala quando alguém CHEGA, e os impulsos fazem ele procurar gente. Mas com a pessoa ali, em silêncio, ele ficava calado esperando ser chamado.
+
+**`orion/mission/iniciativa.py` (`PuxarConversa`):**
+- **Quando:** a pessoa foi vista sem parar há 20 s (quem passa recebe só a saudação); ninguém conversou nem foi cumprimentado há 4 min; no máximo 1 iniciativa a cada 15 min, e 1 por pessoa a cada 40 min; nunca no `horario_silencio` (22–7, o mesmo dos impulsos); nunca com a voz ocupada.
+- **Sobre o quê, sempre com motivo de verdade:** adulto = clima e manchete pela internet (a fonte vai junto, "Segundo o Open-Meteo..."), o que ele registrou hoje no diário, ou uma oferta do que ele já faz (curiosidade pela busca, aula no quadro). Criança (relação `irmao`) = historinha e brincadeira de adivinhar bicho, sem internet. Os **gostos** da pessoa (novo `familia[].gostos`; o Kamal: Transformers/Optimus Prime e Peppa Pig) vão para a IA como assunto possível. O assunto varia com a mesma pessoa.
+- **Promessa vazia barrada:** "quer ouvir uma música?" e "quer ver um desenho?" existem, mas só entram com `pode_tocar_musica` / `pode_mostrar_video`, que ficam **desligados** até a capacidade de YouTube existir. Desenho para criança será só de uma lista aprovada pelo dono.
+- **Como fala:** a IA escreve no máximo duas frases curtas e UMA pergunta no fim, com o humor do momento colorindo o tom; sem narrar o que faz. IA fora = frase de reserva. O marcador `#acao:` não chega ao alto-falante.
+- **Depois ele escuta:** `VoiceCore.abrir_sessao()` faz a volta seguinte da voz ir direto para a conversa, sem o "Atom", e ela fecha sozinha no silêncio (com `voice.session_ended`, como as outras). A pergunta entra no histórico da conversa para o "sim" fazer sentido.
+- Config: `ai.iniciativa` (habilitado, presenca_min_s, calma_s, intervalo_s, por_pessoa_s). Custo: 1 chamada de IA por iniciativa, no máximo ~4 por hora.
+
+**Testes (Windows):** 13 novos (`test_iniciativa.py`), conferidos falhando sem a escuta depois da pergunta, sem a trava da música e sem a calma depois de conversa. 563 passam nos 39 arquivos que encostam na voz, na config e na saudação. Falta o Notebook.
+
+**Não feito (fila do dono, 17/11):** chegar perto da pessoa (o "chegar" ainda é só ela vir até ele); YouTube (abrir, música, desenho de lista aprovada, pular anúncio); reconhecimento de gestos (tchau, "um", não, balançar a cabeça); consultar a internet para completar o que vai contar; ajustar o "me siga"; o giro de 90° à esquerda que vira < 30°.
+## 17/11 (robô desligado, depois) — música e desenho: ele toca, e o desenho do Kamal é o pai que escolhe
+
+Pedidos do dono: *"abrir o youtube"*, *"colocar uma musica"*, *"pular o anuncio"*, *"bota um video desenho para kamal"*. Feito no branch **`youtube`** (base `553f6c9`). **Nada no robô.**
+
+- **Quem toca é o rosto** (`orion/display/tocador.py`). Ele é o dono da tela: abre o vídeo por cima de si, igual faz com o Firefox da aula, e com vídeo na tela **não se traz de volta**. Se outro processo abrisse o vídeo, o rosto o cobriria a cada 2 s.
+- **`mpv` + `yt-dlp`, e não o site do YouTube.** Abre rápido, gasta menos que o Firefox e **não tem anúncio**: o "pular o anúncio" deixa de existir. Isso contraria os termos do YouTube; foi escolha do dono, num robô de casa. O endereço é conferido (só YouTube ou busca do yt-dlp) e vai depois de `--`, então nunca vira opção do mpv.
+- **Quem decide o que toca** é `orion/mission/midia.py` (`ControleMidia`, no Notebook):
+  - **música por busca**, com 5 resultados, pra que "pula" tenha próxima; só o som, e o rosto continua na tela;
+  - **desenho só da lista que o dono aprovar** (`midia.desenhos`: nome, apelidos e o LINK de canal oficial ou playlist). O Kamal tem 3 anos: uma busca solta pode cair em qualquer coisa. Lista vazia = "ainda não tenho desenho liberado, o João Paulo precisa escolher";
+  - **"Atom" abaixa o volume** pra 15 (o microfone precisa ouvir) e o fim da conversa devolve.
+- **Ações faladas novas** (entrega `midia`): `tocar_musica`, `mostrar_desenho`, `pular_midia`, `parar_midia`. A resposta é a **verdade do que aconteceu** (tocou, não está na lista, nada tocando), e não a frase que a IA escreveu antes de saber. Isso vale mesmo sem "pedido" com vocabulário de música: o "sim" a "quer ouvir uma música?" toca. Gatilhos sem IA para quando a cota acabar; os de desenho exigem a palavra "desenho" ("quero ver você dançar" não vira vídeo).
+- **"Pare" também para a mídia**, como já parava a aula. Parar só as rodas seria obedecer pela metade.
+
+**Testes (Windows):** 24 novos (`test_midia.py`), conferidos falhando sem o `--`, com endereço fora do YouTube, com desenho fora da lista e com o "pare" sem parar a música. 991 passam nos 62 arquivos que encostam no planner, no catálogo, nos gatilhos, no rosto, no avatar, na voz e na config. Linter: nenhum aviso novo. **Falta o Notebook**, e lá: `sudo apt install mpv` + `yt-dlp` atualizado na `.venv`.
+
+**Para o dono:** colocar os links aprovados em `midia.desenhos` (Peppa Pig, Transformers/Optimus Prime). Ao juntar com o branch `puxar-conversa`, ligar `pode_tocar_musica`/`pode_mostrar_video` da iniciativa a `controle_midia.pode_tocar_musica`/`pode_mostrar_video`.
+## 17/11 (robô desligado, depois) — gestos que conversam, e emoções no rosto: "!", "?", "zzz" e a cara brava
+
+Pedidos do dono: *"reconhecimento de gestos"*, *"tchau, um, não"*, *"balançar da cabeça"*, *"poem para ele interagir com emoções a tudo, gesto, conversa"*, *"aparecendo na cabeça ali do lado uma exclamação ou uma interrogação"*, *"nada muito grande, algo pequeno no canto superior, do tamanho dos olhos"*, *"quando mandar ele ficar bravo ou feliz ele deve expressar emotivamente, triste e etc"*, *"antes dele hibernar aparecer uns zzzzz na cabeça"*. Feito no branch **`gestos`** (base `553f6c9`). **Nada no robô.**
+
+**Gestos (`orion/vision/gestos.py`).** Já existiam joinha = SIM e mão aberta balançando = VEM CÁ (MediaPipe, desde julho). Agora:
+- **tchau** = mão aberta balançando **de lado**; **vem cá** = **pra cima e pra baixo**. Até aqui os dois eixos davam "vem": um tchau do Kamal chamava o robô. O teste de julho que dizia "horizontal = vem" mudou de propósito;
+- **não** = só o indicador, balançando (tinha saído em 28/07; voltou com pose diferente da do chamado);
+- **número** = 1 a 3 dedos **parados** por 3 quadros. Parado é o que separa o "um" do "não". 4 e 5 ficaram de fora: mão aberta parada é só uma mão levantada;
+- o laço **loga o ritmo** a cada minuto (`gestos: X quadros/s`). Em 28/07 eram ~1,65 q/s.
+
+**Balançar a cabeça: NÃO feito, e o motivo é número.** Um aceno de cabeça dura menos de 1 s; a ~1,65 quadros/s a cabeça vai e volta entre dois quadros. Precisa de ~8 q/s no rosto. Com o log novo dá para medir o ritmo real antes de decidir (rosto do `face_recognition` com os 68 pontos, ou um detector leve só para isso).
+
+**O gesto vira resposta (`orion/mission/resposta_gesto.py`).** Antes, o gesto só ia ao Pi (`AtenderGesto`, que só usa o "vem"), e a conversa nunca o via. Agora, **depois de uma pergunta dele** (a última fala terminou em "?", há menos de 45 s, e ninguém respondeu ainda): joinha = "sim", indicador = "não", dedos = o número, pelo MESMO caminho da fala, então a IA entende com o histórico. Sem pergunta, o gesto é ignorado (um joinha à toa não gasta cota). **Tchau** ganha "Tchau, Kamal!" (sem IA, uma vez por minuto).
+
+**Emoções no rosto.**
+- **O sinal no canto**, do tamanho de um olho e no traço dos olhos: **"!"** por 1,5 s quando vê um gesto, se assusta ou alguém chega; **"?"** quando a fala dele terminou em pergunta (até a resposta, ou 20 s); **"z Z Z"** quando fica sonolento, que é o que vem antes de a tela apagar. A voz agora publica `voice.falando` em TODA fala, para o rosto saber.
+- **Cara de bravo** nova: pálpebras caindo para dentro (o espelho do triste) e boca torta.
+- **Cara pedida**: ação falada `fazer_cara` ("fica bravo", "faz cara de triste"). O rosto mostra por 6 s **mesmo enquanto ele fala** (a resposta a "fica bravo" é falada brava), e a fala da IA sai como veio. Sinônimos conferidos contra as caras que o rosto desenha. Joinha e tchau também alegram o rosto.
+- **Conferido em imagem** (renderizado com pygame no Windows): na 1ª versão os três Z estavam encavalados e o traço do "!" estava fino. Corrigido.
+
+**Testes (Windows):** 6 novos no detector, 10 no gesto como resposta, 22 nas emoções do rosto, todos conferidos falhando sem cada proteção. 1113 passam nos 73 arquivos afetados. As duas falhas que sobram são do Windows e existem no código original (`test_socket_mudo...` trava; `test_referencia_do_codigo_tem_arquivo_e_linha` espera `/` e recebe `\`). **Falta o Notebook.**
+## 17/11 (robô desligado, depois) — autocura: ele se conhece, reconhece o que plugam e se conserta, sempre com volta
+
+Pedidos do dono: *"vamos fazer auto cura, ele mesmo poderá mexer em seus códigos para atualizar seus sistemas; para isso ele precisa entender todos os sistemas internos dele"*, *"quero colocar um módulo nele tipo um MPU6050 e pedir para ele reconhecer e configurar e ele sozinho fazer"*, *"ou um dispositivo USB"*, *"quero lhe dar poderes sobre seus sistemas"*, e depois *"pode começar pelo degrau 1 e 2 e 3"*. Feito no branch **`autocura`** (base `553f6c9`). **Nada no robô.** A decisão e as travas estão na **EDR-0039**.
+
+- **Degrau 1, se conhecer** (`orion/autocura/inventario.py`): uma foto tirada do próprio Linux, e não de documento (o README mentiu por meses): branch, commit, o que está sem commit, serviços, USB lido do `/sys`, I2C, seriais, câmeras, temperatura, memória e disco. A cada 5 min, e quando pedem ("como você está por dentro?", também sem IA).
+- **Degrau 2, reconhecer módulos** (`dispositivos.py`): varre I2C e USB a cada 10 s. Identifica pelo **registro de identidade** do chip: no 0x68 moram o MPU6050 (WHO_AM_I = 0x68) e o relógio DS3231, e só o endereço não separa os dois. Sem identidade conferida, ele diz "provavelmente". **Liga sozinho só o que é só leitura, tem driver e teve a identidade conferida** (hoje: MPU6050, que passa a publicar `sensor.imu`); o resto ele só avisa. O que já estava plugado quando ele nasceu não é anunciado, nem depois de reiniciar.
+- **Degrau 3, se consertar** (`medico.py`, `oficina.py`, `guarda.py`, `tools/guarda_autocura.py`):
+  - o médico tira do log os tracebacks do código **dele** e pede um diff à IA do Notebook (`AiManager.completar`: sem persona e sem o teto de 100 tokens da conversa). Cada erro ganha **uma** tentativa;
+  - a oficina confere o diff (só `.py`, até 4 arquivos e 120 linhas, nada protegido, **nenhuma linha de teste apagada**), aplica numa **cópia** (`git worktree`) e roda os testes que falam do que mudou. **Sem teste que cubra, não fica pronto**;
+  - **aplicar** só com o **criador visto pela câmera** no último minuto ("pode aplicar o conserto"). O Kamal também fala. E só se o código não mudou desde o teste;
+  - o **guarda** roda antes de cada partida (`ExecStartPre=-`), só com biblioteca padrão: 3 partidas sem confirmar = volta. **Subiu mas apareceu traceback novo em 5 min = volta e reinicia.** Volta com `git reset --keep` (o trabalho do dono sem commit fica) e, se alguém mexeu no código depois, **não volta nada**;
+  - avisos falados pelo Notebook (`sistema.aviso`), nunca de madrugada.
+
+**Testes:** 37 em `test_autocura.py`. A oficina e o guarda rodam com um **repositório git de verdade** numa pasta temporária: um módulo com defeito, o teste que o pega, e o conserto passando por cópia, testes, aplicação, observação e volta. Conferidos falhando: sem a lista de protegidos, com volta por `--hard` (**o primeiro teste deixava passar**: ele usava um arquivo não rastreado, que o `--hard` também não apaga; trocado por um rastreado e modificado), aplicando sem o criador e anunciando o que já estava. 875 passam nos 45 arquivos afetados.
+
+**Erros meus no caminho:** um nome digitado errado (`testes_que_cubrem`) que só os testes da oficina pegaram; o primeiro teste do `--keep` não provava o que dizia.
+
+**Fica de fora, por enquanto:** consertar o código do **Notebook**, ligar sozinho módulos que mexem no mundo, o I2C do ESP32 (o firmware não varre), e a qualidade do conserto escrito pelo flash-lite (a trava é a oficina).
+
+**Para instalar no Pi:** `pip install smbus2`, ligar o I2C (`raspi-config`), e o drop-in do guarda no `orion-motion` (EDR-0039).
+
+## 17/11 (noite, robô desligado) — a revisão independente achou o que eu não vi, e tudo foi corrigido
+
+O dono pediu uma segunda opinião: *"solicitar que um outro agente verifique para tirar algumas dúvidas, não é desconfiança do seu trabalho"*. Um agente independente revisou os 7 branches só lendo, e **achou falhas reais**, conferidas no código uma a uma. Depois o dono: *"corrija tudo, inclusive auto atualização de pequenos bugs"*. O dono também colou um segundo parecer, de outra ferramenta, que dizia o contrário em segurança ("travas muito rigorosas"). **O teste real venceu a leitura:** as brechas da autocura foram reproduzidas com o `git apply` de verdade. Desse segundo parecer entrou um achado novo e certo: com música tocando, a iniciativa falaria por cima e abriria o microfone (vai na consolidação).
+
+**Corrigido, cada achado com teste que reproduz o defeito, conferido falhando com a correção desligada:**
+- **`chegar-perto` (`fb92a51`):** C2, a espera depois de **qualquer** fim (chegou 5 min, desistiu 2 min, gente mandou parar 10 min); C3, a IA não troca um "me siga" em curso, e o "me siga" que substitui avisa; C4, sem a pessoa ele não gira procurando.
+- **`puxar-conversa` (`27bbf4b`):** C1, ninguém escutava `navigation.chegou_perto` (ele chegava e ficava mudo); agora puxa assunto na hora. O teste publica **pelo barramento**: o primeiro chamava a função direto e não provava que alguém escutava. P1, o pedido interno entrava no histórico da conversa.
+- **`youtube` (`c111b31`):** Y1, o tocador aceitava vídeo de busca livre de quem mandasse o evento; agora lê a lista do dono do `orion.yaml` e recusa o resto. Y2, o endereço é conferido pelo site, e não pelo começo do texto (o redirecionador do YouTube passava).
+- **`autocura` (refeita, EDR-0039):** A1 a A10 (ver a tabela da EDR). O resumo: o diff é lido pelo git; os testes rodam antes e depois; o guarda é um arquivo só que não importa o robô; há prazo de fora (timer); nada aprova pela conversa (só `tools/autocura.py` no Pi, ou o **bug pequeno**, que ele aplica sozinho e só parado); a saúde só conta erro no arquivo mexido. Mais o pedido do dono: **conhecer todo o próprio código** (`mapa.py`) e **se melhorar** (experiência que falha ≥ 5 vezes vira proposta de melhoria, que nunca é aplicada sozinha).
+
+**Erros meus que a revisão mostrou:** afirmei no relatório "nada protegido, nenhum teste apagado", "aplica só com o dono na frente da câmera", "testa numa cópia separada" e "não repete por 5 min" — as quatro estavam erradas ou incompletas. E disse que **todos** os testes falhavam sem a proteção, quando eu tinha conferido só alguns. Nesta rodada, dois testes meus passaram com o código errado e foram trocados: o do "cheguei perto" (chamava a função direto) e um filtro `-k` que nem rodava o teste novo. E a contagem do pytest lia a "última linha", que podia ser um aviso: a trava contra teste desligado nunca disparava — achado pelo próprio teste novo.
+## 17/11 (robô desligado, depois) — chegar perto das pessoas: ele vai até quem está na sala e para a 1 m
+
+Pedido do dono: *"buscar estar próximo das pessoas e conversar"*, depois *"pode fazer o chegar perto das pessoas no branch"*. Feito no branch **`chegar-perto`** (base `553f6c9`). **Nada no robô.**
+
+**O que se achou antes de escrever:**
+- A **solidão zera com gente à vista** ("tem gente aqui"): ele procurava gente quando estava sozinho, mas com alguém do outro lado da sala ficava parado, olhando.
+- O gesto **"vem cá"** girava para o lado do gesto e mandava **MOVE_FORWARD por 8 s, às cegas**: dependia só da trava para não bater e não parava perto de quem chamou.
+- O "me siga" (08/11) já tinha a parte difícil: direção pela câmera, distância pelo LiDAR, só anda com a pessoa confirmada, freio próprio, não gira com algo encostado.
+
+**O que foi feito:**
+- **`CHEGAR_PERTO` na navegação** (`NavigationCore.iniciar_chegar_perto`): o FOLLOW **com fim**. Para quando está a ~1 m por 1 s seguido (`navigation.chegar_perto_distancia_m`, mais longe que os 80 cm do "me siga": é conversa, não escolta) e avisa `navigation.chegou_perto` {resultado, distância}. **Desiste em silêncio**, sem perguntar à IA para onde procurar: não achou em 6 s, perdeu por 4 s, ou passou de 40 s. Chegou há menos de 5 min: não vai de novo (a IA pede a cada ciclo enquanto ninguém conversa); o gesto ignora esse intervalo. Interrompido por "para", joystick ou outro modo: avisa "interrompido" e devolve ao "me siga" a distância dele. Isso também vale no `parar_tudo`, que muda o modo direto, de propósito.
+- **Vontade de companhia** (`impulsos.py`, família social, objetivo `encontrar_alguem`): gente à vista e ninguém conversando com ele → sobe até o forte em 5 min; conversar zera; de madrugada, zero. A ação é `chegar_perto`, nova no contrato, no modelo do GOAP (o import recusa ação sem pré-condição, e recusou) e em `acoes_permitidas` (sem isso a IA nunca a escolheria).
+- **Gesto "vem cá" = chegar perto**: espera o fim da navegação; o HOLD só sai se ele não terminar. Os três testes de julho que cobravam o giro e o MOVE_FORWARD foram reescritos (mudança de propósito); o de 10/11 ("o que não termina tem que parar") continua valendo.
+- O Pi repassa `navigation.chegou_perto` ao Notebook: juntado ao branch `puxar-conversa`, é ali que ele puxa assunto.
+
+**Testes (Windows):** 7 na navegação (repetidos 3 vezes, porque mexem com tempo), 7 na vontade de companhia e 2 no gesto. Conferidos falhando: nunca parando perto, indo de novo logo depois de chegar, e com o "pare" sem avisar. 792 passam nos 40 arquivos de movimento e comportamento.
+
+**No chão, a conferir:** a 1 m ele para mesmo (o LiDAR mede da carcaça?); a pessoa sentada no sofá (a câmera a 45 cm do chão vê?); e o giro à esquerda que falha (17/11) vai atrapalhar a mira.
+## 18/11 (robô desligado) — consolidação: os 7 branches juntos, e uma função que quebrava as outras
+
+Pedido do dono: *"não juntar os sete branches diretamente no robô. Primeiro consolidar o código, executar os testes no Raspberry e Notebook e depois validar cada funcionalidade individualmente."* Esta é a **Etapa 1** (consolidar), no branch **`consolidacao-2026-11-17`** (base `553f6c9`), só no backup do Windows. **Nada no robô.**
+
+**Juntados, nesta ordem:** `revisao-15-11`, `resposta-rapida`, `puxar-conversa`, `youtube`, `gestos`, `autocura`, `chegar-perto`. Os conflitos foram resolvidos à mão, nos pontos onde cada branch acrescentava a sua parte: `ENTREGAS`, campos `acao_midia`/`acao_sistema`, parâmetros e despacho do planejador, gatilhos, tópicos do avatar, `conversar_jarvis.py`, `orion.yaml`.
+
+**Ajustes de integração (o que nenhum branch sozinho via):**
+- A iniciativa só oferece música ou desenho quando o `ControleMidia` consegue cumprir (P2 da revisão).
+- **Com música ou desenho tocando, ela fica quieta** (`ControleMidia.ocupando_o_som`), achado do segundo parecer. Tem prazo de 40 min, porque o rosto não avisa quando a música acaba sozinha; sem prazo, uma música esquecida o calaria para sempre. O teste foi conferido falhando com a trava desligada.
+
+**A regressão que a junção mostrou.** O dono, no mesmo dia: *"autonomia não significa apenas adicionar funcionalidades. Significa também garantir que uma funcionalidade não comprometa as outras."* Foi exatamente o que aconteceu. O `revisao-15-11` (o `05a8cc9`, que está no Pi sem teste) quebrava 2 testes **antigos** da vigilância:
+- O helper novo `_obstaculo` esperava a fila quando `bus._executando` era True, e o EventBus **nasce** True (`event_bus.py`, de propósito). Com o bus parado, ele esperava para sempre: **a suíte travava**, aqui e no Pi.
+- Um teste de 30/07 exigia o motivo exato `"obstaculo_frontal"`, e o branch passou a mandar a distância junto. A mudança é de propósito: quem lê o motivo só o registra no log.
+- **Erro meu:** no branch rodei só os testes novos, não o arquivo inteiro.
+
+**Números (Windows, suíte inteira, `tests/`):**
+- Consolidado: **1947 passam, 14 falham**.
+- Base `553f6c9`: **1782 passam, as mesmas 14 falham**. As 14 são de Windows: PTY serial, caminho com barra invertida, SSD/vault.
+- **Nenhuma falha nova, nenhuma sumida;** são 165 testes a mais passando.
+- Fora da contagem: `test_socket_mudo_e_tratado_como_queda_e_reconecta`, que trava no Windows.
+- Lint nos arquivos mexidos: **53 avisos contra 54** da base, nenhum novo.
+
+**Falta, nesta ordem:** uma nova revisão independente do consolidado. Depois, ao ligar o robô:
+- **Etapa 0:** Pi de volta ao `553f6c9`.
+- **Etapa 2:** suíte no Pi **e** no Notebook, com os serviços parados.
+- **Etapa 3:** uma funcionalidade por vez, **nenhuma aprovada sem número medido** (regra do dono, 18/11).
+
+O que fica de fora do consolidado: o keepalive do ESP32 durante giro (precisa de bancada), o giro à esquerda, o tremor da cabeça e o "me siga" (falta o sintoma).
+## 19/11 (robô desligado) — revisão B do consolidado: a autocura prometia o que não cumpria
+
+A revisão independente do consolidado foi dividida em duas. A primeira, inteira, travou duas vezes, e a revisão A também travou sem entregar nada. A **revisão B** (junção, segurança, testes) terminou:
+- **A junção está limpa.** Ela comparou cada linha de cada branch com o HEAD: nada se perdeu, nada ficou duplicado.
+- **Nenhum tópico novo cai no vazio.**
+- **Dois achados graves, conferidos no código antes de consertar.** Corrigidos no `consolidacao-2026-11-17`, cada um com teste conferido falhando com o conserto desligado:
+
+- **B1, alto: o "bug pequeno" podia mexer em arquivo de segurança.**
+  - A lista do que NÃO podia (`SENSIVEIS`) esqueceu `motion_core/lidar/`, a webui (joystick, limites da cabeça) e o desligamento, que vieram depois. Um ValueError no leitor do LiDAR virava conserto aplicado sozinho.
+  - Agora é uma lista do que PODE: `PEQUENO_SO_EM` = `ensino/`, `display/` e `mission/`, menos `NUNCA_SOZINHO` (planejador, gatilhos, catálogo, mídia, autocura e tocador). Pasta nova fica de fora até gente decidir.
+  - Teste com 14 arquivos proibidos: com a lista velha, **9 passavam**.
+  - **Consequência, dita ao dono:** os erros que o Pi lê vêm quase todos do código de movimento, então o "pequeno sozinho" quase nunca vai disparar no Pi. É o preço de a promessa ("fora de movimento, segurança e comunicação") ser verdade.
+- **B2, alto: "parado" não via as rodas.** Era só "navegação em HOLD", mas "anda 20 cm" e "calibra a bússola" vão do Notebook direto ao corpo, e o modo continua HOLD. Reiniciar ali tirava a trava do LiDAR com as rodas girando. Agora o gancho de repasse do Pi (`_repasse_ao_corpo`) avisa a autocura, e parado = HOLD **e** 60 s sem comando de rodas.
+- **B3, médio: aplicava sem o guarda instalado.** Só conferia se o arquivo carregou. Agora `falta_instalar()` exige o ExecStartPre e o timer no systemd. **Na Etapa 2 eles precisam ser instalados, senão nada é aplicado.**
+- **B4, médio: o guarda desistia ao falhar.** O `reset --keep` falhava e ele marcava "revertido" mesmo assim, para sempre. Agora tenta de novo e avisa só na primeira falha.
+- **B5, não aplicado, e o porquê:** a IA pode pedir "tentar se consertar" sem ninguém pedir. Pela regra do dono ("agir sem pedir pode", 09/08), e com o B1 fechado, isso só gera proposta: aplicar sozinho fica restrito às pastas sem risco, e o resto espera SSH.
+- **B8, os textos que mentiam:** o `conversar_jarvis` ("confere quem aprova pela câmera"), o `__main__` ("aplicar" vindo do Notebook), um comentário copiado da música, a indentação do conflito no planejador, o `orion.yaml` e a regra do bug pequeno na EDR-0039. A seção da autocura de 17/11 neste journal dizia "aplica só com o criador na câmera": isso foi **superado** pela revisão de 17/11 e por esta.
+
+**Números:**
+- **62 testes da autocura passam;** 257 nos módulos afetados.
+- As 4 falhas do `test_motion_core_main` são das 14 conhecidas de Windows.
+- Lint: 12 avisos antes e depois, nenhum novo.
+
+**Ainda não revisado por ninguém:** as interações entre funcionalidades (música x conversa, chegar perto x me siga), que eram a parte da revisão A.
+## 19/11 (robô desligado) — consciência, níveis 1 e 2: ele sabe de si pelo que mediu, e lembra só do que registrou
+
+Pedido do dono: *"agora quero implantar nele a consciência"*, primeiro o Nível 1 e depois o 2. Ele fez questão de registrar: *"quando faltar uma lembrança, Atom poderá dizer que não se recorda. Não deverá inventar uma experiência... emoções serão estados computacionais simulados"*. Feito no branch **`consciencia`** (do consolidado), com as regras na **EDR-0040**. **Nada no robô, nada aprovado:** a tabela de "como se prova" da EDR lista o número que falta medir.
+
+**Antes de escrever, o parecer de outra ferramenta foi conferido no código.** Das 4 lacunas que ele apontava, 3 já existiam desde 15/11, e o "órfão" que mandava remover (`decisao_estrategica.py`) está em uso. Ele tinha lido o GitHub, parado em `17de5a6`. Seguir o parecer teria criado o segundo cérebro que o dono quer evitar.
+
+**Nível 1, autopercepção:**
+- O inventário do Pi chegava ao Notebook a cada 5 min e não ia ao prompt. Agora vai em toda conversa, com a idade da medição; sem medição, vai o "não sei" escrito.
+- O humor se declara estado calculado.
+- O "não invente" do prompt passou a valer para ele mesmo.
+
+**Nível 2, continuidade:**
+- O diário só entregava hoje. Os dias anteriores estavam no banco, mas a leitura pegava os mais recentes.
+- O `recall` ganhou `periodo`, o diário ganhou `lembrar_dia`, e o planejador reconhece ontem, anteontem, dia da semana e data.
+- Três respostas diferentes: lembro disto, não tenho registro (não me lembro), não consegui ler.
+- **O hoje tinha o mesmo buraco:** com a memória fora do ar, dizia "nada aconteceu hoje". Agora diz que não conseguiu ler.
+
+**Números (Windows):**
+- 9 testes na autopercepção e 31 na lembrança.
+- 292 passam nos módulos vizinhos.
+- Conferidos falhando com cada proteção desligada: Pi que ignora o período, Notebook que não confere a data, falha virando "nada aconteceu" (no outro dia e no hoje).
+- Lint sem aviso novo.
+- Um erro meu no teste: escrevi que 17/11/2026 era quarta. O código acertou e o teste errou.
+
+**Depois, no mesmo dia (N2 continuação, `befe73f` e `5fec6f6`):**
+- **"Você lembra quando...?":** busca pelo assunto, em qualquer dia.
+  - O SQLite ganhou uma função `sem_acento`. A primeira versão mandava as duas formas da palavra e só servia um dos sentidos: "musica" não achava "música".
+  - **A prova inversa pegou isso:** desliguei as duas formas e o teste continuou verde, porque usava banco falso. Refeito com banco de verdade.
+- **Reflexão:** a conferência de movimento estava ligada só no `ModuloMissao`, que não roda. Em produção, nenhum movimento falado era medido.
+  - Ligada no `conversar_jarvis`. O desfecho medido vira experiência no Pi e volta contado à conversa.
+  - O giro à esquerda de 90° que vira 25° (dono, 17/11) passa a ser "falhou 3 de 3", e o robô fica sabendo.
+- **Erro meu, corrigido:** disse ao dono que `decisao_estrategica.py` não era órfão, porque conferi só quem ASSINA. Ninguém ENVIA o `mission.decidir`, e o parecer externo estava certo nesse ponto.
+- **Números:** 39 testes na lembrança e 14 na reflexão; 252 passam nos vizinhos. Cada proteção foi desligada e o teste dela falhou. Lint sem aviso novo.
+
+**Contradição (`1898752`):**
+- A fala é conferida contra a medida: "Pronto, virei 90 graus!" com a bússola medindo 25 sai como "Corrigindo o que eu ia dizer: conferi, e pedi 90 graus para a esquerda e a bússola mediu 25".
+- Só no caso certo: afirmação no passado, sem negação, da mesma espécie, e nunca na resposta que manda o movimento nem com um movimento a caminho.
+- 16 testes; 262 passam nos vizinhos.
+- Duas provas inversas mostraram testes que não provavam nada:
+  - um não tinha um movimento anterior conferido;
+  - o outro não tinha corpo para executar a ação, e a fala nunca chegava ao filtro.
+- Os dois foram refeitos.
+
+## 19/11 (robô desligado, depois) — tempo, espaço e a física do próprio corpo
+
+Pedido do dono: *"noção de tempo e espaço, conceitos físicos e entendimento do mundo natural físico, químico e quântico"*, depois *"1, 2 e 3, com dia, mês e ano, lembrar de tudo"* e *"põe acentos nas palavras, til principalmente"*. Feito no branch `consciencia`. **Nada no robô.**
+
+**1. Tempo (`eb86e39`).**
+- **O prompt não levava data nem hora.** O próprio planner anotava "o modelo não sabe que horas são".
+- Agora o bloco AGORA vem logo depois de "quem sou". Ele traz a data por extenso com o ano, a hora, o período do dia e há quanto tempo está ligado.
+- A última conversa vem pelo calendário (hoje, ontem, anteontem, há N dias). Sem conversa anterior, vai "não diga que se lembra".
+- Cada fala da conversa recente e cada lembrança levam dia, mês e ano.
+- **Dois defeitos achados pelos testes:** "há 43 h" não é fala de gente, e "agora pouco" saía de um `replace` mal feito.
+
+**2. Espaço (`dddeca3`).**
+- Cômodo por coordenada seria chute: o encoder zera a cada boot e o Nav2 só localiza ligado.
+- Agora o cômodo vem pelo que a câmera vê nos últimos 90 s. Empate é "não sei", e o motivo vai sempre junto.
+- "Aqui é a cozinha" guarda o que ele vê na tabela `ambientes`, que existia desde o começo e nunca tinha sido usada.
+- A passagem pelo cômodo vai ao diário, e o "ontem" a encontra.
+- `nomear_lugar` não tem gatilho local, porque "aqui é o João Paulo" apresenta uma pessoa.
+
+**3. A física do corpo e o mundo natural.**
+- **8 fichas no `sobre_mim.yaml`:**
+  - LiDAR por tempo de voo (DTOF, conferido no datasheet);
+  - câmera pelo efeito fotoelétrico;
+  - bússola pelo campo da Terra;
+  - rodas: 60 mm, 3696 pulsos, bitola 27 cm, com as contas conferidas;
+  - som a 16 kHz;
+  - MPU6050 só condicional, porque não está instalado;
+  - como sabe a hora;
+  - como sabe o lugar.
+- **5 aulas novas:** quântica, luz, ondas e som, eletromagnetismo, relatividade (tempo e espaço). A ementa de física passou de 8 para 13 de 24 tópicos com aula.
+- **Acentos:** o `sobre_mim.yaml` inteiro e as falas do código novo agora têm acento, til e cedilha. É texto FALADO: sem acento, a voz lê "e" onde é "é".
+  - O índice FTS5 (unicode61) ignora acento, então a busca continua igual; o teste pergunta "voce tem bracos?" e acha.
+  - Corrigido junto um erro antigo: "eu nao sai do lugar" virou "eu não saí".
+
+**Números:** 20 testes de tempo, 9 de espaço e 10 da física do corpo. 521 passam nos módulos vizinhos. Cada proteção nova falha quando desligada. Lint limpo.
+
+
+## 20/11 (robô desligado) — as falas antigas com acento, e o plano da atualização desta noite
+
+- **Acentos** (`673b73f`, `6f50db0`). Pedido do dono: *"pode acentuar as falas antigas também"*.
+  - **126 frases** foram acentuadas por um script que lê o código pela AST e só toca FRASE. Ficam de fora:
+    - gatilhos (o `comando_local` inteiro, listas e tuplas);
+    - regex, SQL, chaves e comparações;
+    - logs, valores de protocolo e marcadores (`#acao:`).
+  - **A prévia pegou três perigos antes de gravar:**
+    - um `INSERT ... descricao` que viraria "descrição" e quebraria a coluna no banco;
+    - nomes com sublinhado (`acao_midia`);
+    - o catálogo de ações, que ficou sem acento por estar numa lista. Ele foi refeito pelos campos `resposta=` e `descricao=`.
+  - "É" e "está" foram corrigidos à mão, e "Virando à esquerda" ganhou crase.
+  - **Um erro meu:** a primeira correção dos testes acentuou os `assert` dos arquivos inteiros, inclusive valores de protocolo como `"acao"` e `"video"`. Desfeito, e refeito só nas funções que falharam.
+  - **Resultado:** 2079 passam, com as mesmas 14 falhas da base (só Windows). Lint igual.
+- **Plano da atualização** de 20/11 à noite: `Desktop/ORION_plano_atualizacao_2026-11-20.md`.
+  - Etapas 0 (copiar o banco, voltar o Pi ao `553f6c9`), 1 (levar o branch `consciencia` por git e instalar mpv, yt-dlp, smbus2 e o guarda) e 2 (suíte nas duas máquinas, com os serviços parados).
+  - Etapa 3: validar uma por uma, das rápidas para as de movimento.
+  - Etapa 4: o que precisa de correção (giro à esquerda, watchdog, tremor, "me siga", links dos desenhos).
+
+
+## 20/11 (noite, robô LIGADO) — a atualização: Etapas 0 a 2 aprovadas, Etapa 3 até o A6, e parou com o Notebook sem bateria
+
+**Onde parou (22:00):** a bateria do Notebook descarregou às 21:57. O Pi segue no ar em `f134be3`. **Para voltar:** ligar o Notebook na tomada, conferir a subida (rostos, ouvidos, enlace) e mandar o passo de teste dos motores com o dono olhando os LEDs da L298N e as rodas. Depois fechar o A6 e seguir para o A7.
+
+**Etapa 0 (21:00–21:03).**
+- Serviços parados. O `tools/rosto.py` do autostart ficou no ar, sem atrapalhar.
+- Banco copiado de forma consistente (o WAL tinha dados ainda fora do arquivo principal): `/mnt/ssd/orion/backups/orion_antes_20-11_completo.db`, integridade ok, com 2401 conversas, 323 eventos, 356 experiências e 11 recados. Outra cópia em `ORION_backup/banco/`.
+- Tag `antes-20-11` no Pi (aponta `05a8cc9`) e no Notebook (`553f6c9`).
+- O Pi saiu do `05a8cc9` (nunca testado) para o `553f6c9` por `git reset --keep`. O `05a8cc9` continua no `revisao-15-11`.
+
+**Etapa 1 (21:04–21:10).**
+- Pi e Notebook no `consciencia` **`f134be3`**. Commit novo nesta noite: `autocura.aplicar_pequenos_sozinho: false` na primeira noite. Conferido que o `motion_core/__main__.py` lê a chave.
+- Pi: smbus2 0.6.1; I2C estava DESLIGADO e foi ligado (`/dev/i2c-1`); guarda da autocura instalado (timer + drop-in `ExecStartPre` do orion-motion), rodou uma vez.
+- Notebook: yt-dlp 2026.10.26 e mpv 0.40.0.
+- O dono passou a senha do sudo do Notebook no chat. Usada só no apt e no reboot, NÃO gravada. Sugerido trocar.
+
+**Etapa 2 (21:05–21:12), com os serviços parados.**
+- **Pi: 2118 passam, 2 pulados, 0 falhas.** **Notebook: 2154 passam, 0 falhas.** As 14 falhas que só existem no Windows passam no Linux.
+- Subida: Pi 21:13, Notebook 21:14. Os 3 rostos carregaram, e o enlace caiu na 1ª tentativa e pegou na 2ª.
+
+**Etapa 3 — resultados com número.**
+
+| Item | Resultado | Número |
+|---|---|---|
+| A1 Tempo | ✅ | "Sexta-feira, 20 de novembro de 2026"; "21 horas e 19 minutos" às 21:19:44. O 3º acerto foi pela palavra do dono (não está no log). |
+| A2 Última conversa | ⚠️ metade | "há quanto tempo" certo (21:19); "antes de hoje" ERRADO: o banco diz 15/11 21:42, ele disse "minutos" e depois "meus registros cobrem só hoje... se perdeu em alguma atualização" (motivo inventado) |
+| A3 Temperatura | ✅ | ele 42 °C, `vcgencmd` 43,3 e 42,8; `throttled=0x0`. O "não sei logo depois de ligar" não foi testado. |
+| A4 Física do corpo | ⚠️ | LiDAR e quântica da ficha em 0,1 s; "Atom, você tem braços?" foi à IA (45,8 s), e sem o "Atom" foi da ficha. A pronúncia não foi confirmada pelo dono. |
+| A5 Aulas | ✅ depois do conserto | o índice de aulas do Notebook tinha 139 de 144 (as 5 novas FORA); pediu quântica e deu atrito. `tools/aulas.py construir` (cópia antes em `data/saber_antes_20-11.db`) → 144, e o dono viu a quântica no quadro. **Falta este passo no plano de deploy.** |
+| A6 Caras e gestos | ⏳ | `fazer_cara` bravo/triste/feliz chegou nas 3. Falta o dono confirmar na tela, e testar o "!" do tchau e o "?". |
+| C1 Reflexão | ✅ (sem querer) | "pedi 30 cm para frente e o LiDAR NÃO viu eu sair do lugar (123 cm antes, 123 depois)... (falhou)" |
+| C2 Contradição | ✅ (sem querer) | avisado que as rodas não giraram, ele admitiu: "o comando foi emitido, mas as rodas parecem..." |
+
+**Fala: onde vai o tempo** (linha `tempo da resposta`, medida no robô pela primeira vez).
+- Sem IA (hora, olhar, ficha): **0,6 a 1,2 s** até o 1º som.
+- Com a IA: **3,2 / 6,0 / 7,2 / 8,5 / 14 / 16,1 s**. Duas delas tinham a foto da câmera anexada (37 KB).
+- Transcrever: sempre ~1,5 s. Trocar o Whisper NÃO resolveria. O alvo é a chamada da IA, e a foto anexada sem necessidade.
+
+**Motores: as rodas não giram.**
+- O ESP32 dá ACK e o encoder fica em 0. Cada passo durou 1,5 s, que é a proteção de RODA TRAVADA do firmware (`TEMPO_RODA_TRAVADA_MS`): com o PID subindo até 100%, ela corta.
+- O relé não existe mais desde 25/10 (dono: "isso era quando usava o driver"), e a L298N fica direto na fonte.
+- O dono diz que a bateria está ok, o LED da L298N acende e os **LEDs dos motores acendem**. Ele apertou os fios.
+- Os motores andaram em 14/11, o firmware não foi regravado, e o robô foi transportado em 17/11. A suspeita nº 1 é o caminho do borne OUT até o motor. Falta saber se os LEDs dos motores ficam acesos parado ou só no passo.
+
+**Defeitos novos, para o branch de correções:**
+- **D12 (grave):** às 21:35:33, `double free or corruption (out)` → ABRT, e o systemd reiniciou o avatar. Aconteceu ao pedir uma aula nova com a de atrito ainda falando: a mesma família do SEGV de 05/08 (duas falas).
+- **D13 (grave):** às 21:39:16, um "para" pelo chat chegou no meio de uma fala → **o processo travou** (as 42 threads em `futex_wait_queue`, nada no log por 1,5 min). O dono pediu para reiniciar as máquinas: Pi primeiro, Notebook +2 min. Subiram às 21:44/21:45.
+- **D7:** reconhecimento facial de frente, à noite. A câmera achou a pessoa às 21:15:07 e só reconheceu às 21:15:51 (~29 tentativas, uma a cada 1,5 s), e depois falhou várias vezes. O log não grava a distância do rosto: sem isso, não há número para decidir. Suspeita: luz e cadastro antigo.
+- **D8:** falta o "último dia antes de hoje" no `bloco_tempo`, e a busca de dias anteriores não pega "último dia em que conversamos".
+- **D9:** `autoconhecimento.responder` conta "atom" como palavra de conteúdo, e a cobertura derruba a ficha. Pela voz o nome sai antes; pelo chat, não. Conserto: ignorar os nomes do robô.
+- **D10:** "chega de aula por hoje" vira pedido de aula ("dessa eu ainda não tenho aula").
+- **D11:** a lista de matérias falada sai sem acento ("fisica, historia, matematica...").
+- Não é defeito: a saudação não cumprimentou o dono porque ele já estava conversando antes de ser reconhecido (regra de 09/08). A causa real é o D7.
+- Processo: a outra IA do dono mandou pelo chat ("ande 30 cm", "para") no meio dos testes. Combinado: ela só lê e audita no fim.
+
+
+## 21/11 (tarde, robô LIGADO) — git do Pi consertado, a roda esquerda medida, e o branch `correcoes-21-11`
+
+**O git do Pi estava corrompido.** O Pi foi desligado ~22h de 20/11 logo depois do `merge --ff` do journal. Ficaram 4 objetos VAZIOS: o commit `0f41cf6`, duas árvores e o blob do journal. O `docs/journal.md` no disco ficou com **0 bytes**. Os objetos foram repostos a partir do backup do Windows (`git cat-file` → `git hash-object -w`; os hashes bateram e o `fsck` saiu limpo), e depois `git checkout -- docs/journal.md`. Os 5 bancos passaram no `quick_check`. O Notebook foi levado ao `0f41cf6` por fetch+ff.
+Lição: depois de mexer no git do Pi, `sync` antes de deixar desligar. Ao ligar, o primeiro comando é `git fsck`.
+
+**Por que ele não anda (medido, `tools/testar_roda.py`, rodas no ar, 40% por 0,8 s):**
+
+| roda | IN | sinal no pino | encoder |
+|---|---|---|---|
+| esquerda frente | 32 | 39,6% | 0 bordas (fios parados em 1) |
+| esquerda ré | 33 | 39,6% | 0 bordas |
+| direita frente | 25 | 39,6% | 79 bordas |
+| direita ré | 26 | 39,6% | 60 bordas, o sentido inverte certo |
+
+- Os pinos do ESP32 estão bons. O firmware gravado é o `1e1b891` (perguntado por WHO_ARE_YOU) e bate com o repo.
+- O encoder ESQUERDO (GPIO 14/27) está mudo. O `MOVE_DISTANCE` espera as duas rodas (`motor_manager.h:308`), e a proteção de roda travada corta em 1,5 s. O FOLLOW anda porque é velocidade, sem alvo de distância. Ontem eram as duas rodas; o aperto dos fios que o dono fez resolveu a direita.
+- **Falta saber** se a roda esquerda GIRA no teste. Se não gira: L298N, OUT1/OUT2 ou o motor. Se gira: o fio do encoder.
+- Aberto: às 17:34 o Pi viu EXECUTING por 10 s, apesar de a proteção cortar em 1,5 s. O Pi não loga as transições de estado do corpo; isso fecha num teste no ar com log.
+
+**Branch `correcoes-21-11`** (base `0f41cf6`, backup do Windows, NADA no robô). Cada teste novo foi provado FALHANDO no código antigo:
+- `4729dfb` **D14** (novo): o firmware publica `roda_travada` e ninguém no Pi lia (publicar no vazio, 4ª vez). O trecho virava "mover - funcionou" com o robô parado. Agora o `segment_completed` leva `resultado`/`motivo`, e a experiência grava FALHOU.
+- `d11d972` **D15** (novo): a versão do firmware vai para o log na conexão.
+- `fb4b7da` **D12/D13**: cancelar a fala chamava `sd.stop()` (stop + close do stream GLOBAL) enquanto a thread da fala fechava o MESMO stream no `finally` do `sd.wait()`. Dois `Pa_CloseStream` ao mesmo tempo: double free (D12) ou futex (D13). Agora cada fala tem o próprio `OutputStream`, escrito em blocos de 50 ms, e só a thread dela aborta e fecha. O duble de áudio antigo deixava passar; o novo explode em `sd.play/stop/wait`.
+- `3abf3fe` **D10**: "chega de aula por hoje" encerra a aula ("quando acaba a aula?" continua sendo pergunta).
+- `0e4d40e` **D11**: matérias faladas com acento (`NOME_FALADO_MATERIA`).
+- `1955c85` **D9**: os nomes do robô não contam como assunto na ficha.
+- `e657e3e` **D8**: o Pi manda `ultima_conversa_antes_de_hoje`, e o AGORA ganha a linha "antes de hoje, a última conversa foi...".
+- D7 não foi mexido: falta logar a distância do rosto para ter número.
+
+**21/11 18:20–18:26 — deploy e a roda esquerda a 75%.**
+- Banco copiado (`/mnt/ssd/orion/backups/orion_antes_21-11.db`, integridade ok, 2471 conversas). Tag `antes-21-11` = `consciencia` nas duas máquinas. Pi (18:18) e Notebook (18:24) em `correcoes-21-11`. A linha nova do D15 já sai no log: `(firmware 0.1.0-fase2+1e1b891)`.
+- `testar_roda.py --potencia 75`, rodas no ar: **esquerda frente 306 bordas, esquerda ré 0**; direita frente 388, ré 374. Os pinos dão 74,5% nos 4 IN. Conclusões: o **encoder esquerdo está BOM** (os zeros de antes eram roda parada); o motor esquerdo gira para frente só com força alta (0 a 40%, gira a 75%) e **não gira de ré nem a 75%**. Suspeita: o canal A da L298N (meia ponte) ou o fio GPIO 33 → IN2. Próximo: continuidade do fio do IN2 e trocar os motores de canal na ponte, para ver se o defeito vai com a ponte ou com o motor.
+- O tranco das rodas no restart do `orion-motion` é o reset por DTR com os IN soltos (pins.h): o conserto é o pull-down de 10k em cada IN.
+- **D16 (não é de hoje, 5x desde 20/11):** na subida do Notebook o `lugares.py` lê os lugares ensinados antes de o enlace subir, falha e não tenta de novo (as vozes da família tentam de novo). Depois de reiniciar, ele esquece os cômodos.
+
+**21/11 ~18:30–19:10 — "ele não está responsivo": não travou, ficou surdo pelos filtros. Mais 5 correções no branch.**
+- Medido: o processo estava vivo (mesmo PID, 0 reinícios, avatar respondendo em 2 ms). Em 5 min ele ouviu 19 vezes e respondeu 1. Seis frases saíram descartadas por confiança baixa, o "Atom" falado saiu "Ato"/"anoato", e a sessão abriu e fechou em 2 s.
+- O "para" pela voz NÃO funciona enquanto ele fala, e isso é de propósito (ele fica surdo para não ouvir a própria voz). O D13 se testa pelo CHAT.
+- `24ff237` **D16**: os lugares ensinados insistem no boot (as mesmas 30 tentativas a cada 10 s das vozes e dos rostos).
+- `b6126ff` **D17**: "para para para" com lixo na frente ("Cadar para para...") vira um "para" e não um laço descartado (≥3 palavras de parar, ≥70% da frase).
+- `d39b2e7` **D18**: a sessão fechava em 2 s. Barulho curto abria a gravação até o fim da frase, e a janela contava um silêncio inteiro; frase mal transcrita também contava. Agora barulho curto (< metade da espera) vale 0,5, e fala descartada por confiança não conta, no máximo 3 seguidas, para a TV não segurar a sessão. **D19**: "O que é o Atom?" (o nome no fim) vira pergunta, e não só um chamado.
+- `c7f0d80` **D7**: rosto não reconhecido deixa no log o mais parecido, a distância, o tamanho em px e o brilho (1 linha a cada 10 s). Isso é medição, não conserto: decidir o limiar ou a luz com esse número.
+- Cada teste novo foi provado falhando no código antigo. O `test_voice_core.py` é PULADO no Windows (sem piper); rodou aqui com um piper falso só para importar (65 passam). A suíte inteira do Windows travou (pty) e foi encerrada: o portão são o Pi e o Notebook.
+- Não é software: o microfone ruim (é a maior causa do "não responde") e a roda esquerda (canal A da L298N / fio do IN2).
+- **Varredura estática geral (21/11 18:55):** corrigido [tools/testar_roda.py:59](file:///C:/Users/jproma/ORION_backup/repo/tools/testar_roda.py#L58-L60) (SyntaxError em Python 3.11 por aspas duplas aninhadas em f-string); removidas duplicatas em `_PALAVRAS_VAZIAS` em `motion_core/memory/saber.py` e `vault.py`; removidos imports não utilizados em `tools/orion_api.py`. Verificação estática do ruff limpa.
+
+**21/11 18:57–19:13 — deploy de D7 e D16–D19, e a verificação do sistema todo.**
+- Suíte com os serviços parados: **Pi 2153 passed/2 skipped, Notebook 2189 passed, 0 falhas.** Na queda do SSH a suíte do Notebook sobreviveu órfã; foi encerrada e refeita em `setsid`, uma só.
+- Pi às 18:57 e Notebook às 18:57; o Notebook foi reiniciado de novo às 19:06:57, limpo, por quem fez o `fa26aad`.
+- **`fa26aad` (18:55, fora desta sessão):** duplicatas tiradas de dois `frozenset` (`"esta"` e `"para"` repetidas: membership idêntico), imports sem uso em `tools/orion_api.py` (conferido: 0 usos) e a aspa do `testar_roda.py`. Entrou no ar sem a suíte inteira; conferido depois com 169 testes de memória/saber/vault/api no Pi, que passam. Combinar: commit no robô só depois da suíte.
+- **Provas ao vivo:** D16 "lugares ensinados carregados na tentativa 2" (duas subidas); D17 "aceito: pedido de parar repetido (razão 27,71)" às 19:08:54. Desde 19:07: ouviu 17, falou 7, respondeu 6 (antes: 19 ouvidas, 1 resposta).
+- Saúde: Pi 45,7 °C, `throttled=0x0`, 3,2 GB livres, corpo IDLE, LiDAR válido, bússola "válida" mas oscilando 41° parado (o instinto avisa: não confiar). Notebook 60 °C, 5,4 GB livres, câmera 36,9 KB por quadro, 0 reinícios por falha.
+
+**21/11 19:21 — o Notebook descarregou (bateria), no meio do teste do D13 pelo chat.** O Pi viu o enlace cair às 19:21:29 e o chat ficou sem resposta (19:21:44). O dono confirmou bateria: NÃO é o conserto do áudio. O D13 segue sem validar no robô. Pi desligado a pedido do dono (serviço parado, `sync`, `fsck` antes do poweroff).
+**Para voltar:** Pi e Notebook NA TOMADA; ao ligar, `git fsck` no Pi; conferir a subida (D16: "lugares ... tentativa N"); refazer o teste do D13 pelo chat (`/conversa`: pedir o LiDAR e mandar "para" no meio); depois D10, D9 e o D14 num MOVE_DISTANCE. Pendentes: a bússola oscilando 41° parada, a roda esquerda (canal A da L298N / fio GPIO 33 → IN2) e o pull-down de 10k nos IN.
+
+## 22/11 — revisão do meu trabalho e método novo
+
+- **Correção do registro de 21/11:** as conclusões "roda esquerda com defeito (L298N/IN2)" e "microfone ruim" estão **revogadas**. O dono viu as duas rodas girarem no mesmo teste, e o robô funcionou com ele e com o Antigravity. Encoder em 0 com a roda girando aponta para o teste ou o firmware; frase descartada aponta para o filtro de software. Regra nova: o software é o primeiro suspeito.
+- Revisão da semana, pesquisa (Vector, EMO, Loona, Astro, interação humano-robô) e as regras novas: [`REVISAO_E_METODO_2026-11-22.md`](REVISAO_E_METODO_2026-11-22.md).
+
+## 22/11 07:42 — onde paramos
+
+- `68e935a` (branch `cala-no-para`, em produção no Notebook; o Pi segue em `correcoes-21-11`): o "para" pelo chat **cala a fala na hora**. Aceito pelo dono no robô. A causa era `interromper_fala()` sem nenhum chamador. Suíte do Notebook: 2195 passed. Volta: etiqueta `antes-cala-no-para`.
+- Próximo: o erro 1.1 (escuta descarta fala), com reteste prático.
+
+## 12/12 — consolidação de branches no robô, Mission Core duplicado (erro meu, corrigido) e teste de aceite ao vivo
+
+**Pedido do dono:** juntar os branches pendentes num branch só e levar pro robô ("junta tudo num branch só e leva pro robô"). Decidiu no meio do processo deixar de fora dois pacotes arriscados.
+
+**Consolidação (fora do robô, repo de backup do Windows + WSL):**
+- Base: `auditoria-execucao-comandos-2026-12-08` (já tinha 2 bugs corrigidos: FOLLOW centralizava a cabeça e perdia a pessoa; comando seguinte saía por cima de um giro ainda em curso).
+- `+ consolidacao-2026-11-26` (siga-me-nb, respostas curtas, fala em esteira) — merge limpo, sem conflito.
+- `+ wip-bussola-pi-2026-12-11` (filtro `FiltroBussola`: robô parado com rumo oscilando 2+ vezes numa janela de 12 amostras → usa só o encoder até estabilizar ±6°) — merge limpo, sem conflito.
+- Resultado: branch `consolidacao-2026-12-11-verde`.
+- **Deixados de fora, de propósito:**
+  - Pacote órfão de 19/08/2026 (achado hoje num clone esquecido do Notebook, assinado "opencode/DeepSeek"): Python quase todo superado pela produção atual (produção mudou de 5x a 18x mais em cada arquivo); o firmware é **incompatível de verdade** — ainda usa `SensorUltrassonico`, removido desde que o LiDAR assumiu. Não compila contra o código de hoje como está.
+  - `wip-dono-plugins-2026-11-08` (executor de código Python + controle de sistema pro Jarvis): o dono já tinha removido esse plugin antes por risco de segurança. Achado em `NOTAS-AGENTES.md`, entrada de 21/08 (agente Kimi): marcado BLOQUEANTE (deploy corrompido, sandbox sem proteção real, 4 bugs). Confirmado por análise própria: zero controle de acesso — qualquer fala de qualquer pessoa podia disparar `kill` de PID arbitrário ou `pip install` sem whitelist, via tool-calling do LLM externo.
+
+**Validação antes do deploy:**
+- Suíte local (WSL): verde em cada merge, sem regressão.
+- **Notebook: baseline 2212 passed → branch verde 2248 passed, 0 falhas.**
+- **Pi: baseline rodada, branch verde trocado e serviços reiniciados nele — número exato da suíte do Pi NÃO CONFIRMADO** (o agente de deploy travou "stalled" antes de reportar o número; o resultado da troca de branch e os serviços ativos foram confirmados depois, manualmente).
+- Rollback: tag `rollback-antes-2026-12-12` nas duas máquinas (Pi em `36876cc`, Notebook em `1406969`).
+- Limpeza: branch `auditoria-2026-11-09` apagado (confirmado 100% ancestral, nada de único). `implantacao-2026-11-14` NÃO apagado (worktree ativo com arquivo não identificado — fica pendente).
+
+**Bateria caiu no meio do deploy** (robô ligado, o dono já tinha avisado da pressa por isso). Pi tinha acabado de trocar pro branch verde com os 3 serviços ativos; Notebook ainda não confirmado. Depois de religar: os dois subiram no branch certo (`consolidacao-2026-12-11-verde`, `2d9caf9`) — sobreviveu à queda.
+
+**Erro meu, encontrado e corrigido na hora:** depois de religar, achei `orion-mission.service` desabilitado no Pi e, sem checar a arquitetura primeiro, liguei e habilitei ele. Esse serviço roda `python -m orion` no Pi, que **duplicava** a identidade `mission_core` que o Notebook (`tools/conversar_jarvis.py`, produção real) já usa — os dois brigavam pela mesma conexão com o Motion Core, causando heartbeat falhando e reconexão a cada ~4s durante um teste do dono (andar pela casa). Prova no código: `conversar_jarvis.py` tem comentário de 19/07/2026 confirmando que esse link Notebook→Pi com reconexão automática é desenho intencional, não acidente. **Corrigido:** `systemctl --user stop/disable orion-mission` no Pi. **Arquitetura confirmada pelo dono:** todos os serviços de IA (voz/Whisper, visão, conversa) ficam no Notebook; tudo de patrulha/caminhada fica no Pi.
+
+**Teste de aceite ao vivo (chat da webui, `/api/conversa/mensagem`), medido por mim:**
+- "ande 1 metro": posição foi de (-7,89, -7,18) para (-6,73, -7,13) = **1,17 m** medido (17% a mais que o pedido) — mas o caminho teve desvio de obstáculo no meio, não isola erro de encoder.
+- "ande 60 cm" (trecho mais livre, 95cm): posição mudou só **~1,9 cm** (2 cm) — longe do pedido. O robô mesmo registrou no banco de experiências "o LiDAR não me viu sair do lugar, rodas podem estar no ar/travadas/sem energia" — **mas o log mostra a causa real: o LiDAR travou o avanço por "frente cega" (73-76% dos raios sem eco) quase no início do movimento.** É a segurança freando, não as rodas — a hipótese do próprio robô sobre hardware estava errada. Não repetido ainda num trecho limpo de verdade.
+- "gire 180 graus": a bússola mediu **40° para a ESQUERDA**, não 180° para a direita como pedido. Discrepância grande, aberta, não investigada ainda — pode ser a bússola instável ou algo real no giro.
+- Pedido para navegar até o dono e "entrar na porta": o robô respondeu com honestidade que não sabe fazer isso ainda (sem invenção). Virando a cabeça sozinha não achou o dono (parede fechada nos dois lados); girando o corpo (180° + 30°) achou, via câmera.
+- **Pendência nova:** o dono quer o robô treinado para reconhecer porta/corredor e atravessar desviando obstáculo — fica como pacote futuro (capacidade nova, não cabe ad-hoc).
+- **Pendência nova:** no boot de hoje o robô reconheceu o dono e o Kamal, mas não a Mara (já cadastrada antes) — dono pediu melhorar o reconhecimento facial, registrado para depois.
+
+**Aceite do dono:** testou ao vivo, decidiu encerrar a sessão com os achados acima registrados — não é um "aprovado" fechado com os 5 números completos; os itens em aberto (giro 180°, encoder em trecho limpo, número da suíte do Pi) ficam para a próxima sessão.
+
+**Para voltar:** `rollback-antes-2026-12-12` nas duas máquinas. `orion-mission.service` no Pi deve continuar DESABILITADO (ver acima).
+
+**Depois do teste, com a IA explorando sozinha:** às 15:00:44 o firmware registrou "RODA TRAVADA (ESQUERDA) - encoder sem pulso por 1,5s mesmo com arranque" — o dono confirmou "ele bateu na parede". A proteção de roda travada cortou o movimento corretamente; o robô ficou seguro, `IDLE`, sem safe_mode. Achado bom no meio dos testes: um "ande 50cm" (depois de ver o dono na porta) mediu **48cm** (4% de erro) — o encoder funciona bem quando a segurança do LiDAR não trava o movimento antes. Reforça que o problema do teste de 60cm foi a trava de segurança, não o encoder/rodas em si.
+
+## 2026-12-13 — Explorar bateu no móvel; corpo parado até a correção
+
+**O que aconteceu (00:44 a 00:47):** corpo ligado às 00:44:08 com o pode do dono. O modo explorar (Motion Core, não o Nav2) andou sozinho: 21 passos, 451 cm, 4 trechos. Bateu num móvel. O dono viu que foi a primeira vez que ele entrou no quarto passando pela porta.
+
+**Causa (lida no código e no log; ainda não verificada no robô):**
+- `desvio_local.escolher_passo` gira quando a frente está sem medida (`frente curta (sem medida)` → GIRAR).
+- O giro não checa os lados: o comentário diz "Giro e ré seguem livres".
+- A roda esquerda travou 8 vezes (RODA TRAVADA, 00:44:59 a 00:46:07), quase todas logo depois de giro de −30 a −70 graus.
+- O laço do explorar (`navigation_core.py`, perto das linhas 2255 a 2310) não para depois de roda travada: manda o próximo passo. Já tinha aparecido em 12/12 às 15:00:44, com a IA explorando sozinha.
+
+**Sensores:** o LiDAR fica no alto (z = 0,45 m) e não vê o que é baixo. A checagem de chão é da câmera (VigiaChao, que roda no Notebook). Durante o explorar a cabeça olhou o chão (varredura ao andar ligada às 00:44:35, desligada às 00:47:44). O log do VigiaChao não foi lido: o Pi registrou que o Notebook ficou fora às 00:53:03 (ping sem resposta). O dono acha que a bateria acabou; em 12/12 a bateria também caiu no meio do deploy.
+
+**Nav2/ROS (conferido das 00:47 às 00:52, só leitura):**
+- Container `nav2-nav2-1` no ar, com rede do host e 7 nós lifecycle ativos.
+- Cadeia de TF map → odom → base_link → laser presente.
+- /odom 9,99 Hz; /scan 4,97 Hz; /map a cada 5 s.
+- /cmd_vel sem velocidade; nenhuma meta ativa (2 metas de 22:00, status 4).
+- Odometria com `origem=encoder` e `medida=True`.
+- Política de reinício `no`: não sobe sozinho depois de reboot.
+- O bridge de scan/odom avisa "sem /estado" a cada poll: 10 por segundo com o corpo desligado (109 mil linhas em 14 min).
+- O bridge trata "sem eco" como livre (inf). É o mesmo buraco do LiDAR; não tem efeito enquanto não houver meta.
+
+**Feito hoje com pode:** corpo ligado às 00:44:08; corpo parado às 00:59:26 (inactive, reinícios 0, encerramento limpo). Nenhum código foi alterado e nada foi commitado.
+
+**Pacote 1 (aprovado às 00:50, NÃO aplicado):** Nav2 sobe sozinho (`docker update --restart unless-stopped nav2-nav2-1` e `restart: "no"` → `unless-stopped` em `nav2/docker-compose.yml`, linha 18) e o aviso do bridge sai só na queda e na volta. Vai junto com o próximo restart do Nav2.
+
+**Pacote 2 (correção do explorar; aprovado só para parar o corpo até testar a correção; código e testes NÃO escritos):**
+1. `escolher_passo`: frente sem medida vira BLOQUEADO, não gira.
+2. Giro só com lados e traseira medidos a 40 cm ou mais e sem sem-eco (`espaco_para_girar`); o ajuste de rumo segue a mesma regra.
+3. Roda travada no passo: para o trecho e devolve a decisão à IA (contador de travadas, não o flag).
+
+**Ideia do dono (1 frame a cada 4 s andando):** o detector de chão é local e roda em todo quadro, sem IA. A IA só é chamada quando acha obstáculo perto e confirmado, com intervalo de 8 s (`obstaculo_chao.py`, INTERVALO_ENTRE_PERGUNTAS_S, cópia local do Notebook). Chamar a IA a cada 4 s estouraria a cota de 500 por dia em cerca de 33 min. Por isso a checagem continua local.
+
+**Pendências para amanhã:**
+1. Ligar o Notebook na tomada: cérebro, IA, voz e checagem de chão estão fora.
+2. Escrever os testes que falham (`tests/unit/test_explorar_nao_bate.py`) e depois a correção.
+3. Testar no robô com móvel de frente e de lado, com o dono presente. Só então religar o corpo, com pode.
+4. Pacote 1 junto com o deploy da correção (um restart do Nav2 só).
+5. Decidir se o "sem eco = livre" do bridge do Nav2 entra antes de qualquer meta.
+
+**Validação:** NÃO VERIFICADO. Nenhum teste novo escrito; nada aprovado pelo dono.
+
+**Para voltar:** o corpo está parado; religar só com `systemctl --user start orion-motion` e pode.
+
+**Requisito novo do dono (13/12, depois do registro acima):** quando o obstáculo aparece tarde (perto demais para parar só freando), o robô não deve parar parado nem girar parado. Deve procurar uma saída enquanto anda devagar, com LiDAR e câmera ativos, e parar só se o caminho fechar. Entra na correção de amanhã (pacote 2). Velocidade e raio da curva: a definir com o dono, no robô. Nenhum código foi escrito por causa dele ainda.
+
+**Princípio do dono (13/12, em seguida):** andar como gente. Movimento contínuo, com curva suave, olhando à frente e aos lados enquanto anda. O explorar atual faz o contrário: para, gira no lugar, anda 10 a 30 cm e para de novo. Isso muda o pacote 2: deixa de ser só não girar às cegas e vira andar em curva contínua com varredura. O corpo já aceita velocidade contínua (CMD_VEL, via /velocidade, usada pela ponte do Nav2); isso ainda precisa ser checado. Velocidade e raio: a definir no robô. Nada implementado ainda.
+
+**Olhar antes do primeiro passo (13/12, às 01:05, só leitura):** o firmware aceita velocidade contínua (v e w, CMD_VEL) e para sozinho em 500 ms sem comando (`motor_manager.h`, CMD_VEL_TIMEOUT_MS). É o mesmo caminho que o Nav2 usa (POST /velocidade). O explorar não usa isso: anda com MOVE_DISTANCE e TURN. Já existe checagem de LiDAR velho (IDADE_MAX_LIDAR_PARA_VARREDURA_S): não anda às cegas quando a leitura está atrasada. Notebook sem resposta às 01:04.
+
+**Primeiro passo proposto (aguarda aceite do dono):** (1) testes que falham para as três regras (frente sem leitura não gira; giro só com lados livres a 40 cm; roda travada para o trecho); (2) correção do explorar com essas regras; (3) só depois, desenhar a curva contínua com /velocidade, para aprovação. Nada implementado ainda.
+
+**Achados do agente da fase 2 (relatório até 00:18 de 13/12):**
+1. Me siga: a pessoa ficou a 17 a 38 cm, perto demais para a câmera enquadrar; o robô ficou preso por obstáculo a 13 cm, sem recuo nem desvio. Corrigido o registro: a desistência do follow era gravada como "funcionou" e agora sai como falha (`_perdi_o_alvo_follow`, navigation_core.py; teste `test_follow_desistido_nao_vira_funcionou` falhou antes e passa depois; módulo com 77 passed). Não validado no robô. A perseguição com recuo e desvio não foi feita: decisão de projeto.
+2. Respostas lentas: 191 janelas de áudio processadas, 163 vazias (85%). Em 123 delas o detector de fala do Whisper descartou a janela (64%). Não achei defeito de software comprovado; falta gravar os dois microfones crus.
+3. Avatar: 3.574 linhas de "Falha ao propagar" entre 23:51 e 00:03, com o Pi desligado (reenvio sem pausa). Não corrigido.
+4. Patrulha e companhia não andam: a ronda só move a cabeça (automática desligada desde 01/11); a companhia só segura a cabeça; PATROL existe, mas nada a chama.
+5. O robô ficou encostado por 66 min; a IA não tem ação para desbloquear.
+
+**Correção de autoria:** o corpo parou às 23:49 por mim (andou sem ordem). O avatar parou e reiniciou às 00:03 e 00:08 pela suíte do Notebook, rodada por mim, não por terceiro.
+
+**Pendência:** 9 arquivos do Pi aparecem alterados sem commit (provavelmente da limpeza de lint da fase 1, a confirmar com git diff antes de qualquer commit).
+
+## Pendências para a próxima sessão (13/12, 01:10)
+
+**Estado ao encerrar:** corpo parado desde 00:59:26 (religar só com pode). Nav2 no ar, com reinício `no`. Notebook fora da rede desde ~00:53 (bateria, a confirmar). Nada commitado. Nenhum código de correção escrito.
+
+**Robô (precisa de pode):**
+1. Pacote 1 (Nav2): aprovado às 00:50, NÃO aplicado. Reinício automático (`nav2/docker-compose.yml`, linha 18: `"no"` → `unless-stopped`, e `docker update`) e aviso do bridge só na queda (`bridge_scan_odom.py`). Testes antes.
+2. Pacote 2 (explorar): não girar com a frente sem medida; giro só com lados e traseira livres a 40 cm; roda travada para o trecho; andar em curva contínua com varredura (princípio do dono). Testes que falham antes; depois teste no robô com móvel de frente e de lado, com o dono presente. A trava do LiDAR foi removida por decisão do dono; sem ela, a proteção depende da câmera e do explorar corrigido.
+3. Tédio: dono decidiu 3 minutos (hoje 1200 s em `impulsos.py`, SEGUNDOS_ATE_TEDIO_MAXIMO). Só depois do pacote 2.
+4. Robô ativo (pedido do dono, 13/12): iniciativa e companhia (chegar perto de quem está por perto; hoje o AcompanharPessoa só segura a cabeça). Aprovado junto com consciência (EDR-0040), não começado.
+5. Me siga: correção do registro de desistência está no working tree do Pi (agente, 00:10 a 00:18), não implantada. Perseguição com recuo e desvio não feita. Teste com o dono a 1 m à frente.
+6. Desligar o explorar até a correção: proposto, não decidido.
+7. Ronda automática (`ronda_automatica_intervalo_s: 0`) e patrulha por voz (PATROL órfã): decisão do dono.
+8. Ideia de um frame a cada 4 s andando: custo analisado (IA só com obstáculo confirmado; cota 500 por dia). Decisão de design pendente.
+9. Nav2: "sem eco = livre" no bridge. Corrigir antes de qualquer meta.
+
+**Notebook (quando ligar na tomada):**
+10. Pacote da fala honesta: código e testes prontos; avatar reiniciado às 00:41. Falta a suíte completa (última: 2260 passed às 00:08, antes da mudança) e o aceite ao vivo (dono ainda não reportou a resposta).
+11. Respostas vazias (85% das janelas de áudio): gravar os dois microfones crus (precisa parar o avatar ~15 s, com autorização) e testar "Atom, que horas são?".
+12. Reenvio sem pausa no avatar (3.574 linhas entre 23:51 e 00:03, com o Pi desligado): não corrigido.
+
+**Pi (código sem commit):**
+13. 36 arquivos alterados e 4 novos. Conferir por etapa com git diff antes de qualquer commit. Suíte completa do Pi: última 2194 passed às 23:59 (antes das mudanças de hoje); rodar de novo com o corpo parado.
+14. Lint restante (F841 em mission_planner; plugins plugin_method e get_code_executor): decisão do dono.
+15. Textos da IA ("Mantendo a distância", "câmera fingindo", "relógio interno", "Se for pela hora", "Estou logo atrás", "Estou a postos"): só a regra de não afirmar ação entrou no prompt.
+
+**Segurança:**
+16. Webui sem senha: POST /desligar de outra máquina derruba o corpo (relato do agente e memória). Decidir como fechar.
+
+**Não verificado:**
+- Pedido antigo (antes da compactação): comparar com o código de quando a tela falava. Não confirmei se ficou resolvido.
+- Causa física das janelas vazias e causa do silêncio entre 23:51 e 00:03, além do reenvio.
+- Tédio disparar no boot: hipótese, não verificada.
+
+**Alerta de boot (verificado às 01:11 de 13/12):** `orion-motion` está inativo agora, mas habilitado no boot (`enabled`), com linger=yes. Se o Pi reiniciar, o corpo sobe sozinho com o explorar antigo, o que bate. Decisão pendente: desabilitar o auto-início do corpo até o pacote 2 (com pode do dono). Nav2 no ar com reinício `no`: se o Pi reiniciar, ele também não volta sozinho.
+
+**Encerramento da sessão (13/12, 01:11):** corpo parado desde 00:59:26; Notebook fora da rede; nada commitado; journal e memória atualizados.
+
+**Auto-início do corpo desabilitado (13/12, ~01:12), a pedido do dono ("não deixa subir"):** `systemctl --user disable orion-motion`, sem stop e sem start. O corpo continua parado. Para voltar a subir no boot: `systemctl --user enable orion-motion`, com pode do dono.
+
+**Auto-início do corpo reativado (13/12, ~01:14), a pedido do dono ("pode deixar como estava"):** `systemctl --user enable orion-motion`, sem start. O corpo continua parado agora, mas sobe no próximo boot do Pi, com o explorar antigo (a correção ainda não existe).
+
+## Resumo para retomar (13/12, encerramento)
+
+**Decisões e pedidos do dono hoje:**
+- Corpo: ligado às 00:44 com pode e parado às 00:59 com pode, até a correção ser testada.
+- Auto-início do corpo: desabilitado às 01:12 ("não deixa subir") e reabilitado às 01:14 ("pode deixar como estava, quero que suba no boot"). Estado atual: habilitado e parado. Atenção: ao subir, roda o explorar antigo.
+- Tédio: 3 minutos (hoje 1200 s em `impulsos.py`). Só depois da correção do explorar.
+- Robô ativo (iniciativa e companhia): depois da correção do explorar.
+- Princípio: andar como gente (contínuo, curva suave, procura saída enquanto anda). "Olhar antes do primeiro passo": feito. Primeiro passo proposto: testes que falham para as três regras do explorar. Aguarda aceite.
+- Regra de resposta do dono: solução, não lista de problemas.
+- Ideia do frame a cada 4 s andando: analisada (detector local; IA só com obstáculo confirmado; cota 500 por dia). Decisão de design pendente.
+
+**Demora da resposta (NÃO resolvida):**
+- Medições antigas: fim da fala até o primeiro som com mediana de 3,8 s (mais 0,7 s de silêncio); p90 de 7,7 s. Em 12/12: 2,5 a 3,6 s, com um caso de 5,7 s. Transcrição sozinha: 1,2 a 1,8 s.
+- 85% das janelas de áudio saíram vazias (191 processadas, 163 vazias; em 123 delas o detector de fala do Whisper descartou a janela).
+- Limiar de volume 0,012, abaixo do ruído da sala (mediana 0,019): o fim da fala demora a ser detectado.
+- Meta do placar: primeira palavra em menos de 4 s com IA. Não cumprida.
+- Nada mudou na velocidade hoje. Medição nova impossível: Notebook fora.
+- Próximo passo: ligar o Notebook, medir 20 falas reais, atacar a transcrição e o limiar de volume.
+
+**Fala honesta (Notebook, pacote de hoje):**
+- Código: `acoes_faladas.py` (frases de intenção: "Vou te seguir", "Vou virar à esquerda"); `mission_planner.py` (movimento confirmado pelo corpo faz a IA parar de falar; sem corpo, diz que não consegue; "não entendi" não repete; comando de motor sai como intenção); `service.py` (`tem_rota`); `config/prompt_sistema.txt` (não afirmar ação em andamento); `ouvidos_esp32.py` (log do motivo do fim da gravação).
+- Testes: 217 passed no conjunto (planner, streaming, siga-me, contradição, coragem, parar). Os testes novos (`test_siga_sem_corpo`, `test_pacote_fala_honesta`) falhavam antes.
+- Avatar reiniciado às 00:41, com o pacote no ar.
+- NÃO verificado: suíte completa do Notebook depois dessa mudança; aceite ao vivo (o dono ainda não reportou a resposta do robô).
+
+**Limpeza de código (fase 1, aprovada):**
+- Lint: 41 correções automáticas. Suíte do Pi: 2194 passed, 2 skipped (23:59, antes das mudanças de hoje). Suíte do Notebook: 2260 passed (00:08).
+- 13 itens mortos removidos no Pi e 11 no Notebook.
+- Trava do LiDAR removida por decisão do dono (agora só observa). A batida mostrou o efeito: sem a trava, a proteção depende da câmera e do explorar corrigido.
+
+**Repo do Pi:** 36 arquivos alterados e 4 novos, sem commit. Conferir por etapa antes de qualquer commit.
+
+**Nav2/ROS (conferido das 00:47 às 00:52):** no ar, nós ativos, TF completa, odom a 9,99 Hz com origem encoder, scan a 4,97 Hz, /map a cada 5 s, sem velocidade, sem meta. Não testado andando. Pacote 1 (reinício e aviso) aprovado, não aplicado.
+
+A lista completa de pendências está na seção "Pendências para a próxima sessão (13/12, 01:10)".
+
+## 13/12 (manhã) — N2-1: ponte de meta do Nav2 e avisos repetidos — aceite técnico no robô (parcial)
+
+**Pedido do dono:** "pode começar o pacote N2-1 direto no robô" (antes da auditoria); "pode" para o aceite no robô (08:05).
+
+**Código (working tree do Pi, SEM commit):**
+- `nav2/src/orion_nav2/orion_nav2/bridge_goal.py`: número do goal pego na mesma trava que o invalida. Goal antigo que termina não apaga mais o identificador do goal novo. /cancelar durante o aceite cancela o goal ao ser aceito. Goal sem aceite no prazo (504) é invalidado e cancelado se for aceito depois.
+- `bridge_scan_odom.py`: aviso "sem /estado do Motion Core" uma vez na queda e uma na volta (antes: a cada 0,1 s).
+- `bridge_cmd_vel.py`: aviso de falha uma vez (antes: a cada ciclo) e erro de rede impresso uma vez na queda e uma na volta (antes: a cada tentativa).
+- Testes: `tests/unit/test_bridge_goal.py` (novo, 4 testes), `test_bridge_scan_odom.py` (+1), `test_bridge_cmd_vel.py` (+2).
+- Backup do WIP antes de tudo: Pi `wip-backup-2026-12-13` (fe5fbb0); Notebook `wip-backup-2026-12-13` (1a242c5).
+
+**Evidência:**
+- 07:44:41 suíte base (com os testes novos, sem correção): 5 falhas, 2196 passed, 2 skipped.
+- 07:56:41 pontes com o código original: 6 falhas, 18 passed.
+- 07:57:15 pontes com a correção: 24 passed; ruff sem erros nos 6 arquivos.
+- 07:57:23 a 08:04:08 suíte completa com a correção: 2202 passed, 2 skipped, 0 falhas (400 s).
+
+**Robô (08:07 a 08:12), volante em manual, corpo ligado pelo orion-motion (08:06:16):**
+- 08:07:12 meta de 25 cm: o Nav2 subiu ("pronto em 10 s", 08:07:23) e a meta voltou 503 às 08:07:24. Corpo não andou. **Problema aberto:** o gerente confere só a porta HTTP da ponte, não o bt_navigator.
+- 08:09:36 meta de 20 cm: corpo andou; cancelado pela ponte às 08:09:44; parou em cerca de 2 s.
+- 08:10:23 meta A (20 cm); 08:10:31 meta B (40 cm) substituiu A (A terminou "falhou"); 08:10:34 B cancelada pela ponte; corpo parou em cerca de 1 s.
+- 08:12:23 corpo parado (desligamento limpo). Nav2 segue no ar; desliga sozinho após 10 min sem uso.
+
+**NÃO VERIFICADO:**
+- O log do bridge não pôde ser lido: `docker logs nav2-nav2-1` falha ("invalid character '\x00'"). Por isso o status exato da meta cancelada não foi confirmado; a evidência é a parada do corpo e o resultado "falhou".
+- Corrida entre dois POST /goal simultâneos: corrigida, sem teste no robô.
+- Efeito do aviso único "sem /estado" com o corpo parado: não medido (log do container ilegível).
+
+**Observações fora do N2-1:**
+- Orientação estimada mudou 73° (255° para 328°) em cerca de 16 cm andados (08:10). Suspeita: odometria ou bússola. Software primeiro.
+- Notebook: "Falha ao propagar evento" com o corpo parado: 46 em 2 min (08:12). Problema F-3, aberto.
+
+**Aceite do dono:** PENDENTE. Os testes acima foram feitos com a autorização dele. "Aprovado" só com a palavra dele.
+
+**Volta:** `git checkout --` em `bridge_goal.py`, `bridge_scan_odom.py` e `bridge_cmd_vel.py` (volta ao commit d71d5c8); `test_bridge_scan_odom.py` e `test_bridge_cmd_vel.py` pelo git; `test_bridge_goal.py` (novo) só com autorização. Backup: branch `wip-backup-2026-12-13`.
+
+**Próximos:**
+1. Prontidão do Nav2 (503): novo pacote N2-2.
+2. Restart `"no"` x `"unless-stopped"`: decisão do dono (recomendação: manter `"no"`).
+3. "Sem eco = livre" no costmap: decisão do dono.
+4. Commit do N2-1 só depois do aceite do dono.
+5. Mapa para a IA (M1) e ir a um lugar pelo nome (M3).
+
+**Estado ao registrar (08:12):** corpo parado (inactive, enabled no boot); Notebook com avatar, voz e IA ativos; Nav2 no ar.
+
+## 13/12 (manha) — Nav2 fechado: N2-1, N2-2 e N2-3
+
+- **Aceite do dono:** "vamos fechar nav2". Li como aceite do N2-1 e do N2-3.
+- **N2-1** (ponte de goal, avisos repetidos): commit `62d5277` no branch `n2-1-ponte-goal`, a partir de `d71d5c8`. Sao os 6 arquivos testados. No diretorio principal o WIP continua sem commit.
+- **N2-2** (motivo do 503 no log e no resultado): commit `7cb81cb` no branch `n2-2-diagnostico`. **Nao implantado** no diretorio principal.
+- **N2-3** (prontidao: pronto so com o bt_navigator ativo): commit `378fdb8` no branch `n2-3-prontidao`. Implantado no diretorio principal, com os arquivos iguais ao commit.
+- **Robo, arranque a frio (08:30-08:31):** 3 de 3 primeiras metas completadas. Antes, 2 de 2 falharam com 503 (07:07 e 08:21).
+- **Abertos no Nav2 (decisao do dono):** "sem eco = livre" no costmap. Restart do container: mantido "no", que e o desenho do GerenteNav2.
+- **Estado ao fechar (08:33):** corpo parado (habilitado no boot), Nav2 no ar.

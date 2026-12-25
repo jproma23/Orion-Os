@@ -2,6 +2,7 @@
 import asyncio
 
 import pytest
+from orion.communication.service import ErroComunicacao
 from conftest import FakeTransporte
 
 from motion_core.memory.api import MemoryAPI
@@ -178,7 +179,7 @@ async def test_comando_nao_memoria_e_ignorado_pela_ponte(tmp_path, par_conectado
     ponte = PonteMemoria(api, servico_motion)
     ponte.registrar(bus_motion)
 
-    with pytest.raises(Exception):
+    with pytest.raises(ErroComunicacao):
         await servico_mission.request(
             "motion_core", {"comando": "MOVE_FORWARD"}, timeout_s=0.3
         )

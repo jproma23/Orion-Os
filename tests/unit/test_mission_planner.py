@@ -745,7 +745,7 @@ async def test_o_que_e_isso_sem_cena_diz_que_nao_esta_vendo():
 
     resposta = await planner.processar("o que tem na frente?")
 
-    assert resposta == "Nao estou vendo nada na minha frente agora."
+    assert resposta == "Não estou vendo nada na minha frente agora."
     assert ai.chamadas == []
 
 
@@ -770,7 +770,7 @@ async def test_cena_so_com_desconhecido_diz_quem_nao_conhece():
 
     resposta = await planner.processar("o que voce esta vendo?")
 
-    assert resposta == "Na minha frente agora estou vendo alguem que eu nao conheco."
+    assert resposta == "Na minha frente agora estou vendo alguém que eu não conheço."
 
 
 @pytest.mark.asyncio

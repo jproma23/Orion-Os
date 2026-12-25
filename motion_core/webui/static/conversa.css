@@ -1,4 +1,4 @@
-/* Fofão — aba de Conversa.
+/* Atom — aba de Conversa.
 
    Desde 2026-08-03 esta página tem três coisas na mesma tela, por pedido do
    dono: a CÂMERA, o JOYSTICK DA CABEÇA e o CHAT. O motivo é um caso de uso
@@ -145,7 +145,7 @@
   font-size: 12px;
   color: var(--texto-fraco);
   min-height: 1.2em;       /* reserva a linha: sem isso a caixa pula quando
-                              aparece "o Fofão está pensando..." */
+                              aparece "o Atom está pensando..." */
 }
 
 .chat-status.erro { color: var(--alerta); }

@@ -388,8 +388,8 @@ class ComunicacaoService:
                 await transporte.enviar(
                     Mensagem.nack(mensagem, self._nome_local, "checksum_invalido").to_bytes()
                 )
-            except ErroTransporte:
-                pass
+            except ErroTransporte as erro:
+                logger.warning("NACK nao foi enviado para '%s' (%s)", nome_peer, erro)
             return
 
         for ouvinte in self._ouvintes_de_vida:

@@ -167,3 +167,58 @@ async def test_wake_word_tardio_nao_e_consumido_como_escolha():
     assert resposta == "resposta da IA"
     assert "nao tenho aula" not in resposta
     assert professor.dadas == []
+
+
+# ---------------------------------------------------------------------------
+# D10 (2026-11-21): "chega de aula por hoje" virava PEDIDO de aula ("dessa eu
+# ainda nao tenho aula" + a lista de materias), com a aula seguindo no quadro.
+# ---------------------------------------------------------------------------
+
+
+class ProfessorEmAula(ProfessorFalso):
+    def __init__(self) -> None:
+        super().__init__()
+        self.dando_aula = True
+        self.paradas = 0
+
+    async def parar(self) -> None:
+        self.paradas += 1
+        self.dando_aula = False
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "frase", ["chega de aula por hoje", "pode encerrar a aula", "não quero mais aula", "acabar a aula"]
+)
+async def test_chega_de_aula_encerra_a_aula_em_andamento(frase):
+    ai = AiManagerFalso()
+    professor = ProfessorEmAula()
+    planner = MissionPlanner(ai_manager=ai, professor=professor)
+
+    resposta = await planner.processar(frase)
+
+    assert professor.paradas == 1
+    assert "encerrei a aula" in resposta
+    assert "Dessa eu ainda" not in resposta
+    assert ai.chamadas == []
+
+
+@pytest.mark.asyncio
+async def test_chega_de_aula_sem_aula_nao_vira_pedido_de_aula():
+    professor = ProfessorFalso()
+    planner = MissionPlanner(ai_manager=AiManagerFalso(), professor=professor)
+
+    resposta = await planner.processar("chega de aula por hoje")
+
+    assert "sem aula por hoje" in resposta
+    assert professor.dadas == []
+
+
+@pytest.mark.asyncio
+async def test_pergunta_sobre_o_fim_da_aula_nao_encerra():
+    professor = ProfessorEmAula()
+    planner = MissionPlanner(ai_manager=AiManagerFalso(), professor=professor)
+
+    await planner.processar("quando acaba a aula?")
+
+    assert professor.paradas == 0

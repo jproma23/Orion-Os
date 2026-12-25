@@ -172,3 +172,25 @@ def test_razao_de_compressao_separa_os_dois_casos():
     revisto depois com base em numero, nao em impressao."""
     assert razao_de_compressao("O que é " * 60) > 2.4
     assert razao_de_compressao("Jarvis, acende a luz da sala") < 2.4
+
+
+# D17 (2026-11-21): o dono gritou "para" varias vezes e o portao de repeticao
+# jogou fora ("Cadar para para para...") justo a ordem que mais precisa passar.
+
+
+@pytest.mark.asyncio
+async def test_para_repetido_vira_um_para_so():
+    t, _ = _montar([_Segmento("Cadar " + "para " * 30, no_speech_prob=0.02, avg_logprob=-0.3)])
+    assert await t.transcrever(MUDO) == "para"
+
+
+@pytest.mark.asyncio
+async def test_laco_que_nao_e_parar_continua_descartado():
+    t, _ = _montar([_Segmento("vai falar, " * 30, no_speech_prob=0.02, avg_logprob=-0.3)])
+    assert await t.transcrever(MUDO) == ""
+
+
+@pytest.mark.asyncio
+async def test_frase_com_um_para_so_nao_vira_ordem():
+    t, _ = _montar([_Segmento("eu vou para a escola amanha", avg_logprob=-0.3)])
+    assert await t.transcrever(MUDO) == "eu vou para a escola amanha"

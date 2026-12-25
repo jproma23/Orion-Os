@@ -508,3 +508,21 @@ async def test_retrato_sabe_o_que_o_robo_esta_fazendo():
     assert retrato.quem_falou == "Joao Paulo"
     bus.parar()
     await tarefa
+
+
+@pytest.mark.asyncio
+async def test_recusa_do_movimento_chega_ao_retrato():
+    # DECISAO DO DONO (13/12/2026): o retrato que vai para a IA leva a ultima recusa.
+    # ANTES DA CORRECAO: o retrato nao tinha esse campo e o evento nao era lido.
+    from orion.kernel.event_bus import Evento
+
+    estado_do_mundo = EstadoDoMundo(EventBus())
+    await estado_do_mundo._ao_recusar_movimento(
+        Evento("navigation.movimento_recusado",
+               {"motivo": "obstaculo_frontal", "distancia_frente_cm": 22.0})
+    )
+
+    recusa = estado_do_mundo.retrato().ultima_recusa
+    assert recusa is not None
+    assert recusa["motivo"] == "obstaculo_frontal"
+    assert recusa["distancia_frente_cm"] == 22.0

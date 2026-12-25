@@ -5,6 +5,7 @@ test_service.py) com um auto-respondedor de ACK em background, simulando
 o firmware sem precisar do Arduino real nem de hardware fisico montado.
 """
 import asyncio
+import time
 
 import pytest
 import pytest_asyncio
@@ -53,6 +54,7 @@ class Cenario:
             "navigation.obstacle_recorrente",
             "navigation.target_lost",
             "navigation.risco_assumido",
+            "navigation.chegou_perto",
         ):
             self.bus.subscribe(topico, self._gravar_evento)
         self._tarefas: list[asyncio.Task] = []
@@ -742,6 +744,34 @@ async def test_estado_do_mega_vem_tambem_da_telemetria(cenario):
     assert cenario.nav._estado_hardware == "OBSTACLE_DETECTED"
 
 
+@pytest.mark.asyncio
+async def test_roda_travada_faz_o_trecho_do_explore_sair_como_falha(cenario):
+    """REGRESSAO D14 (2026-11-21): com o encoder esquerdo mudo, o firmware
+    cortava o MOVE_DISTANCE em 1,5 s e avisava `roda_travada` na telemetria -
+    e o Pi publicava o trecho como concluido, virando "mover - funcionou" com
+    o robo parado."""
+    tarefa = asyncio.create_task(cenario.nav._avancar_explore(30.0))
+    await asyncio.sleep(0.1)
+    await _telemetria(cenario, estado="IDLE", roda_travada=True)
+    assert await tarefa is True
+    await cenario.bus.aguardar_fila_vazia()
+
+    concluidos = [e.dados for e in cenario.eventos if e.topico == "navigation.segment_completed"]
+    assert concluidos[-1]["resultado"] == "falhou"
+    assert "roda travada" in concluidos[-1]["motivo"]
+
+
+@pytest.mark.asyncio
+async def test_aviso_velho_de_roda_travada_nao_contamina_o_proximo_trecho(cenario):
+    """O firmware zera o aviso no movimento novo; o Pi tambem, ao mandar."""
+    await _telemetria(cenario, estado="IDLE", roda_travada=True)
+    assert await cenario.nav._avancar_explore(30.0) is True
+    await cenario.bus.aguardar_fila_vazia()
+
+    concluidos = [e.dados for e in cenario.eventos if e.topico == "navigation.segment_completed"]
+    assert concluidos[-1]["resultado"] == "funcionou"
+
+
 # ---------------------------------------------------------------------------
 # DUVIDA VIRA ESTUDO DE RISCO, NUNCA TRAVA (2026-07-30)
 #
@@ -1174,3 +1204,236 @@ async def test_follow_anda_em_sala_aberta_sem_eco_na_frente(cenario):
     await cenario.bus.aguardar_fila_vazia()
     await asyncio.sleep(0.5)
     assert any(v > 0 for v, _ in _cmd_vel(cenario))
+
+
+# ---------- CHEGAR PERTO (2026-11-17): o FOLLOW com fim a ~1 m ----------
+
+
+from motion_core.navigation import navigation_core as nc_  # noqa: E402
+
+
+@pytest.fixture
+def _chegar_rapido(monkeypatch):
+    from motion_core.navigation import navigation_core as nc
+
+    monkeypatch.setattr(nc, "CHEGAR_ACHAR_S", 0.3)
+    monkeypatch.setattr(nc, "CHEGAR_FICAR_S", 0.3)
+    monkeypatch.setattr(nc, "CHEGAR_PERDER_S", 0.3)
+
+
+async def _lidar_a(cenario, distancia_cm):
+    await cenario.bus.publish("lidar.scan", {"raios_cm": [distancia_cm] * 360})
+
+
+async def _ver_pessoa(cenario, vezes=2):
+    for _ in range(vezes):
+        await cenario.bus.publish(
+            "vision.person_detected", {"classe": "person", "caixa": (280, 100, 360, 400)}
+        )
+    await cenario.bus.aguardar_fila_vazia()
+
+
+def _chegadas(cenario):
+    return [e.dados for e in cenario.eventos if e.topico == "navigation.chegou_perto"]
+
+
+@pytest.mark.asyncio
+async def test_chegar_perto_anda_ate_a_pessoa_e_para_a_um_metro(cenario, _chegar_rapido):
+    """Dono, 17/11: "buscar estar proximo das pessoas e conversar"."""
+    await _lidar_a(cenario, 250.0)
+    await cenario.nav.iniciar_chegar_perto(origem="ia")
+    for _ in range(4):  # a camera continua vendo enquanto ele anda
+        await _ver_pessoa(cenario)
+        await asyncio.sleep(0.12)
+    assert any(v > 0 for v, _ in _cmd_vel(cenario)), "longe: tem que andar"
+
+    await _lidar_a(cenario, 105.0)  # chegou (ate 115 cm conta)
+    for _ in range(6):
+        await _ver_pessoa(cenario, vezes=1)
+        await asyncio.sleep(0.12)
+    await cenario.bus.aguardar_fila_vazia()
+
+    assert cenario.nav.modo is ModoNavegacao.HOLD
+    chegada = _chegadas(cenario)[-1]
+    assert chegada["resultado"] == "chegou" and chegada["origem"] == "ia"
+    assert chegada["distancia_cm"] == 105
+    assert "STOP" in cenario.comandos_enviados()
+    # o "me siga" volta a sua distancia (80 cm, e nao a de conversa)
+    assert cenario.nav._follow_distancia_cm == nc_.FOLLOW_DISTANCIA_CM
+
+
+@pytest.mark.asyncio
+async def test_chegar_perto_sem_ninguem_desiste_calado(cenario, _chegar_rapido):
+    """Sem a pessoa, ele desiste sozinho - sem perguntar a IA para onde procurar."""
+    await _lidar_a(cenario, 250.0)
+    await cenario.nav.iniciar_chegar_perto(origem="ia")
+    await asyncio.sleep(0.8)
+    await cenario.bus.aguardar_fila_vazia()
+    assert cenario.nav.modo is ModoNavegacao.HOLD
+    assert _chegadas(cenario)[-1]["resultado"] == "desistiu"
+    assert "nao achei" in _chegadas(cenario)[-1]["motivo"]
+    assert not any(e.topico == "navigation.target_lost" for e in cenario.eventos)
+
+
+@pytest.mark.asyncio
+async def test_chegar_perto_perdendo_a_pessoa_desiste(cenario, _chegar_rapido):
+    await _lidar_a(cenario, 250.0)
+    await cenario.nav.iniciar_chegar_perto(origem="ia")
+    await _ver_pessoa(cenario)
+    await asyncio.sleep(1.0)  # a camera nao ve mais ninguem
+    await cenario.bus.aguardar_fila_vazia()
+    assert _chegadas(cenario)[-1]["resultado"] == "desistiu"
+
+
+@pytest.mark.asyncio
+async def test_chegou_ha_pouco_nao_vai_de_novo_mas_o_gesto_vai(cenario, _chegar_rapido):
+    """A IA pede a cada ciclo enquanto ninguem conversa: sem o intervalo ele
+    iria ate a pessoa de novo a cada decisao. Quem acenou "vem", vai."""
+    cenario.nav._chegar_espera_ate = time.monotonic() + 300
+    await cenario.nav.iniciar_chegar_perto(origem="ia")
+    await cenario.bus.aguardar_fila_vazia()
+    assert _chegadas(cenario)[-1]["resultado"] == "recente"
+    assert cenario.nav.modo is ModoNavegacao.HOLD
+
+    await cenario.nav.iniciar_chegar_perto(origem="gesto")
+    assert cenario.nav.modo is ModoNavegacao.FOLLOW
+
+
+@pytest.mark.asyncio
+async def test_chegar_perto_interrompido_avisa_e_devolve_a_distancia(cenario, _chegar_rapido):
+    await _lidar_a(cenario, 250.0)
+    await cenario.nav.iniciar_chegar_perto(origem="gesto")
+    await cenario.nav.executar_manual("STOP")
+    await cenario.bus.aguardar_fila_vazia()
+    assert _chegadas(cenario)[-1]["resultado"] == "interrompido"
+    assert cenario.nav._chegar is None
+    assert cenario.nav._follow_distancia_cm == nc_.FOLLOW_DISTANCIA_CM
+
+
+@pytest.mark.asyncio
+async def test_me_siga_depois_de_chegar_perto_usa_a_sua_distancia(cenario, _chegar_rapido):
+    await cenario.nav.iniciar_chegar_perto(origem="ia")
+    await cenario.nav.iniciar_follow()
+    assert cenario.nav._chegar is None
+    assert cenario.nav._follow_distancia_cm == nc_.FOLLOW_DISTANCIA_CM
+
+
+@pytest.mark.asyncio
+async def test_chegar_perto_pelo_comando_de_navegacao(cenario, _chegar_rapido):
+    await cenario.bus.publish("navigation.comando", {"acao": "CHEGAR_PERTO", "origem": "ia"})
+    await cenario.bus.aguardar_fila_vazia()
+    await asyncio.sleep(0.05)
+    assert cenario.nav.modo is ModoNavegacao.FOLLOW
+    assert cenario.nav._chegar is not None
+
+
+@pytest.mark.asyncio
+async def test_depois_de_desistir_ou_de_um_para_ele_tambem_espera(cenario, _chegar_rapido):
+    """Revisao 17/11 (C2): so o "chegou" segurava a volta. Depois de um "para"
+    a IA o mandava de novo no ciclo seguinte (o Kamal no tapete)."""
+    await _lidar_a(cenario, 250.0)
+    await cenario.nav.iniciar_chegar_perto(origem="ia")
+    await asyncio.sleep(0.8)  # ninguem a vista: desiste
+    await cenario.bus.aguardar_fila_vazia()
+    assert _chegadas(cenario)[-1]["resultado"] == "desistiu"
+    await cenario.nav.iniciar_chegar_perto(origem="ia")
+    await cenario.bus.aguardar_fila_vazia()
+    assert _chegadas(cenario)[-1]["resultado"] == "recente"
+
+    cenario.nav._chegar_espera_ate = float("-inf")
+    await cenario.nav.iniciar_chegar_perto(origem="ia")
+    await cenario.nav.executar_manual("STOP")  # gente mandou parar
+    await cenario.bus.aguardar_fila_vazia()
+    assert cenario.nav._chegar_espera_ate - time.monotonic() > nc_.CHEGAR_INTERVALO_S
+
+
+@pytest.mark.asyncio
+async def test_ia_nao_atropela_um_me_siga(cenario, _chegar_rapido):
+    """Revisao 17/11 (C3): o "chegar perto" da IA virava o "me siga" do dono
+    num chegar-e-parar a 1 m."""
+    await cenario.nav.iniciar_follow()
+    await cenario.nav.iniciar_chegar_perto(origem="ia")
+    await cenario.bus.aguardar_fila_vazia()
+    assert _chegadas(cenario)[-1]["resultado"] == "ocupado"
+    assert cenario.nav._chegar is None  # continua no "me siga"
+    assert cenario.nav.modo is ModoNavegacao.FOLLOW
+
+
+@pytest.mark.asyncio
+async def test_me_siga_no_meio_de_um_vem_avisa_quem_esperava(cenario, _chegar_rapido):
+    """Revisao 17/11 (C3): sem o aviso, o gesto esperava 45 s e mandava HOLD,
+    matando o "me siga" que tinha acabado de comecar."""
+    await cenario.nav.iniciar_chegar_perto(origem="gesto")
+    await cenario.nav.iniciar_follow()
+    await cenario.bus.aguardar_fila_vazia()
+    assert _chegadas(cenario)[-1] == {
+        "resultado": "substituido", "motivo": "outro pedido de seguir", "origem": "gesto",
+    }
+
+
+@pytest.mark.asyncio
+async def test_procurando_a_pessoa_ele_nao_gira_sozinho(cenario, _chegar_rapido):
+    """Revisao 17/11 (C4): sem a pessoa, o "chegar perto" nao pergunta a IA nem
+    gira procurando - espera parado e desiste."""
+    await _lidar_a(cenario, 250.0)
+    await cenario.nav.iniciar_chegar_perto(origem="ia")
+    await asyncio.sleep(0.8)
+    await cenario.bus.aguardar_fila_vazia()
+    assert all(w == 0 for _, w in _cmd_vel(cenario))
+
+
+# --- SIGA-ME: A CABECA FICA NA PESSOA (2026-11-22 19:38) -------------------
+# Log do Pi: "cabeca: 'navegacao' assume (antes: 'visao')" no "me siga" - a
+# visao estava com a cabeca na pessoa, o follow mandou pan 0 (centro), ela
+# saiu do quadro e ele procurou 20 s ate desistir. Levantar a cabeca (tronco,
+# 08/11) continua; virar para o centro, nao.
+
+@pytest.mark.asyncio
+async def test_follow_levanta_a_cabeca_sem_tirar_o_pan_da_pessoa(cenario):
+    pedidos = []
+
+    async def gravar(evento):
+        pedidos.append(dict(evento.dados))
+
+    cenario.bus.subscribe("motion.pan_tilt", gravar)
+    await cenario.bus.publish("motion.cabeca_posicao", {"pan": 30.0, "tilt": 0.0})
+    await cenario.bus.aguardar_fila_vazia()
+    await cenario.nav.iniciar_follow()
+    await cenario.bus.aguardar_fila_vazia()
+    da_navegacao = [p for p in pedidos if p.get("origem") == "navegacao"]
+    assert da_navegacao, "o follow tem que levantar a cabeca"
+    assert da_navegacao[-1]["pan"] == pytest.approx(30.0)
+    assert da_navegacao[-1]["tilt"] == pytest.approx(nc_.FOLLOW_TILT_GRAUS)
+
+
+@pytest.mark.asyncio
+async def test_follow_desistido_nao_vira_funcionou(cenario):
+    """Desistir do "me siga" e FALHA, mesmo que a pessoa tenha sido vista uma vez.
+
+    Caso real (2026-12-12): o Pi registrou "perdi a pessoa ha 10 s - parando"
+    as 21:29:40 e o Notebook gravou "experiencia gravada: seguir_pessoa -
+    funcionou" as 21:29:41. O resumo marcava `funcionou` porque a pessoa
+    tinha sido achada antes e as perdas nao passaram das decisoes boas. Mas
+    o evento de perda e o fim do pedido: o desfecho dele e falha. A regra de
+    `funcionou` continua valendo para a escolha da IA (ver o teste acima).
+    """
+    await cenario.nav.iniciar_follow()
+    r = cenario.nav._resumo_follow
+    r["achou_em"] = 2.0
+    r["perdas"] = 1
+    r["decisoes"] = [("procurar_esquerda", "foi para a esquerda", True)]
+    await cenario.nav._perdi_o_alvo_follow()
+    await cenario.bus.aguardar_fila_vazia()
+    evento = next(e for e in cenario.eventos if e.topico == "navigation.target_lost")
+    assert evento.dados["funcionou"] is False
+
+
+@pytest.mark.asyncio
+async def test_follow_falha_ao_mandar_o_giro_deixa_rastro_no_log(cenario, caplog):
+    # ANTES DA CORRECAO: o `except ErroComunicacao: pass` do follow engolia a
+    # falha do comando de giro. O robo seguia com o ultimo comando e ninguem
+    # ficava sabendo, nem no log.
+    caplog.set_level(30)
+    await cenario.parar_auto_ack()  # link com o Arduino caido
+    await _follow_com_pessoa(cenario, (280, 100, 360, 400), distancia_cm=60.0)
+    assert any("nao chegou" in r.getMessage().lower() for r in caplog.records)
