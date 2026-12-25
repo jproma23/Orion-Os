@@ -2,7 +2,7 @@
 
 **Data:** 25/12/2026. **Branch:** `fix/auditoria-atom` (local, ainda não enviado ao GitHub).
 **Base:** junção do código do robô (corpo `4d350fa` + voz `1fa7d86`) com o `master` do GitHub (`c1703a8`).
-**Estado:** N2 corrigido no branch. O resto está pendente. Nada foi levado ao robô.
+**Estado:** N2 e TCP 5757 corrigidos no branch. O resto está pendente. Nada foi levado ao robô.
 **Arquivo e linha** abaixo são deste branch.
 
 ## 1. Resumo
@@ -199,4 +199,5 @@ O teste da roda esquerda depois do conserto do fio está pendente: precisa do do
 | Item | Estado | Prova |
 |---|---|---|
 | N2 | Corrigido no branch; robô PENDENTE | 2 testes falharam no código velho e passam agora. Suíte no WSL: 2357 passaram, 0 falharam |
+| TCP 5757 | Corrigido no branch (EDR-0041); robô PENDENTE | No código velho um estranho era aceito como Notebook; agora é recusado e o link verdadeiro continua. 7 testes novos. Suíte no WSL: 2364 passaram, 0 falharam. **Só protege depois de criar `ORION_SEGREDO_LINK` nas duas máquinas** |
 | Demais | Pendente | |

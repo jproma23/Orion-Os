@@ -22,6 +22,13 @@ from orion.communication.framing import (
     codificar_serial,
     codificar_tcp,
 )
+from orion.communication.identificacao import (
+    VARIAVEL_SEGREDO,
+    ErroIdentificacao,
+    identificar_como_cliente,
+    identificar_como_servidor,
+    segredo_do_ambiente,
+)
 
 logger = logging.getLogger("orion.communication.transport")
 
@@ -75,9 +82,20 @@ class Transporte(Protocol):
 
 
 class TcpTransport:
-    """Cliente TCP: usado pelo Notebook para falar com o Raspberry (Cap 14 s.2)."""
+    """Cliente TCP: usado pelo Notebook para falar com o Raspberry (Cap 14 s.2).
 
-    def __init__(self, host: str, port: int, timeout_drain_s: float = TIMEOUT_DRAIN_S) -> None:
+    `segredo` None = o da variavel de ambiente (EDR-0041); vazio = sem
+    identificacao.
+    """
+
+    def __init__(
+        self,
+        host: str,
+        port: int,
+        timeout_drain_s: float = TIMEOUT_DRAIN_S,
+        segredo: str | None = None,
+    ) -> None:
+        self._segredo = segredo_do_ambiente() if segredo is None else segredo
         self._host = host
         self._port = port
         self._timeout_drain_s = timeout_drain_s
@@ -96,6 +114,21 @@ class TcpTransport:
             raise ErroTransporte(
                 f"Falha ao conectar em {self._host}:{self._port}: {erro}"
             ) from erro
+        if not self._segredo:
+            return
+        identificado = False
+        try:
+            await identificar_como_cliente(self._reader, self._writer, self._segredo)
+            identificado = True
+        except ErroIdentificacao as erro:
+            raise ErroTransporte(
+                f"Falha na identificacao com {self._host}:{self._port}: {erro}"
+            ) from erro
+        finally:
+            # Tambem no cancelamento (o boot corta com wait_for): conexao sem
+            # identificacao nunca fica aberta nem conta como conectada.
+            if not identificado:
+                self._writer.close()
 
     async def enviar(self, payload: bytes) -> None:
         if not self.conectado:
@@ -175,13 +208,37 @@ async def iniciar_servidor_tcp(
     host: str,
     port: int,
     ao_conectar: Callable[[ConexaoTcp], Awaitable[None]],
+    segredo: str | None = None,
 ) -> asyncio.AbstractServer:
     """Sobe um servidor TCP; para cada conexao aceita, chama `ao_conectar` com
-    a ConexaoTcp correspondente (tipicamente cria uma task para trata-la)."""
+    a ConexaoTcp correspondente (tipicamente cria uma task para trata-la).
+
+    Com segredo (None = o da variavel de ambiente), `ao_conectar` so ve quem
+    se identificou (EDR-0041): antes, qualquer aparelho da rede que abrisse a
+    porta tomava o lugar do Notebook.
+    """
+    if segredo is None:
+        segredo = segredo_do_ambiente()
+    if not segredo:
+        logger.warning(
+            "porta %d SEM identificacao: qualquer aparelho da rede pode assumir o link "
+            "(defina %s nas duas maquinas)",
+            port,
+            VARIAVEL_SEGREDO,
+        )
 
     async def _lidar_com_cliente(
         reader: asyncio.StreamReader, writer: asyncio.StreamWriter
     ) -> None:
+        if segredo:
+            try:
+                await identificar_como_servidor(reader, writer, segredo)
+            except ErroIdentificacao as erro:
+                logger.warning(
+                    "conexao de %s recusada: %s", writer.get_extra_info("peername"), erro
+                )
+                writer.close()
+                return
         await ao_conectar(ConexaoTcp(reader, writer))
 
     return await asyncio.start_server(_lidar_com_cliente, host, port)
