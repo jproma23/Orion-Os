@@ -93,7 +93,7 @@ SEPARADOR_ARGUMENTO = "|"
 #: e a acao nao faria nada, sem erro nenhum - a falha silenciosa de sempre.
 ENTREGAS = frozenset(
     {"hardware", "cabeca", "recado", "conhecimento", "internet", "navegacao", "midia",
-     "expressao", "sistema", "lugar", "karaoke"}
+     "expressao", "sistema", "lugar", "karaoke", "voz"}
 )
 
 #: O que se diz -> a cara que o rosto desenha (rosto_estado.EXPRESSOES_PEDIDAS).

@@ -16,6 +16,10 @@ EXCECOES = {
     "vision.person_detected", "vision.object_detected", "vision.obstaculo_chao",
     # Nome montado dinamicamente no comm (motion.* do firmware).
     "motion.status", "motion.obstacle_front",
+    # Nome vem de tabela (mission/sistema.py) e quem escuta assina num laco
+    # (autocura/servico.py): a busca por texto nao enxerga nenhum dos dois.
+    "sistema.inventario_pedido", "sistema.capacidades_pedido",
+    "sistema.consertar_pedido", "sistema.melhorar_pedido",
 }
 
 

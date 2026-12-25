@@ -103,7 +103,7 @@ def test_ninguem_mais_manda_set_pan_tilt_direto_em_producao():
     """O furo era esse: a visao e a conversa mandavam ao corpo por fora."""
     import pathlib
 
-    for arquivo in ("src/orion/vision/modulo.py", "tools/conversar_jarvis.py"):
+    for arquivo in ("src/orion/vision/modulo.py", "src/orion/montagem.py"):
         texto = pathlib.Path(arquivo).read_text(encoding="utf-8")
         assert '"comando": "SET_PAN_TILT"' not in texto, arquivo
         assert "motion.cabeca_pedido" in texto, arquivo

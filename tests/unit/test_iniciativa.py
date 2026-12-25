@@ -333,7 +333,7 @@ def test_pedido_da_iniciativa_nao_entra_no_historico_da_conversa():
     """P1: o pedido interno entrava no historico como fala de alguem."""
     from pathlib import Path
 
-    fonte = (Path(__file__).resolve().parents[2] / "tools" / "conversar_jarvis.py").read_text(
+    fonte = (Path(__file__).resolve().parents[2] / "src" / "orion" / "montagem.py").read_text(
         encoding="utf-8"
     )
     trecho = fonte[fonte.index("async def _compor_iniciativa"):][:600]
