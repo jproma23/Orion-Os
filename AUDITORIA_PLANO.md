@@ -187,6 +187,7 @@ Objetivo do dono: andar liso, guiado pelo LiDAR e pela webcam.
 | R9 | Ouvidos caem e voltam | Médio | 3 quedas em 1 h (18:05, 18:23, 18:25), de 5 a 40 s | Não |
 | R10 | Log do corpo enche com o LiDAR | Baixo | 5530 linhas em 2 h; arquivo com 69 MB | Não |
 | R11 | Envio para ligação já morta | Baixo | 1619 falhas de heartbeat hoje, quando o Notebook saiu | Não |
+| R12 | "Vá em frente": gira e volta ao mesmo lugar, sem avisar | Alto | 19:05:39 e 19:06:24: 50 cm pedidos com obstáculo a 29 e 28 cm; virou, "recusado - obstaculo a 50 cm", desvirou. Lado aceito com 35 cm, mas o desvio pedia 58 | **Sim** |
 
 Sem problema: os dois serviços ativos, 0 reinícios, nenhum serviço com falha, Pi sem queda de energia (`0x0`) e a 49,6 °C.
 
@@ -201,4 +202,5 @@ O teste da roda esquerda depois do conserto do fio está pendente: precisa do do
 | N2 | Corrigido no branch; robô PENDENTE | 2 testes falharam no código velho e passam agora. Suíte no WSL: 2357 passaram, 0 falharam |
 | TCP 5757 | Corrigido no branch (EDR-0041); robô PENDENTE | No código velho um estranho era aceito como Notebook; agora é recusado e o link verdadeiro continua. 7 testes novos. Suíte no WSL: 2364 passaram, 0 falharam. **Só protege depois de criar `ORION_SEGREDO_LINK` nas duas máquinas** |
 | R2 | Corrigido no branch, com o "pode" do dono de 25/12; placa NÃO gravada; robô PENDENTE | `filtro_bussola.h`: a bússola só entra na reta depois de 12 s parada dentro de 6°. Com as 25 leituras reais de 25/12 ela fica fora o tempo todo. 2 testes falharam antes e passam agora. Compila com `espressif32@6.5.0` (RAM 15,6%, flash 68,3%). Suíte no WSL: 2366 passaram, 0 falharam. O motivo da oscilação (R1) segue aberto |
+| R12 | Corrigido no branch; robô PENDENTE | O trecho lateral cabe no espaço medido depois do giro, ele tenta seguir em frente uma vez e, se não der, a voz diz a distância. 6 testes falharam no código velho e passam agora. Suíte no WSL: 2372 passaram, 0 falharam |
 | Demais | Pendente | |

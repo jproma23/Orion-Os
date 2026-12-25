@@ -76,6 +76,8 @@ ANGULOS_FRONTAIS = (60, 90, 120)
 #: Desvio do obstaculo (decisao do dono, 13/12/2026): so para um lado com 35 cm livres,
 #: e o deslocamento lateral e de 35 cm.
 DESVIO_LATERAL_LIVRE_CM = 35.0
+#: Trecho lateral menor que isto nao tira o robo da frente de nada.
+DESVIO_LATERAL_MINIMO_CM = 10.0
 DESVIO_LATERAL_MM = 350.0
 #: A varredura vem do LiDAR (ver `_leituras_do_lidar`): cada angulo do radar
 #: antigo e o menor raio nesta janela, e so vale com varredura desta idade.
@@ -1248,11 +1250,21 @@ class NavigationCore:
             elif acao == "SEGMENTO":
                 # DECISAO DO DONO (13/12/2026): andar pedido pela IA passa pela trava
                 # de 25 cm (a distancia FINAL), no mesmo caminho do explorador.
-                await self._executar_segmento(
+                distancia_cm = float(dados["distancia_cm"])
+                andou = await self._executar_segmento(
                     float(dados.get("graus", 0.0)),
-                    float(dados["distancia_cm"]),
+                    distancia_cm,
                     dados.get("velocidade_percent"),
                 )
+                # O dono pediu e a voz ja disse "indo para frente": se nao
+                # foi, ele precisa saber por que (25/12/2026).
+                if not andou:
+                    await self._event_bus.publish(
+                        "navigation.segmento_nao_feito",
+                        {"motivo": "mapeando" if self._mapeando else "obstaculo_frontal",
+                         "distancia_frente_cm": self._distancia_frontal_atual_cm,
+                         "distancia_pedida_cm": distancia_cm},
+                    )
             elif acao == "SCAN_FRONT":
                 # Varredura avulsa (sem andar): a Ronda e o comando de voz
                 # "varredura" pedem isto. O motion.scan_complete resultante
@@ -1658,7 +1670,26 @@ class NavigationCore:
             await self._comm.send(DESTINO_HARDWARE, {"comando": "STOP"})
             return await self._fim_do_desvio(lado, mm, False, f"giro: {desfecho['motivo']}")
 
-        completou = await self.executar_goto(graus=0.0, distancia_cm=abs(mm) / 10.0)
+        # O TRECHO CABE NO ESPACO QUE EXISTE (25/12/2026, 19:05). O lado era
+        # aceito com 35 cm livres, mas 35 cm de trecho pedem 35 + a folga da
+        # frente: ele girava, era recusado e desgirava no mesmo lugar.
+        await asyncio.sleep(ESPERA_VARREDURA_APOS_GIRO_S)
+        trecho_cm = abs(mm) / 10.0
+        if not self.frente_desconhecida():
+            trecho_cm = min(
+                trecho_cm,
+                self._distancia_frontal_atual_cm - self._distancia_seguranca_frontal_cm,
+            )
+        completou = False
+        if trecho_cm >= DESVIO_LATERAL_MINIMO_CM:
+            # Recusa aqui dentro nao pode abrir OUTRO desvio no meio deste.
+            ja_desviando, self._desviando = self._desviando, True
+            try:
+                completou = await self.executar_goto(graus=0.0, distancia_cm=trecho_cm)
+            finally:
+                self._desviando = ja_desviando
+        else:
+            logger.info("desvio pela %s: sem espaco para o trecho lateral", lado.lower())
         await self.girar(90.0, volta)
         await self._aguardar_movimento_terminar()
         return await self._fim_do_desvio(lado, mm, completou, "" if completou else "trecho reto")
@@ -1746,7 +1777,13 @@ class NavigationCore:
             if lado is not None and not self._desviando:
                 self._desviando = True
                 try:
-                    await self.desviar(lado=lado, mm=DESVIO_LATERAL_MM)
+                    # Contornou: agora sim o "em frente" que foi pedido, uma
+                    # vez so (regra de ouro 4: desvia E SEGUE).
+                    if await self.desviar(lado=lado, mm=DESVIO_LATERAL_MM):
+                        await asyncio.sleep(ESPERA_VARREDURA_APOS_GIRO_S)
+                        return await self._executar_segmento(
+                            graus, distancia_cm, velocidade_percent
+                        )
                 finally:
                     self._desviando = False
             return False
