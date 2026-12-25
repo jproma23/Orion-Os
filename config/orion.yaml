@@ -1217,7 +1217,7 @@ behavior:                        # Behavior Core / maestro (EDR-0020)
   # de app do provedor, na variavel de ambiente ORION_EMAIL_SENHA do
   # Notebook. Preencher remetente e destinatario para ligar.
   alerta_email:
-    habilitado: true
+    habilitado: false
     remetente: ""
     destinatario: ""
     smtp_servidor: "smtp.gmail.com"
