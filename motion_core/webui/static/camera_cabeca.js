@@ -1,4 +1,4 @@
-// Sol — Câmera + joystick da cabeça, COMPARTILHADO (2026-08-03).
+// Atom — Câmera + joystick da cabeça, COMPARTILHADO (2026-08-03).
 //
 // Este arquivo nasceu de um recorte: o mesmo código vivia dentro de
 // dashboard.js e o dono pediu a câmera e o joystick da cabeça TAMBÉM na aba de
