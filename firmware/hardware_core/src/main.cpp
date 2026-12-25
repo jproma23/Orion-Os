@@ -20,6 +20,7 @@
 
 #include "bateria_manager.h"
 #include "bussola_manager.h"
+#include "filtro_bussola.h"
 #include "command_executor.h"
 #include "dht_manager.h"
 #include "estado.h"
@@ -45,6 +46,7 @@ orion::DhtManager dht;
 orion::BateriaManager bateria;
 orion::SafetyManager safety;
 orion::BussolaManager bussola;
+orion::FiltroBussola filtroBussola;
 orion::CommandExecutor comandos(motores, estados, safety);
 orion::TelemetryManager telemetria(motores, dht, estados,
                                   bateria, bussola, safety);
@@ -694,7 +696,11 @@ void loop() {
   }
 
   // A bussola de agora vai para a malha que mantem a reta (motor_manager.h).
-  motores.informarRumo(bussola.rumoValido(), bussola.rumoGraus());
+  // So entra depois de provar que esta estavel (filtro_bussola.h); ate la a
+  // reta e so dos encoders.
+  filtroBussola.observar(bussola.rumoValido(), bussola.rumoGraus(), !motores.emMovimento(),
+                         millis());
+  motores.informarRumo(filtroBussola.confiavel(), bussola.rumoGraus());
   motores.atualizar();
   dht.atualizarSeParado(!motores.emMovimento());
   // bateria.atualizar();  // ver nota em setup() - pino virou encoder

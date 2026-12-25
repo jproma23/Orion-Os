@@ -2,7 +2,7 @@
 
 **Data:** 25/12/2026. **Branch:** `fix/auditoria-atom` (local, ainda não enviado ao GitHub).
 **Base:** junção do código do robô (corpo `4d350fa` + voz `1fa7d86`) com o `master` do GitHub (`c1703a8`).
-**Estado:** N2 e TCP 5757 corrigidos no branch. O resto está pendente. Nada foi levado ao robô.
+**Estado:** N2, TCP 5757 e R2 corrigidos no branch. O resto está pendente. Nada foi levado ao robô.
 **Arquivo e linha** abaixo são deste branch.
 
 ## 1. Resumo
@@ -191,7 +191,7 @@ Objetivo do dono: andar liso, guiado pelo LiDAR e pela webcam.
 Sem problema: os dois serviços ativos, 0 reinícios, nenhum serviço com falha, Pi sem queda de energia (`0x0`) e a 49,6 °C.
 
 O `master` já traz proposta para R3 e R4 (EDR-0039) e ela está neste branch. **No robô: NÃO VERIFICADO.**
-O firmware também mudou no branch (STOP e calibração); a correção de R2 ainda não existe.
+O firmware também mudou no branch (STOP e calibração); a correção de R2 está no branch, sem gravar na placa.
 O teste da roda esquerda depois do conserto do fio está pendente: precisa do dono olhando.
 
 ## 12. Andamento
@@ -200,4 +200,5 @@ O teste da roda esquerda depois do conserto do fio está pendente: precisa do do
 |---|---|---|
 | N2 | Corrigido no branch; robô PENDENTE | 2 testes falharam no código velho e passam agora. Suíte no WSL: 2357 passaram, 0 falharam |
 | TCP 5757 | Corrigido no branch (EDR-0041); robô PENDENTE | No código velho um estranho era aceito como Notebook; agora é recusado e o link verdadeiro continua. 7 testes novos. Suíte no WSL: 2364 passaram, 0 falharam. **Só protege depois de criar `ORION_SEGREDO_LINK` nas duas máquinas** |
+| R2 | Corrigido no branch, com o "pode" do dono de 25/12; placa NÃO gravada; robô PENDENTE | `filtro_bussola.h`: a bússola só entra na reta depois de 12 s parada dentro de 6°. Com as 25 leituras reais de 25/12 ela fica fora o tempo todo. 2 testes falharam antes e passam agora. Compila com `espressif32@6.5.0` (RAM 15,6%, flash 68,3%). Suíte no WSL: 2366 passaram, 0 falharam. O motivo da oscilação (R1) segue aberto |
 | Demais | Pendente | |
