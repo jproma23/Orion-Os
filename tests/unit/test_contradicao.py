@@ -124,7 +124,7 @@ async def test_resposta_que_manda_o_movimento_nao_e_conferida():
     planner.registrar_ultimo_movimento(lambda: GIRO_CURTO)
     resposta = await planner.processar("vira para a esquerda")
     assert enviados == ["TURN_LEFT"]
-    assert resposta == "Pronto, virei!"  # a fala do modelo, sem "correcao" falsa
+    assert resposta == "Vou virar à esquerda."  # a intencao do catalogo: nada de "virei" antes do corpo
 
 
 class _IaEmFrases(AiManagerFalso):

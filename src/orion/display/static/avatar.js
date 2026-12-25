@@ -692,18 +692,27 @@ document.body.appendChild(karaokeEl);
 function mostrarKaraoke(d) {
   if (!d || d.estado === 'parado' || d.estado === 'sem_musica') {
     karaokeEl.classList.remove('show');
+    document.body.classList.remove('karaoke');
     return;
   }
+  // Pedido do dono 2026-12-19: no karaoke o avatar sai e a letra
+  // ocupa a tela inteira, passando linha a linha.
+  document.body.classList.add('karaoke');
   karaokeEl.classList.add('show');
   karaokeEl.querySelector('.k-titulo').textContent = '🎤 ' + (d.titulo || '');
   karaokeEl.querySelector('.k-linha').textContent = d.estado === 'lista'
-    ? (d.musicas || []).map((m, i) => (i + 1) + '. ' + m).join('\n')
+    ? (d.musicas || []).map((m, i) => (i + 1) + '. ' + m.replace(/-/g, ' ')).join('\n')
     : (d.linha || '');
   karaokeEl.querySelector('.k-linha').style.fontSize = d.estado === 'lista' ? '3.2vh' : '';
   karaokeEl.querySelector('.k-linha').style.whiteSpace = d.estado === 'lista' ? 'pre-line' : '';
   karaokeEl.querySelector('.k-linha').style.textAlign = d.estado === 'lista' ? 'left' : '';
+  karaokeEl.querySelector('.k-linha').style.columnCount = d.estado === 'lista' ? '2' : '';
+  karaokeEl.querySelector('.k-linha').style.columnGap = d.estado === 'lista' ? '6vw' : '';
   karaokeEl.querySelector('.k-proxima').textContent = d.proxima || '';
   karaokeEl.querySelector('.k-progresso').style.width =
     Math.round((d.progresso || 0) * 100) + '%';
-  if (d.estado === 'fim') setTimeout(() => karaokeEl.classList.remove('show'), 6000);
+  if (d.estado === 'fim') setTimeout(() => {
+    karaokeEl.classList.remove('show');
+    document.body.classList.remove('karaoke');
+  }, 6000);
 }

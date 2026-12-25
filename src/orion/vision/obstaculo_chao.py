@@ -39,9 +39,11 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 import cv2
@@ -165,18 +167,24 @@ def lado_do_obstaculo(pan_graus: float, x: float) -> tuple[str, float]:
 
 
 #: Pergunta a IA. Curta: a resposta e lida por codigo (1a palavra).
-PROMPT_CHAO = (
-    "Voce e a visao de um robo de rodas pequeno (39 cm de largura, rodas de "
-    "6 cm). O sensor de distancia dele fica a 45 cm do chao e NAO ve nada "
-    "baixo. A foto e da camera olhando o CHAO a frente enquanto ele anda. Um "
-    "detector achou algo diferente do piso chegando perto, {onde}.\n"
-    "Responda em UMA linha: PARAR ou SEGUIR, depois ' - ' e o que e, em ate "
-    "12 palavras.\n"
-    "PARAR: o que a roda nao passa por cima, ou que pode se enroscar, quebrar "
-    "ou machucar (fio, brinquedo, sapato, pano, tapete enrolado, pe de movel, "
-    "degrau, animal, pessoa).\n"
-    "SEGUIR: so se for piso, sombra, reflexo, rejunte, mancha ou tapete plano."
-)
+#: O contrato que a IA le quando o chao aparece sujo (v2, aprovado pelo dono em
+#: 12/12). Fica em docs/: o dono edita o texto sem mexer no codigo.
+CAMINHO_PROCEDIMENTO = Path(__file__).resolve().parents[3] / "docs" / "procedimento_obstaculo_chao.md"
+
+#: Limites do plano (contrato v2). O que passar disso e descartado.
+MAX_PASSOS_PLANO = 3
+LIMITE_GIRO_GRAUS = 90
+LIMITE_ANDAR_CM = 20
+
+
+def carregar_procedimento(caminho: Path | None = None) -> str | None:
+    """O texto do contrato, ou None se o arquivo nao existe (entao sem IA)."""
+    caminho = caminho or CAMINHO_PROCEDIMENTO
+    try:
+        return caminho.read_text(encoding="utf-8")
+    except OSError:
+        logger.error("obstaculo no chao: procedimento nao encontrado em %s - regra padrao", caminho)
+        return None
 
 #: Entre duas perguntas a IA. Obstaculo ainda a frente depois disto conta de
 #: novo - o robo pode ter seguido e ele continuar la.
@@ -271,50 +279,65 @@ class VigiaChao:
             self._ocupado = False
 
     async def _decidir(self, frame, achado: Achado) -> None:
+        # SEM PARADA (decisao do dono, 13/12/2026, 17:03): obstaculo so no chao, com o
+        # LiDAR livre, o robo desvia devagar e nao para. A IA calcula a saida.
         ok, jpeg = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 75])
         if not ok:
             return
         lado = "a esquerda" if achado.x < 0.4 else "a direita" if achado.x > 0.6 else "no meio"
         onde = f"{lado} da imagem, cabeca virada {self._pan:+.0f} graus"
         logger.info(
-            "obstaculo no chao %s (base %.2f, area %.1f%%) - perguntando a IA",
+            "obstaculo no chao %s (base %.2f, area %.1f%%) - pedindo o plano de saida a IA",
             onde, achado.base, achado.area * 100,
         )
-        try:
-            resposta = (await self._perguntar_ia(PROMPT_CHAO.format(onde=onde), jpeg.tobytes()))
-        except Exception:
-            logger.exception("obstaculo no chao: a IA nao respondeu")
-            resposta = ""
-        decisao, descricao = _ler_resposta(resposta)
+        plano = PLANO_VAZIO
+        procedimento = carregar_procedimento()
+        if procedimento is not None:
+            try:
+                resposta = await self._perguntar_ia(
+                    f"{procedimento}\n\nSituacao agora: obstaculo {onde}.", jpeg.tobytes()
+                )
+            except Exception:
+                logger.exception("obstaculo no chao: a IA nao respondeu - regra padrao")
+                resposta = ""
+            plano = _ler_plano(resposta)
+        if plano.tipo == "plano":
+            saida, lado_desvio = "plano", plano.lado
+        elif plano.tipo == "nenhum":
+            saida, lado_desvio = "nenhum", None
+        else:
+            # Sem plano valido (IA fora, cota, resposta fora do formato): regra
+            # padrao = desviar pelo lado oposto ao obstaculo na imagem.
+            saida = "regra_padrao"
+            lado_desvio = "DIREITA" if achado.x <= 0.6 else "ESQUERDA"
+        # Onde ele esta no referencial do ROBO (pan + imagem): so informa.
         lado_obstaculo, direcao_graus = lado_do_obstaculo(self._pan, achado.x)
         self.ultimo = {
-            "decisao": decisao,
-            "descricao": descricao,
+            "decisao": saida,
+            "descricao": plano.objeto,
+            "lado": lado_desvio,
+            "passos": [list(passo) for passo in plano.passos],
             "pan": self._pan,
             "base": round(achado.base, 2),
             "lado_obstaculo": lado_obstaculo,
             "direcao_graus": direcao_graus,
             "quando": time.strftime("%H:%M:%S"),
         }
-        logger.info(
-            "obstaculo no chao: IA decidiu %s - %s (lado %s, %+.0f graus)",
-            decisao, descricao, lado_obstaculo, direcao_graus,
-        )
-        if decisao == "parar":
-            # MANOBRA, NÃO HOLD (dono, 22/11: "ele tem que usar seus olhos e
-            # sensores para realizar manobras"; "tira tudo que for trava"). O
-            # HOLD matava tudo - o EXPLORE, a decisão da IA - e ele ficava
-            # parado diante de um pano no chão. Agora desvia pelo lado oposto
-            # ao do obstáculo na imagem (no meio: pela direita). O lado é o da
-            # IMAGEM: com a cabeça virada (pan) pode não ser o do robô - o pan
-            # vai no log para conferir no chão.
-            lado = "DIREITA" if achado.x <= 0.6 else "ESQUERDA"
-            logger.info(
-                "obstaculo no chao: desviando pela %s (obstaculo %s, pan %+.0f)",
-                lado.lower(), onde, self._pan,
-            )
+        logger.info("obstaculo no chao: saida=%s lado=%s - %s", saida, lado_desvio, plano.objeto)
+        if saida == "nenhum":
+            # Nao ha caminho seguro: fica parado, e o dono ve o aviso.
+            await self._comandar_navegacao({"acao": "HOLD", "origem": "visao_chao"})
+        elif saida == "plano":
+            # O plano da IA vai inteiro: o Pi confere os limites e executa (contrato v2).
+            await self._comandar_navegacao({
+                "acao": "PLANO_CHAO",
+                "passos": [list(passo) for passo in plano.passos],
+                "origem": "visao_chao",
+            })
+        else:
+            # Regra padrao: desvio lateral pelo lado oposto ao obstaculo.
             await self._comandar_navegacao(
-                {"acao": "DESVIAR", "lado": lado, "mm": DESVIO_CHAO_MM, "origem": "visao_chao"}
+                {"acao": "DESVIAR", "lado": lado_desvio, "mm": DESVIO_CHAO_MM, "origem": "visao_chao"}
             )
         if self._publicar is not None:
             try:
@@ -323,17 +346,65 @@ class VigiaChao:
                 logger.debug("obstaculo no chao: aviso ao Pi nao chegou", exc_info=True)
 
 
-def _ler_resposta(texto: str) -> tuple[str, str]:
-    """'PARAR - tapete enrolado' -> ('parar', 'tapete enrolado').
+@dataclass(frozen=True)
+class Plano:
+    """O que a IA calculou para sair do obstaculo (contrato v2)."""
 
-    O que nao comeca com PARAR/SEGUIR (IA fora, cota, resposta torta) vira
-    'sem_decisao': o robo nao para por conta propria - decisao do dono.
+    tipo: str            # "plano" | "nenhum" | "invalido"
+    lado: str | None     # para onde o primeiro giro vai: DIREITA ou ESQUERDA
+    passos: list         # ("GIRAR", graus, lado) | ("ANDAR", cm) | ("PARAR",)
+    objeto: str          # o que e o obstaculo, para o log e a tela
+
+
+PLANO_VAZIO = Plano("invalido", None, [], "")
+
+
+def _ler_plano(texto: str) -> Plano:
+    """Le a resposta da IA no formato do contrato. Fora das regras vira 'invalido'.
+
+    Formato: 'PLANO:' seguido de '1. GIRAR 45 DIREITA', '2. ANDAR 20', '3. PARAR';
+    ou 'PLANO: NENHUM'. A linha 'OBJETO:' diz o que e o obstaculo.
     """
-    limpo = (texto or "").strip().lstrip("*#- ").strip()
-    palavra = limpo.split(maxsplit=1)[0].strip(".:,-*").upper() if limpo else ""
-    resto = limpo.split("-", 1)[1].strip() if "-" in limpo else limpo[len(palavra):].strip()
-    if palavra == "PARAR":
-        return "parar", resto
-    if palavra == "SEGUIR":
-        return "seguir", resto
-    return "sem_decisao", limpo[:120]
+    objeto = ""
+    cabecalho = None
+    passos_txt: list[str] = []
+    for linha in (texto or "").splitlines():
+        linha = linha.strip()
+        if not linha:
+            continue
+        m_objeto = re.match(r"OBJETO\s*:\s*(.*)$", linha, re.IGNORECASE)
+        if m_objeto:
+            objeto = m_objeto.group(1).strip()
+            continue
+        m_cabecalho = re.match(r"PLANO\s*:\s*(.*)$", linha, re.IGNORECASE)
+        if m_cabecalho:
+            cabecalho = m_cabecalho.group(1).strip().upper()
+            continue
+        m_passo = re.match(r"\d+[.)]\s*(.+)$", linha)
+        if m_passo:
+            passos_txt.append(m_passo.group(1).strip().rstrip(".;,").upper())
+    if cabecalho == "NENHUM":
+        return Plano("nenhum", None, [], objeto)
+    if cabecalho is None or not passos_txt or len(passos_txt) > MAX_PASSOS_PLANO:
+        return Plano("invalido", None, [], objeto)
+    passos: list = []
+    lado = None
+    for i, txt in enumerate(passos_txt):
+        partes = txt.split()
+        acao = partes[0] if partes else ""
+        if (acao == "GIRAR" and len(partes) == 3 and partes[1].isdigit()
+                and partes[2] in ("ESQUERDA", "DIREITA")
+                and 1 <= int(partes[1]) <= LIMITE_GIRO_GRAUS):
+            passos.append(("GIRAR", int(partes[1]), partes[2]))
+            lado = lado or partes[2]
+        elif (acao == "ANDAR" and len(partes) == 2 and partes[1].isdigit()
+                and 1 <= int(partes[1]) <= LIMITE_ANDAR_CM):
+            passos.append(("ANDAR", int(partes[1])))
+        elif acao == "PARAR" and len(partes) == 1 and i == len(passos_txt) - 1:
+            passos.append(("PARAR",))
+        else:
+            return Plano("invalido", None, [], objeto)
+    if lado is None:
+        # plano sem giro nao diz para que lado sair
+        return Plano("invalido", None, [], objeto)
+    return Plano("plano", lado, passos, objeto)

@@ -93,7 +93,7 @@ SEPARADOR_ARGUMENTO = "|"
 #: e a acao nao faria nada, sem erro nenhum - a falha silenciosa de sempre.
 ENTREGAS = frozenset(
     {"hardware", "cabeca", "recado", "conhecimento", "internet", "navegacao", "midia",
-     "expressao", "sistema", "lugar"}
+     "expressao", "sistema", "lugar", "karaoke"}
 )
 
 #: O que se diz -> a cara que o rosto desenha (rosto_estado.EXPRESSOES_PEDIDAS).
@@ -220,18 +220,6 @@ _CATALOGO: tuple[AcaoFalada, ...] = (
         resposta="Voz gravada. Agora eu reconheco voce falando.",
     ),
     AcaoFalada(
-        nome="karaoke",
-        descricao=(
-            "abrir o karaoke na tela da frente e tocar uma musica para a "
-            "pessoa cantar junto, com a letra sincronizada. Escreva depois "
-            "do nome a musica pedida, se a pessoa disse; sem nome toca a primeira"
-        ),
-        entrega="karaoke",
-        precisa_argumento=False,
-        argumento_em_duas_partes=False,
-        resposta="Karaokê! A letra está na minha tela.",
-    ),
-    AcaoFalada(
         nome="me_siga",
         descricao=(
             "andar atrás da pessoa, seguindo ela pela casa e mantendo uns 80 cm; "
@@ -241,7 +229,7 @@ _CATALOGO: tuple[AcaoFalada, ...] = (
         entrega="navegacao",
         acao_navegacao="FOLLOW",
         precisa_ver=True,
-        resposta="Estou te seguindo. Quando quiser que eu pare, diga: Atom, para.",
+        resposta="Vou te seguir. Quando quiser que eu pare, diga: Atom, para.",
     ),
     # Pedido do dono (2026-11-14): "pedi para ele mapear a casa inteira e
     # disse q os sensores ainda nao consegui" - e nao havia acao para isso.
@@ -539,7 +527,7 @@ _CATALOGO: tuple[AcaoFalada, ...] = (
         parametros={"graus": 90.0, "velocidade_percent": 50.0},
         parametro_numerico="graus",
         maximo=360.0,
-        resposta="Virando à esquerda.",
+        resposta="Vou virar à esquerda.",
     ),
     AcaoFalada(
         nome="virar_direita",
@@ -552,7 +540,7 @@ _CATALOGO: tuple[AcaoFalada, ...] = (
         parametros={"graus": 90.0, "velocidade_percent": 50.0},
         parametro_numerico="graus",
         maximo=360.0,
-        resposta="Virando à direita.",
+        resposta="Vou virar à direita.",
     ),
     AcaoFalada(
         nome="calibrar_bussola",
@@ -628,6 +616,24 @@ _CATALOGO: tuple[AcaoFalada, ...] = (
         entrega="conhecimento",
         precisa_argumento=True,
         resposta="Guardei.",
+    ),
+    AcaoFalada(
+        nome="karaoke",
+        descricao=(
+            "abrir o karaoke na tela da frente e tocar uma musica para a "
+            "pessoa cantar junto, com a letra sincronizada. Escreva depois "
+            "do nome a musica pedida, se a pessoa disse; sem nome toca a primeira"
+        ),
+        entrega="karaoke",
+        precisa_argumento=False,
+        resposta="Karaokê! A letra está na minha tela.",
+    ),
+    AcaoFalada(
+        nome="karaoke_lista",
+        descricao="mostrar na tela a lista de musicas do karaoke, com os nomes",
+        entrega="karaoke",
+        precisa_argumento=False,
+        resposta="A lista de músicas está na minha tela.",
     ),
 )
 

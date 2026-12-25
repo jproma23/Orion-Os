@@ -748,7 +748,7 @@ voice:
   # conectada no HDMI do notebook ("HDA Intel PCH: Android TV", confirmada
   # falando em 2026-07-18). Indices sounddevice nao sao fixos - conferir
   # com `python -m sounddevice` se mudar as portas USB/HDMI.
-  saida_audio_indice: 0  # Pi: bcm2835 Headphones (hw:2,0) - antes era 4 (HDMI do notebook)
+  saida_audio_indice: "pulse"  # 2026-12-19: indice 0 virou mic da PC Camera (sem saida) e a voz falhava; pulse segue a saida padrao do sistema
   # indices de entrada (sounddevice) reconferidos em 2026-07-24: 2a webcam
   # (USB Composite Device) desconectada fisicamente hoje, sobrou PC Camera
   # (indice 3) e USB Audio Device (indice 4) - indices de audio mudam
@@ -1133,6 +1133,16 @@ security:
   child_safe_profile_on_detection: true
 
 behavior:                        # Behavior Core / maestro (EDR-0020)
+  # Aviso de estranho por e-mail (decisao do dono, 2026-12-15): senha de
+  # app so na variavel ORION_EMAIL_SENHA do Notebook, nunca aqui.
+  # Preencher remetente/destinatario e ligar habilitado para ativar.
+  alerta_email:
+    habilitado: false
+    remetente: ""
+    destinatario: ""
+    smtp_servidor: "smtp.gmail.com"
+    smtp_porta: 465
+    cooldown_s: 300
   ronda_automatica_intervalo_s: 0  # 2026-11-01: desligada - ronda so quando a IA escolher (dono: muito chefe)
   # Conselheiro de IA: o maestro pergunta ao Notebook o que fazer quando
   # esta ocioso. DESLIGADO por padrao desde 2026-07-19, e o motivo importa.

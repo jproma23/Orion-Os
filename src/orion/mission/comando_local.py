@@ -59,6 +59,10 @@ GATILHOS: dict[str, tuple[str, ...]] = {
         "abre o karaoke", "abrir o karaoke", "quero cantar",
         "vamos cantar", "toca uma musica para eu cantar",
     ),
+    "karaoke_lista": (
+        "quais musicas voce tem", "quais sao as musicas", "mostra as musicas",
+        "mostra a lista de musicas", "lista de musicas", "lista do karaoke",
+    ),
     # MUSICA E DESENHO (2026-11-17, dono: "colocar uma musica", "pular o
     # anuncio", "bota um video desenho para o kamal"). Ver orion/mission/midia.py.
     "tocar_musica": (

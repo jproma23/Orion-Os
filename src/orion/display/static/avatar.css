@@ -334,3 +334,15 @@ body.aula #fala.legenda {
   border-radius: 1vh; margin-top: 3vh; overflow: hidden; }
 #karaoke .k-progresso { height: 100%; width: 0; background: #ffd54d;
   transition: width .5s linear; }
+
+/* KARAOKE TELA CHEIA (2026-12-19, pedido do dono): avatar sai,
+   letra passa no centro da tela. */
+body.karaoke #cena, body.karaoke header, body.karaoke footer,
+body.karaoke #status, body.karaoke #fala, body.karaoke #marca,
+body.karaoke #dedo, body.karaoke #quadro { display: none !important; }
+body.karaoke #karaoke { inset: 0; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; padding: 6vh 6vw;
+  box-sizing: border-box; }
+body.karaoke #karaoke .k-linha { font-size: 10vh; }
+body.karaoke #karaoke .k-proxima { font-size: 5vh; }
+body.karaoke #karaoke .k-barra { width: 80vw; }

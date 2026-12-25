@@ -305,6 +305,7 @@ class OuvidosESP32:
         falou = False
         em_silencio = 0
         limite_s = maximo_s * 2 + 2.0
+        motivo = "limite"
         try:
             async with asyncio.timeout(limite_s):
                 while lido < teto:
@@ -319,14 +320,20 @@ class OuvidosESP32:
                     elif falou:
                         em_silencio += bloco
                         if em_silencio >= silencio_fim:
+                            motivo = "fim da frase"
                             break
                     elif lido >= espera_inicio:
+                        motivo = "ninguem falou"
                         break
         except TimeoutError as erro:
             raise ErroAudio(
                 f"ouvidos do ESP32 pararam de entregar áudio "
                 f"({len(self._bruto)} de {lido + bloco} bytes em {limite_s:.1f}s)"
             ) from erro
+        logger.info(
+            "gravacao: %.1f s, terminou por %s (houve fala: %s)",
+            lido / self._bytes_para(1.0), motivo, falou,
+        )
         janela = bytes(self._bruto[:lido])
         del self._bruto[:lido]
         return self._converter(janela)

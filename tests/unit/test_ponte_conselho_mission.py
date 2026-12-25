@@ -217,3 +217,39 @@ async def test_ia_lenta_nao_prende_o_bus_do_notebook_e_a_resposta_ainda_sai():
     assert resposta.payload["comportamento"] == "esperar"
 
     await _encerrar(*ambiente)
+
+
+
+@pytest.mark.asyncio
+async def test_frame_do_pi_chega_ao_conselheiro():
+    # DECISAO DO DONO (13/12/2026): a IA recebe um frame a cada 6 s enquanto o robo anda.
+    # ANTES DA CORRECAO: a ponte nao passava o frame ao conselheiro.
+    import base64
+
+    bus_pi, bus_notebook, tarefa_pi, tarefa_notebook, servico_pi, servico_notebook = (
+        await _preparar()
+    )
+    recebidos = []
+
+    class ConselheiroComFrame:
+        async def aconselhar(self, contexto_texto, opcoes, seguranca_ativa=False, frame_jpeg=None):
+            recebidos.append(frame_jpeg)
+            return Conselho(comportamento="observar_ambiente", motivo="ok", aceito=True)
+
+    ponte = PonteConselho(ConselheiroComFrame(), servico_notebook)
+    ponte.registrar(bus_notebook)
+
+    await servico_pi.request(
+        "mission_core",
+        {
+            "comando": "behavior.aconselhar",
+            "contexto": "x",
+            "opcoes": ["observar_ambiente"],
+            "seguranca_ativa": False,
+            "frame_jpeg_b64": base64.b64encode(b"jpg").decode("ascii"),
+        },
+        timeout_s=2,
+    )
+
+    assert recebidos == [b"jpg"]
+    await _encerrar(bus_pi, bus_notebook, tarefa_pi, tarefa_notebook, servico_pi, servico_notebook)

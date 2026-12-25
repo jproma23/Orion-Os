@@ -54,10 +54,20 @@ class PonteConselho:
     async def _atender(self, mensagem_original: Mensagem) -> None:
         payload = mensagem_original.payload
         try:
+            frame = None
+            if payload.get("frame_jpeg_b64"):
+                import base64
+
+                try:
+                    frame = base64.b64decode(payload["frame_jpeg_b64"])
+                except (ValueError, TypeError):
+                    frame = None
+            extra = {"frame_jpeg": frame} if frame is not None else {}
             conselho = await self._conselheiro.aconselhar(
                 payload.get("contexto", ""),
                 payload.get("opcoes") or [],
                 seguranca_ativa=payload.get("seguranca_ativa", False),
+                **extra,
             )
         except Exception:
             # Falha do conselheiro nao pode derrubar o Notebook nem deixar

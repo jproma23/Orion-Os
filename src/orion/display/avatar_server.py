@@ -56,6 +56,7 @@ TOPICOS_REPASSADOS = (
     "display.humor",
     # MUSICA E DESENHO (2026-11-17): quem toca e o rosto (display/tocador.py).
     "display.midia",
+    "display.karaoke",
     # EMOCOES E GESTOS NO ROSTO (2026-11-17, dono: "interagir com emocoes a
     # tudo, gesto, conversa", "uma exclamacao ou uma interrogacao"): o "!"
     # do gesto, o "?" da pergunta esperando resposta, e a cara pedida.
