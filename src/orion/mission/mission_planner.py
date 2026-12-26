@@ -41,6 +41,7 @@ from orion.mission.ai_manager import SEM_IA, AiManager
 from orion.mission.recados import destinatario_conhecido
 from orion.mission.acoes_faladas import expressao_pedida as _expressao_pedida
 from orion.mission.comando_local import casar as _casar_comando_local
+from orion.mission.comando_local import casar_ordem_clara as _casar_ordem_clara
 from orion.mission.comando_local import combina_com_acao as _combina_com_acao
 from orion.mission.comando_local import pediu_de_fato as _pediu_de_fato
 from orion.mission.comando_local import pediu_para_guardar as _pediu_para_guardar
@@ -365,6 +366,8 @@ _PADRAO_DATA = re.compile(
     r"|\bdia de hoje\b"
     r"|\bem que dia (?:a gente )?(?:estamos|est[áa])\b"
     r"|\bque dia (?:é|e|eh)\s*[?!.]*$"
+    # "Que dia e hoje" como o Whisper escreveu em 26/12: "E dia é hoje, Atom!"
+    r"|^\s*(?:e |é |qual |o )?dia (?:é|e|eh) hoje\b"
     r"|^\s*(?:o )?que (?:que )?(?:é|e|eh) hoje\s*[?!.]*$"
 )
 
@@ -751,6 +754,18 @@ class MissionPlanner:
             return None
         return await self._cumprir_acao_pedida(f"{MARCADOR}mapear_casa")
 
+    async def _cumprir_ordem_clara(self, texto_usuario: str) -> str | None:
+        """"Anda 20 cm para frente" nao espera a IA (dono, 26/12/2026).
+
+        Segue pelo mesmo `_cumprir_acao_pedida` da IA: trava, teto e aviso de
+        falha sao os de sempre. None = nao e so uma ordem, segue a cascata.
+        """
+        ordem = _casar_ordem_clara(texto_usuario)
+        if ordem is None:
+            return None
+        marcador = f"{MARCADOR}{ordem.acao.nome} {ordem.argumento}".rstrip()
+        return await self._cumprir_acao_pedida(marcador, texto_usuario)
+
     async def _resposta_sem_ia(
         self, texto_usuario: str, pessoa_id: int | None
     ) -> tuple[str | None, dict | None]:
@@ -800,6 +815,9 @@ class MissionPlanner:
         # respondia "Iniciando o mapeamento" sem o marcador, e nada era executado.
         if (resposta_mapa := await self._mapear_se_pediu(texto_usuario)) is not None:
             return resposta_mapa, None
+
+        if (resposta_ordem := await self._cumprir_ordem_clara(texto_usuario)) is not None:
+            return resposta_ordem, None
 
         # O CONTEXTO SO QUANDO FOR USADO (auditoria C5-05, 12/11). Ele faz ate
         # 4 idas a memoria do Pi e era montado ANTES da cascata - para depois

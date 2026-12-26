@@ -21,8 +21,10 @@ tres motivos, e nenhum se aplica aqui:
    `test_nao_casa_dentro_de_outra_palavra` existe por causa disso;
 2. *"o modelo ja entende a intencao sozinho; quando a heuristica erra, ela
    ATRAPALHA"* - por isso este caminho e o degrau ABAIXO do modelo, e nao
-   uma camada acima: so roda quando a IA NAO RESPONDEU. Com a IA no ar,
-   nada aqui e consultado e o comportamento e exatamente o de antes;
+   uma camada acima: so roda quando a IA NAO RESPONDEU. Com a IA no ar, so
+   passa na frente dela a ORDEM CLARA (`casar_ordem_clara`, 26/12/2026): a
+   frase INTEIRA e o pedido, entao nao ha intencao a adivinhar. Medido
+   nesse dia: a IA levava de 0,6 a 5 s para entender "anda 20 centimetros";
 3. *"um dos 10 tipos nao existe"* - aqui nao ha vocabulario proprio: os
    nomes vem do `ACOES`, e uma acao que nao exista nao tem como ser escrita.
 
@@ -351,6 +353,69 @@ def casar(texto: str) -> Casamento | None:
             "comando local: %r -> %s (gatilho %r)", texto, melhor.acao.nome, melhor.gatilho
         )
     return melhor
+
+
+# ---------------------------------------------------------------------------
+# ORDEM CLARA - a frase inteira e o pedido (dono, 26/12/2026)
+# ---------------------------------------------------------------------------
+
+_ANTES = r"(?:(?:atom|jarvis|ei|oi|agora|entao|por favor|pode|voce pode) )*"
+_DEPOIS = r"(?: (?:atom|jarvis|agora|ai|por favor))*"
+_NUMERO = r"(?P<n>\d{1,3}|meio|um)"
+_CM = rf"(?: (?:uns )?{_NUMERO} (?P<u>cm|centimetros?|metros?))?"
+_GRAUS = r"(?: (?:uns )?(?P<n>\d{1,3}) graus?)?"
+_ANDAR = r"(?:anda|ande|andar|vai|va|segue|siga|avanca|avance)"
+_RECUAR = r"(?:anda|ande|andar|vai|va|volta|volte)"
+_VIRAR = r"(?:vira|vire|virar|gira|gire|girar|(?:da |de |faz |faca )?um giro(?: de)?)"
+_FRENTE = r"(?:(?:para|pra|em|a) (?:a )?frente)"
+_TRAS = r"(?:(?:para|pra) tras)"
+
+
+def _ordem(miolo: str) -> re.Pattern[str]:
+    return re.compile(_ANTES + miolo + _DEPOIS)
+
+
+#: `fullmatch` de proposito: sobrou qualquer palavra, a frase vai para a IA.
+_ORDENS_CLARAS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("andar_para_frente", _ordem(rf"{_ANDAR}{_CM} {_FRENTE}")),
+    ("andar_para_frente", _ordem(rf"{_ANDAR} {_FRENTE}{_CM}")),
+    ("andar_para_frente", _ordem(rf"{_FRENTE} {_ANDAR}")),
+    ("andar_para_tras", _ordem(rf"{_RECUAR}{_CM} {_TRAS}")),
+    ("andar_para_tras", _ordem(rf"{_RECUAR} {_TRAS}{_CM}")),
+    *(
+        (nome, _ordem(rf"{_VIRAR}{antes} (?:(?:para|pra) )?(?:a )?{lado}{depois}"))
+        for nome, lado in (("virar_esquerda", "esquerda"), ("virar_direita", "direita"))
+        for antes, depois in ((_GRAUS, ""), ("", _GRAUS))
+    ),
+    ("me_siga", _ordem(r"(?:me siga|me segue|siga me|segue me|vem comigo|venha comigo|missiga)")),
+)
+
+
+def casar_ordem_clara(texto: str) -> Casamento | None:
+    """A ordem que nao precisa de modelo, com o numero que a pessoa disse.
+
+    None = nao e so uma ordem: quem decide e a IA. Numero estranho ("1,5
+    metro") tambem devolve None - melhor esperar que andar a distancia errada.
+    """
+    normalizado = _normalizar(texto)
+    for nome, padrao in _ORDENS_CLARAS:
+        if (achado := padrao.fullmatch(normalizado)) is None:
+            continue
+        partes = achado.groupdict()
+        argumento = ""
+        if numero := partes.get("n"):
+            valor = {"meio": 0.5, "um": 1.0}.get(numero)
+            valor = float(numero) if valor is None else valor
+            if (partes.get("u") or "").startswith("metro"):
+                valor *= 100
+            elif not float(valor).is_integer():
+                return None  # "meio centimetro"
+            if valor <= 0:
+                return None
+            argumento = f"{valor:.0f}"
+        logger.info("ordem clara, sem IA: %r -> %s %s", texto, nome, argumento)
+        return Casamento(ACOES[nome], argumento=argumento, gatilho=normalizado)
+    return None
 
 
 # ---------------------------------------------------------------------------
